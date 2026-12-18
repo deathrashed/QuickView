@@ -104,7 +104,7 @@ def show(window, path, app, index=0):
             "border: 1px solid %(line)s; border-radius: 5px; }"
             "QComboBox:hover { background: %(btn_hover)s; }"
             "QAbstractItemView { background: %(bg)s; color: %(text)s; border: none; "
-            "selection-background-color: %(accent)s; selection-color: %(accent_text)s; }"
+            "selection-background-color: %(sel_tree)s; selection-color: %(sel_text)s; }"
             "QListWidget::item { padding: 6px 12px; }" % colours
         )
         view.project_index = index

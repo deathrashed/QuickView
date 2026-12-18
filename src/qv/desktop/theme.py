@@ -80,6 +80,7 @@ QUICKLOOK = {
     "accent_text": "#ffffff",
     "active": AMBER,
     "on_active": "#1c1c1c",
+    "sel_text": "#ffffff",
     "sel_tree": "#505050",
     "sel_table": "#505050",
     "tree_hover": "#303030",
@@ -244,6 +245,7 @@ def breeze(palette) -> dict:
         "radius_close": "3px",
         "close_side": "right",
     }
+    panel["sel_text"] = panel["accent_text"]
     for key in ("warn", "ok"):
         panel[key] = readable(panel[key], panel)
     return panel
@@ -294,7 +296,7 @@ def _base(name, palette) -> dict:
     return dict(QUICKLOOK)
 
 
-def load(name, palette=None, accent="system") -> dict:
+def load(name, palette=None, accent="system", *, preview=False) -> dict:
     """Share selection and control colours across Settings and the preview."""
     panel = _base(name, palette)
     if accent != "system":
@@ -304,7 +306,15 @@ def load(name, palette=None, accent="system") -> dict:
             fill = colour.name()
             ink = accent_ink(fill)
             panel.update(accent=fill, accent_text=ink, active=fill, on_active=ink,
-                         sel_tree=fill, sel_table=fill, slider_handle=fill)
+                         sel_tree=fill, sel_table=fill, sel_text=ink, slider_handle=fill)
+            if preview and fill == AMBER:
+                # Broad selections need a quieter fill than small controls or diagram marks.
+                surface = QColor(panel["surface"])
+                selection = _mix(surface, colour, 0.19).name()
+                detail = _mix(surface, colour, 0.75).name()
+                panel.update(sel_tree=selection, sel_table=selection,
+                             sel_text=accent_ink(selection, panel["text"]),
+                             accent=detail, accent_text=accent_ink(detail), slider_handle=detail)
     return panel
 
 
@@ -339,7 +349,7 @@ def contrast(panel):
             panel[key] = ink
     for key in ("bg", "bg_alt", "surface", "surface_head", "surface_alt", "btn", "btn_hover", "tree_hover"):
         panel[key] = bg
-    panel.update(accent=ink, accent_text=bg, sel_tree=ink, sel_table=ink, tab_sel=ink,
+    panel.update(accent=ink, accent_text=bg, sel_tree=ink, sel_table=ink, sel_text=bg, tab_sel=ink,
                  tab_sel_text=bg, active=ink, on_active=bg, slider_handle=ink)
 
 

@@ -199,19 +199,20 @@ def breadcrumbs(window, shell, path):
     bar = shell.path_bar = PathBar()
     bar.setObjectName("pathBar")
     bar.setAccessibleName("Preview Path")
-    bar.setFixedHeight(38)
+    bar.setMinimumHeight(30)
+    bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
     c = shell.theme
     bar.setStyleSheet(f"""
         #pathBar {{ border-top: 1px solid {c['line']}; background: {c['bg_alt']}; }}
-        #pathBar > QPushButton {{ background: transparent; color: {c['text_dim']}; padding: 3px 6px; border: none; }}
+        #pathBar > QPushButton {{ background: transparent; color: {c['text_dim']}; padding: 2px 4px; border: none; }}
         #pathBar > QPushButton:hover, #pathBar > QPushButton:focus {{ color: {c['text']}; background: {c['btn_hover']}; }}
         #pathBar QLabel {{ color: {c['text']}; }}
     """)
     row = QHBoxLayout(bar)
-    row.setContentsMargins(10, 2, 16, 2)
+    row.setContentsMargins(10, 1, 16, 1)
     row.setSpacing(3)
     parents = list(reversed(origin.parents))
-    folder_icon = views.control_icon("folder", c["accent"])
+    folder_icon = window._file_icon("", True)
 
     def jump(folder):
         window.show_files([str(folder)])
@@ -236,7 +237,8 @@ def breadcrumbs(window, shell, path):
         separator = QLabel("›")
         row.addWidget(separator)
         buttons.append((button, separator))
-    icon = QLabel()
+    icon = bar.current_icon = QLabel()
+    icon.setAlignment(Qt.AlignCenter)
     current = folder_icon if window.current_kind == "folder" else window._file_icon(str(origin))
     icon.setPixmap(current.pixmap(16, 16))
     row.addWidget(icon)

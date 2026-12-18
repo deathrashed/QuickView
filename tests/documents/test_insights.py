@@ -71,6 +71,13 @@ class Source(unittest.TestCase):
                 list(w._shell.available_modes), ["Formatted", "Source", "Changes"]
             )
             self.assertEqual(w._code_view.folds, {})
+            header = w._shell.bar.findChild(q.QLabel, "infoIcon")
+            original = header.pixmap().toImage()
+            w._shell.activate_mode("Changes")
+            self.assertFalse(header.pixmap().isNull())
+            self.assertNotEqual(header.pixmap().toImage(), original)
+            w._shell.activate_mode("Formatted")
+            self.assertEqual(header.pixmap().toImage(), original)
 
     def test_real_repo(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -139,6 +146,11 @@ class Source(unittest.TestCase):
                     break
             else:
                 self.fail("Selected file changes did not load")
+            for marker in ("+three", "Demo", "Initial"):
+                edits = [e for e in tabs.findChildren(QPlainTextEdit) if marker in e.toPlainText()]
+                self.assertTrue(edits, marker)
+                for edit in edits:
+                    self.assertTrue(edit.document().find(marker).block().layout().formats(), marker)
             details = read("demo.py")
             self.assertIn("+three", details["diff"])
             self.assertIn("Demo", details["blame"])

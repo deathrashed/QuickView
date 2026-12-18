@@ -50,7 +50,7 @@ def palette(window, values):
         accent = COLOURS.get(getattr(window, "current_kind", None), accent)
     from PySide6.QtWidgets import QApplication
 
-    colours = theme.load(window.theme_name, QApplication.palette(), accent)
+    colours = theme.load(window.theme_name, QApplication.palette(), accent, preview=True)
     if values["high_contrast"] == "on":
         theme.contrast(colours)
     return colours

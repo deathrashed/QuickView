@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from qv.desktop import config
+from qv.documents import project_view
 from qv.preview import views
 
 MODES = ("Grid", "List", "Tree", "Treemap", "Sunburst", "Masonry", "Filmstrip")
@@ -59,8 +60,11 @@ def layout(path, settings, save=None):
 
 def controls(window, shell, settings, photos):
     slider = shell.zoom.findChild(QSlider)
-    sizes = QComboBox()
+    sizes = QComboBox(shell.zoom)
     sizes.setObjectName("gallerySize")
+    sizes.ensurePolished()
+    sizes.setFixedWidth(max(46, sizes.fontMetrics().horizontalAdvance("XL") + 27))
+    sizes.setFixedHeight(max(22, sizes.fontMetrics().height() + 4))
     sizes.setAccessibleName("Thumbnail Size")
     sizes.setToolTip("Thumbnail Size")
     sizes.addItems(list(SIZES))
@@ -255,7 +259,7 @@ class Tile(QStyledItemDelegate):
             title = QRect(rect.x() + 3, box.bottom() + 4, rect.width() - 6, view.line)
             painter.setPen(
                 QColor(
-                    c["accent_text"]
+                    c["sel_text"]
                     if selected
                     else c["text_faint"]
                     if index.data(Qt.ForegroundRole)
@@ -269,7 +273,7 @@ class Tile(QStyledItemDelegate):
             )
             if detail := index.data(DETAIL):
                 painter.setPen(
-                    QColor(c["accent_text"] if selected else c["text_faint"])
+                    QColor(c["sel_text"] if selected else c["text_faint"])
                 )
                 painter.drawText(
                     title.translated(0, view.line),
@@ -286,7 +290,7 @@ class Tile(QStyledItemDelegate):
                     view.line,
                 )
                 painter.fillRect(tagbox, QColor(0, 0, 0, 190))
-                painter.setPen(Qt.white)
+                painter.setPen(QColor(project_view.COLOURS.get(tag, "#ffffff")) if i else Qt.white)
                 painter.drawText(tagbox, Qt.AlignCenter, label)
         painter.restore()
 
@@ -318,14 +322,7 @@ def git_badges(view, path, settings):
             return
         by_name = {}
         for code, name in changes:
-            badge = {
-                "??": "Untracked",
-                "A": "Added",
-                "D": "Deleted",
-                "R": "Renamed",
-                "U": "Conflict",
-            }.get(code.strip(), "Modified")
-            by_name[name.split("/")[0]] = badge
+            by_name[name.split("/")[0]] = project_view.status(code)
         for row in range(view.count()):
             item = view.item(row)
             if badge := by_name.get(item.text()):

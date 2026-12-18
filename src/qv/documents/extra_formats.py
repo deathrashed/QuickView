@@ -35,6 +35,9 @@ def _present(window, path, shell, doc, options):
         show(window, path, **{**options, **updates})
 
     shell.bar.set_stats([("Format", doc["kind"]), *doc.get("stats", [])])
+    if doc["kind"] == "Repository":
+        from qv.documents.project_view import git_icon
+        shell.bar._icon.setPixmap(git_icon().pixmap(22))
     shell.inspector.clear()
     shell.inspector.section("Details")
     for key, value in doc.get("font_info", []):
@@ -330,7 +333,8 @@ def _show_repository(window, path):
         window.notify(str(error), "error")
         return
     window.clear_content()
-    shell = window._make_shell(window._file_icon(path, is_dir=True))
+    from qv.documents.project_view import git_icon
+    shell = window._make_shell(git_icon())
     shell.status.set_parts(["Reading repository…"])
     process = QProcess(shell)
     process.setStandardInputFile(QProcess.nullDevice())

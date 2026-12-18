@@ -64,9 +64,7 @@ class Sunburst(QWidget):
         return category_of(parts[-1], _guess_mime(parts[-1]))
 
     def colour(self, kind):
-        return QColor(
-            self.theme["accent"] if kind == "Folder" else CATEGORY_COLOUR[kind]
-        )
+        return QColor(CATEGORY_COLOUR["Folders" if kind == "Folder" else kind])
 
     def highlight(self, name):
         self.focused = name

@@ -279,7 +279,7 @@ def show(window, kind):
     shell.setStyleSheet(
         shell.styleSheet() + "#splitDiff { background: %(line)s; }"
         "QTableWidget,QPlainTextEdit { background: %(bg)s; alternate-background-color: %(bg_alt)s; "
-        "color: %(text)s; selection-background-color: %(accent)s; selection-color: %(accent_text)s;"
+        "color: %(text)s; selection-background-color: %(sel_tree)s; selection-color: %(sel_text)s;"
         "border: none; gridline-color: %(line)s; }"
         "QHeaderView::section { background: %(bg_alt)s; color: %(text_soft)s; padding: 6px; border: none; }"
         % shell.theme

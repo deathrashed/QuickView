@@ -15,6 +15,25 @@ from qv.preview import views
 
 
 class SharedControls(unittest.TestCase):
+    def test_preview_amber_is_subtle_on_large_surfaces(self):
+        from types import SimpleNamespace
+
+        from PySide6.QtGui import QColor
+
+        from qv.preview import layout
+
+        window = SimpleNamespace(theme_name="quicklook", current_kind="folder")
+        values = dict(quickview.SETTINGS, accent=theme.AMBER, format_accents="off", high_contrast="off")
+        panel = layout.palette(window, values)
+        for role in ("sel_tree", "sel_table"):
+            self.assertLess(QColor(panel[role]).lightness(), 100)
+            self.assertGreaterEqual(contrast(panel[role], panel["sel_text"]), 4.5)
+        self.assertGreaterEqual(contrast(panel["accent"], panel["bg"]), 4.5)
+        self.assertNotEqual(panel["slider_handle"], panel["sel_tree"])
+        self.assertEqual(panel["ok"], theme.QUICKLOOK["ok"])
+        self.assertEqual(panel["warn"], theme.QUICKLOOK["warn"])
+        self.assertEqual(theme.load("quicklook", accent=theme.AMBER)["active"], theme.AMBER)
+
     def test_inspector_only_tabs_to_actionable_rows(self):
         hits = []
         shell = views.Shell(theme.QUICKLOOK, "folder")

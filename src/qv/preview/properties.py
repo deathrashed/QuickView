@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qv.preview.views import human_size
+from qv.preview.views import human_size, plural
 
 
 def show(window, insp, path, scan=None):
@@ -35,12 +35,12 @@ def show(window, insp, path, scan=None):
             path, window.mime_db.MatchMode.MatchExtension
         ).comment(),
     )
-    insp.field(path, lambda: window._copy_path(path))
+    insp.field(path, lambda: window._copy_path(path), path=True)
     if scan:
         prefix = "" if scan["complete"] else "≥ "
         insp.kv("Size", prefix + human_size(scan["total"]))
         insp.kv(
-            "Contents", f"{scan.get('files', 0):,} files · {scan['folders']:,} folders"
+            "Contents", f"{plural(scan.get('files', 0), 'file')} · {plural(scan['folders'], 'folder')}"
         )
         if "allocated" in scan:
             insp.kv("On Disk", prefix + human_size(scan["allocated"]))
@@ -64,7 +64,11 @@ def show(window, insp, path, scan=None):
                 "Free",
                 f"{human_size(disk.bytesAvailable())} of {human_size(disk.bytesTotal())}",
             )
-    insp.section("Permissions")
+    with insp.subsection("Permissions", expanded=False):
+        _permissions(window, insp, path, info, st, folder)
+
+
+def _permissions(window, insp, path, info, st, folder):
     insp.kv("Owner", info.owner() or str(st.st_uid))
     insp.kv("Group", info.group() or str(st.st_gid))
     mode = insp._add(QLabel(stat.filemode(st.st_mode)))
@@ -81,7 +85,7 @@ def show(window, insp, path, scan=None):
     grid = QGridLayout(insp._add(QWidget()))
     grid.setContentsMargins(0, 0, 0, 0)
     apply = insp._add(QPushButton("Apply Permissions"))
-    apply.setObjectName("inspAction")
+    apply.setObjectName("applyPermissions")
     apply.setEnabled(False)
     boxes = {}
 

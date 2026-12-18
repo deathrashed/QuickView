@@ -23,6 +23,7 @@ and only draws them.
 
 import html
 import os
+from contextlib import contextmanager
 from string import Template
 
 from PySide6.QtCore import QEvent, QRect, QRectF, QSize, Qt, QTimer, Signal
@@ -94,10 +95,16 @@ class Toast(QLabel):
         self.setText(metrics.elidedText(text, Qt.ElideRight, 2 * available))
         width = available + 38 if wrap else self.sizeHint().width()
         self.resize(width, self.heightForWidth(width) if wrap else self.sizeHint().height())
-        self.move((panel.width() - self.width()) // 2, panel.height() - self.height() - 42)
+        bottom = panel.height()
+        shell = getattr(self.window(), "_shell", None)
+        if shell and shell.isVisibleTo(panel):
+            for row in (shell.status, getattr(shell, "path_bar", None)):
+                if row and row.isVisibleTo(panel) and row.height():
+                    bottom = min(bottom, row.mapTo(panel, row.rect().topLeft()).y())
+        self.move((panel.width() - self.width()) // 2, max(0, bottom - self.height() - 12))
 
     def eventFilter(self, obj, event):
-        if event.type() == QEvent.Resize and not self.isHidden():
+        if not self.isHidden() and event.type() in (QEvent.Resize, QEvent.Move, QEvent.Show, QEvent.Hide):
             self._position()
         return False
 
@@ -208,38 +215,40 @@ STYLE = Template("""
         font-weight: 600;
     }
     #seg QPushButton:hover { color: $text; }
-    #seg QPushButton:checked { background-color: $accent; color: $accent_text; }
+    #seg QPushButton:checked { background-color: $sel_tree; color: $sel_text; }
     QComboBox {
         background: $btn; color: $text; border: 1px solid $line;
         border-radius: $radius_btn; padding: 4px 8px; font-size: 12px;
     }
     QComboBox:hover { background: $btn_hover; }
-    QComboBox:focus { border-color: $accent; }
+    QComboBox:focus { border-color: $slider_handle; }
     QComboBox::drop-down { width: 22px; border: none; }
     QComboBox::down-arrow { image: url("@chevron@"); width: 14px; height: 14px; }
     QComboBox#archiveType, QComboBox#archiveEncoding, QComboBox#viewMode {
         padding: 5px 22px 5px 10px; border-radius: 8px;
     }
-    QTreeWidget::item:selected, QListWidget::item:selected { background: $sel_tree; color: $accent_text; }
+    QTreeWidget::item:selected, QListWidget::item:selected { background: $sel_tree; color: $sel_text; }
     QComboBox QAbstractItemView::item { padding: 6px 10px; min-height: 18px; }
-    #gallerySize { min-width: 42px; border-radius: 8px; padding: 3px 7px; }
-    #zoomTools QPushButton { background: $btn; color: $text; border-radius: 7px; padding: 4px 10px; }
+    #gallerySize { border-radius: 5px; padding: 1px 3px 1px 6px; }
+    #gallerySize::drop-down { width: 16px; }
+    #gallerySize::down-arrow { width: 12px; height: 12px; }
+    #zoomTools QPushButton { background: $btn; color: $text; border-radius: 5px; padding: 2px 7px; }
     #zoomTools QPushButton:hover { background: $btn_hover; }
     #zoomTools QSlider::groove:horizontal { background: $line; height: 4px; border-radius: 2px; }
-    #zoomTools QSlider::sub-page:horizontal { background: $accent; border-radius: 2px; }
-    #zoomTools QSlider::handle:horizontal { width: 12px; margin: -4px 0; border-radius: 6px; background: $accent; }
+    #zoomTools QSlider::sub-page:horizontal { background: $slider_handle; border-radius: 2px; }
+    #zoomTools QSlider::handle:horizontal { width: 10px; margin: -3px 0; border-radius: 5px; background: $slider_handle; }
     #fontSample { border: 1px solid $line; border-radius: 8px; padding: 9px 12px; background: $bg_alt; color: $text; }
-    #fontSample:focus { border-color: $accent; }
+    #fontSample:focus { border-color: $slider_handle; }
     QComboBox QAbstractItemView {
         background: $bg; color: $text; border: none;
-        selection-background-color: $accent; selection-color: $accent_text;
+        selection-background-color: $sel_tree; selection-color: $sel_text;
     }
     #rangeMinimum, #rangeMaximum, #databasePager, #distribution, #splitSource {
         background: $btn; color: $text; border: 1px solid $line;
         border-radius: $radius_btn; padding: 3px 6px;
     }
     #databasePager:disabled { color: $text_faint; }
-    #distribution:checked, #splitSource:checked { background: $sel_tree; color: $accent_text; }
+    #distribution:checked, #splitSource:checked { background: $sel_tree; color: $sel_text; }
     #rangeMinimum:focus, #rangeMaximum:focus, #distribution:focus, #splitSource:focus {
         border-color: $text_dim;
     }
@@ -273,9 +282,12 @@ STYLE = Template("""
     #inspector { background-color: $bg_alt; border: none;
                  border-left: 1px solid $line; }
     #inspBody { background-color: $bg_alt; }
-    #inspHead { color: $text_soft; font-size: 12px; font-weight: 600; border: none;
-        padding: 2px 0; text-align: left; background: transparent; }
-    #inspHead:hover, #inspHead:focus { color: $text_bright; background: $btn_hover; }
+    #inspHead { border: 1px solid transparent; border-radius: 6px;
+        padding: 0 4px; text-align: left; background: transparent; }
+    #inspHead:hover { background: $surface_head; }
+    #inspHead:focus { border-color: $text_faint; }
+    #inspTitle { color: $text_bright; font-size: 12px; font-weight: 600; }
+    #inspHead QLabel { background: transparent; border: none; }
     #inspectorDivider { background: $bg_alt; }
     #inspectorDivider:hover, #inspectorDivider:focus { background: $active; }
     #statBadge { background: $surface_head; color: $text; border: 1px solid $line;
@@ -305,15 +317,17 @@ STYLE = Template("""
     }
     #inspSym { color: $text; font-size: 12px; }
     #inspLine { color: $text_muted; font-size: 11px; }
-    #inspCopy, #inspAction {
+    #inspCopy, #inspAction, #applyPermissions {
         background-color: $btn; border: 1px solid $line; border-radius: 6px;
         color: $text_soft; padding: 0;
     }
-    #inspAction { min-height: 26px; font-size: 12px; color: $text; }
+    #inspAction, #applyPermissions { min-height: 26px; font-size: 12px; color: $text; }
+    #inspCopy[flat="true"] { background: transparent; border-color: transparent; }
     #inspCopy:hover, #inspAction:hover, #inspAction:focus { background-color: $btn_hover; }
-    #inspAction:pressed { background-color: $accent; color: $accent_text; }
-    #inspAction:disabled { background: $surface; color: $text_faint; }
-    #seg QPushButton:focus, #barBtn:focus, #inspAction:focus, #inspCopy:focus {
+    #inspAction:pressed { background-color: $sel_tree; color: $sel_text; }
+    #applyPermissions:enabled { background: $sel_tree; color: $sel_text; }
+    #inspAction:disabled, #applyPermissions:disabled { background: $surface; color: $text_faint; }
+    #seg QPushButton:focus, #barBtn:focus, #inspAction:focus, #inspCopy:focus, #applyPermissions:focus {
         border-color: $text_dim;
     }
 """.replace("@chevron@", str(ICONS / "chevron-down.svg")))
@@ -685,6 +699,22 @@ class FitLabel(QLabel):
         self._fit()
 
 
+SECTION_ICONS = {
+    "Contents": "chart-pie", "Project Storage": "hard-drive", "File Types": "files",
+    "Breakdown": "chart-no-axes-column-decreasing", "Largest": "layers",
+    "Newest": "clock-arrow-up", "Oldest": "history", "Largest Files": "layers",
+    "Properties": "settings-2", "Permissions": "lock-keyhole", "Actions": "mouse-pointer-click",
+    "File": "file-text", "Document": "book-open", "Outline": "list-tree", "Sections": "list-tree",
+    "Browse": "search", "Archive": "archive", "Expanded Size": "hard-drive",
+    "Package": "package", "Installation": "package",
+    "Image": "image", "Camera": "camera", "Palette": "palette", "Embedded Preview": "eye",
+    "Languages": "languages", "Repository": "git-branch", "Selection": "mouse-pointer-click",
+    "Value Types": "blocks", "Node Levels": "layers", "Column": "chart-no-axes-column-decreasing",
+    "Most Common": "activity", "Environment": "cpu", "Materials": "blocks", "Textures": "image",
+    "Log Page": "file-text", "Linked Notes": "files", "Backlinks": "files",
+}
+
+
 class Inspector(QScrollArea):
     """The right-hand panel: titled sections of facts about the file."""
 
@@ -732,41 +762,85 @@ class Inspector(QScrollArea):
             lay.addWidget(right)
         return self._add(row)
 
-    def section(self, title: str, note: str = ""):
+    def section(self, title: str, note: str = "", *, hint: str = ""):
         self._section_layout = None
         if self._sections:
-            self._lay.insertSpacing(self._lay.count() - 1, 8)
             rule = QFrame()
             rule.setObjectName("inspRule")
             rule.setFixedHeight(1)
             self._add(rule)
-            self._lay.insertSpacing(self._lay.count() - 1, 8)
         self._sections += 1
-        head = QPushButton("▾")
-        label = QLabel(title, head)
-        label.setTextFormat(Qt.PlainText)
-        label.setAttribute(Qt.WA_TransparentForMouseEvents)
-        label.setObjectName("inspHead")
-        layout = QHBoxLayout(head)
-        layout.setContentsMargins(17, 0, 0, 0)
-        layout.addWidget(label)
-        head.setMinimumHeight(label.sizeHint().height() + 4)
+        self._section_layout = self._group(title, note, True, hint)
+
+    def _group(self, title, note, expanded, hint=""):
+        head = self._add(QPushButton())
+        head.setObjectName("inspHead")
         head.setAccessibleName(title)
+        head.setAccessibleDescription(hint or note)
+        if hint or note:
+            head.setToolTip(f"<qt>{html.escape(hint or note)}</qt>")
         head.setAutoDefault(False)
         head.setCheckable(True)
-        head.setChecked(True)
-        head.setObjectName("inspHead")
-        right = None
+        head.setChecked(expanded)
+        head.setCursor(Qt.PointingHandCursor)
+        nested = self._section_layout is not None
+        size = 14 if nested else 16
+        colour = self.theme["text_faint" if nested else "text_soft"]
+        head.setIcon(control_icon(SECTION_ICONS.get(title, "info"), colour))
+        head.setIconSize(QSize(size, size))
+        layout = QHBoxLayout(head)
+        layout.setContentsMargins(size + 12, 3, 4, 3)
+        layout.setSpacing(6)
+        label = QLabel(title)
+        label.setTextFormat(Qt.PlainText)
+        label.setObjectName("inspTitle")
+        layout.addWidget(label)
         if note:
-            right = QLabel(note)
+            right = FitLabel(note)
             right.setObjectName("inspNote")
-        self._row(head, right, margins=(0, 0, 0, 4))
+            right.setAlignment(Qt.AlignVCenter | Qt.AlignRight)
+            layout.addWidget(right, 1)
+        else:
+            layout.addStretch()
+        arrow = QLabel()
+        layout.addWidget(arrow)
+        for child in head.findChildren(QLabel):
+            child.setAttribute(Qt.WA_TransparentForMouseEvents)
+        head.setMinimumHeight(max(24 if nested else 28, layout.minimumSize().height() + 2))
         group = self._add(QWidget())
-        self._section_layout = QVBoxLayout(group)
-        self._section_layout.setContentsMargins(0, 0, 0, 0)
-        self._section_layout.setSpacing(self._lay.spacing())
-        head.toggled.connect(group.setVisible)
-        head.toggled.connect(lambda on: head.setText("▾" if on else "▸"))
+        contents = QVBoxLayout(group)
+        contents.setContentsMargins(10 if nested else 0, 0, 0, 0)
+        contents.setSpacing(self._lay.spacing())
+
+        def toggle(opened):
+            group.setVisible(opened)
+            icon = "chevron-down" if opened else "chevron-right"
+            arrow.setPixmap(control_icon(icon, self.theme["text_faint"]).pixmap(14))
+
+        toggle(expanded)
+        head.toggled.connect(toggle)
+        return contents
+
+    @contextmanager
+    def subsection(self, title, note="", *, expanded=True):
+        parent = self._section_layout
+        self._section_layout = self._group(title, note, expanded)
+        try:
+            yield
+        finally:
+            self._section_layout = parent
+
+    def ranking(self, title, rows):
+        """A collapsible list within Breakdown, with optional relative size meters."""
+        with self.subsection(title, plural(len(rows), "file")):
+            self._section_layout.setSpacing(2)
+            for item, meter in rows:
+                self.items([item])
+                if meter:
+                    fraction, colour = meter
+                    bar = Bar(fraction, colour, self.theme["line"], height=3)
+                    bar.setToolTip(f"{fraction:.1%} of the largest file")
+                    self._add(bar)
 
     def kv(self, key: str, value, colour: str = None):
         k = QLabel(key)
@@ -823,7 +897,6 @@ class Inspector(QScrollArea):
         if not rows:
             return
         self._add(StackBar([(r[1], r[3]) for r in rows], self.theme["line"]))
-        self._lay.insertSpacing(self._lay.count() - 1, 4)
         for label, _amount, shown, colour in rows:
             dot = QLabel("●")
             dot.setStyleSheet(f"color: {colour}; font-size: 10px;")
@@ -895,17 +968,20 @@ class Inspector(QScrollArea):
         label.setWordWrap(True)
         self._add(label)
 
-    def field(self, text: str, on_copy):
-        """A monospaced value with a copy button: a path, a selector."""
+    def field(self, text: str, on_copy, *, path=False):
+        """A plain file path or a monospaced command or selector."""
         box = FitLabel(text)
-        box.setObjectName("inspField")
+        box.setObjectName("inspKey" if path else "inspField")
         box.setTextInteractionFlags(Qt.TextSelectableByMouse)
         btn = QPushButton()
-        btn.setIcon(control_icon("copy", self.theme["text"]))
-        btn.setAccessibleName("Copy")
+        btn.setIcon(control_icon("copy", self.theme["text_faint" if path else "text"]))
+        btn.setAccessibleName("Copy Path" if path else "Copy")
         btn.setObjectName("inspCopy")
-        btn.setFixedSize(30, 28)
-        btn.setToolTip("Copy")
+        btn.setFlat(path)
+        btn.setFixedSize(QSize(22, 22) if path else QSize(30, 28))
+        if path:
+            btn.setIconSize(QSize(14, 14))
+        btn.setToolTip(btn.accessibleName())
 
         btn.clicked.connect(on_copy)
         self._row(box, btn)
@@ -1162,7 +1238,7 @@ class MeterDelegate(QStyledItemDelegate):
                 painter.drawRoundedRect(QRectF(rect.left(), y, max(fill, 4), 4),
                                         2, 2)
         selected = opt.state & QStyle.StateFlag.State_Selected
-        colour = (self.theme["accent_text"] if selected else
+        colour = (self.theme["sel_text"] if selected else
                   self.theme["warn"] if warn else self.theme["text_faint"])
         painter.setPen(QColor(colour))
         font = painter.font()

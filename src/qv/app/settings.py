@@ -1233,7 +1233,7 @@ class Settings(QDialog):
         bar = self.layout_sample
         bar.setStyleSheet(views.STYLE.substitute(colours))
         bar.configure(values, colours)
-        bar._icon.setPixmap(layout.format_icon("image", colours).pixmap(18))
+        bar._icon.setPixmap(QIcon.fromTheme("image-x-generic", layout.format_icon("image", colours)).pixmap(18))
         bar.set_stats([("Dimensions", "2400 × 1600"), ("Format", "JPEG"), ("Size", "1.8 MiB")])
 
     def preference_pages(self):

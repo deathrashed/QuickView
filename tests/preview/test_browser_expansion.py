@@ -235,6 +235,53 @@ class BrowserExpansion(unittest.TestCase):
         (self.root / "Photos.zip.001").touch()
         self.assertNotIn("Missing", volume_notice(self.root / "Photos.zip.002"))
 
+    def test_git_overview_and_formatted_tabs(self):
+        from qv.desktop.theme import ARTWORK
+        from qv.documents.extra_formats import _present
+
+        self.w.current_path = str(self.root)
+        shell = self.w._make_shell("folder")
+        doc = {
+            "kind": "Repository",
+            "stats": [["Branch", "main"]],
+            "changes": [[" M", "app.py"], ["??", "notes.md"]],
+            "contributors": 2,
+            "branches": ["main"],
+            "tags": ["v1"],
+            "totals": [],
+            "languages": {"Python": 2, "Go": 1},
+            "graph": ["* abc1234 (HEAD -> main) Fix labels"],
+            "worktrees": [["/work", "main"]],
+            "readme": "# Title\n\nPlain <img src='x'>",
+            "dependencies": {"requirements.txt": "package==3"},
+        }
+        with patch.dict(q.SETTINGS, project_preview="on", enhanced_previews="on"):
+            _present(self.w, self.w.current_path, shell, doc, {})
+        app.processEvents()
+        logo = q.QIcon(str(ARTWORK / "file-type-git.png"))
+        self.assertFalse(logo.isNull())
+        self.assertEqual(
+            shell.bar.findChild(q.QLabel, "infoIcon").pixmap().toImage(),
+            logo.pixmap(22).toImage(),
+        )
+        tabs = shell.body()
+        pages = {tabs.tabText(i): tabs.widget(i) for i in range(tabs.count())}
+        self.assertFalse(pages["Overview"].topLevelItem(0).icon(0).isNull())
+        self.assertTrue(shell.inspector.findChildren(q.views.StackBar))
+        listing = pages["Changes"].findChild(QListWidget)
+        self.assertIn("Modified", listing.item(0).text())
+        self.assertIn("Untracked", listing.item(1).text())
+        self.assertNotEqual(listing.item(0).foreground(), listing.item(1).foreground())
+        self.assertNotEqual(
+            pages["Worktrees"].topLevelItem(0).foreground(2).style(), q.Qt.NoBrush
+        )
+        for label in ("History", "README", "Dependencies"):
+            self.assertTrue(
+                pages[label].document().firstBlock().layout().formats(), label
+            )
+        self.assertEqual(pages["README"].toPlainText(), doc["readme"])
+        self.assertTrue(pages["README"].document().lastBlock().layout().formats())
+
     def test_lz4_limit_applies_to_member(self):
         try:
             import libarchive

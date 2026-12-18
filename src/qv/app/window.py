@@ -291,7 +291,7 @@ PANEL_STYLE = Template("""
             font-size: 12px; font-weight: bold;
         }
         #tocBtn:hover { background-color: $btn_hover; }
-        #tocBtn:checked { background-color: $accent; color: $accent_text; }
+        #tocBtn:checked { background-color: $sel_tree; color: $sel_text; }
         #closeBtn:focus, #openBtn:focus, #tocBtn:focus { border: 1px solid $text_dim; }
         /* The speed menu is a popup window, so it takes the desktop
            theme rather than the panel unless it is styled here. */
@@ -329,7 +329,7 @@ PANEL_STYLE = Template("""
         }
         QDialog QPushButton:hover, QDialog QComboBox:hover { background: $btn_hover; }
         QDialog QPushButton:focus, QDialog QLineEdit:focus, QDialog QComboBox:focus { border-color: $text_dim; }
-        QDialog QPushButton#saveCopies:enabled { background: $sel_tree; color: $accent_text; }
+        QDialog QPushButton#saveCopies:enabled { background: $sel_tree; color: $sel_text; }
         QDialog QPushButton:disabled { color: $text_faint; }
         QDialog QListWidget::item { padding: 5px 9px; }
 """ + theme.SCROLLBARS.template + """
@@ -348,7 +348,7 @@ PANEL_STYLE = Template("""
             background-color: $tree_hover;
         }
         QTreeView::item:selected, QListView::item:selected {
-            background-color: $sel_tree; color: $accent_text;
+            background-color: $sel_tree; color: $sel_text;
         }
         QToolTip {
             background-color: $surface; color: $text;
@@ -515,6 +515,8 @@ class FolderScanner(QObject):
         by_cat = {}
         extensions = {}
         largest, newest, oldest = [], [], []
+        now = time.time()
+        ages = [0, 0, 0, 0]
         empty = allocated = 0
         complete = True
         sizes = {}
@@ -559,6 +561,8 @@ class FolderScanner(QObject):
                     total += st.st_size
                     allocated += st.st_blocks * 512
                     empty += st.st_size == 0
+                    days = (now - st.st_mtime) / 86400
+                    ages[0 if days < 1 else 1 if days < 7 else 2 if days < 30 else 3] += 1
                     if group:
                         project[group] = project.get(group, 0) + st.st_size
                     suffix = os.path.splitext(entry.name)[1].casefold() or "No Extension"
@@ -596,7 +600,7 @@ class FolderScanner(QObject):
             "largest": sorted(largest, reverse=True),
             "newest": sorted(newest, reverse=True),
             "oldest": sorted((-ts, p) for ts, p in oldest),
-            "allocated": allocated, "empty": empty,
+            "allocated": allocated, "empty": empty, "ages": ages,
         })
 
 
@@ -2028,6 +2032,8 @@ class QuickView(QWidget):
             if SETTINGS.get("photo_insights", "on") == "on":
                 modes += ("Channels",)
         shell = self._make_shell(self._file_icon(path), modes, "Image")
+        if hasattr(shell, "path_bar") and not pix.isNull():
+            shell.path_bar.current_icon.setPixmap(pix.scaled(16, 16, Qt.KeepAspectRatio, Qt.SmoothTransformation))
         if "Source" in modes:
             shell.mode_changed.connect(lambda mode: self._set_mode(path, mode))
         view = self._image_view(shell, path, pix, dims)
@@ -2882,7 +2888,7 @@ class QuickView(QWidget):
             f"QTableWidget::item {{ padding: 0 8px;"
             f" border-bottom: 1px solid {self.theme['line']}; }}"
             f"QTableWidget::item:selected {{ background-color:"
-            f" {self.theme['sel_table']}; color: {self.theme['accent_text']}; }}"
+            f" {self.theme['sel_table']}; color: {self.theme['sel_text']}; }}"
             f"QHeaderView::section:vertical {{ color: {self.theme['text_muted']};"
             f" background-color: {self.theme['bg']}; border: none;"
             f" border-bottom: 1px solid {self.theme['line']};"
@@ -3274,7 +3280,7 @@ class QuickView(QWidget):
         QTreeWidget::item { padding: 4px 2px; border-radius: 4px; }
         QTreeWidget::item:hover { background-color: $tree_hover; }
         QTreeWidget::item:selected {
-            background-color: $sel_tree; color: $accent_text;
+            background-color: $sel_tree; color: $sel_text;
         }
         QTreeWidget::branch { background: transparent; }
     """)
@@ -4700,9 +4706,13 @@ class QuickView(QWidget):
 
             def change_style(mode):
                 if structure or root:
+                    if root:
+                        shell.bar._icon.setPixmap(project_view.git_icon().pixmap(22)
+                                                  if mode == "Changes" else self._file_icon(path).pixmap(18))
                     if mode == "Changes" and mode not in panels:
                         code = edit if SETTINGS.get("code_gutter_changes", "on") == "on" else None
-                        panels[mode] = stack.addWidget(project_view.revision(root, os.path.relpath(path, root), code))
+                        panels[mode] = stack.addWidget(project_view.revision(
+                            root, os.path.relpath(path, root), self.theme, code))
                         if code is not None:
                             def jump_change(direction):
                                 shell.activate_mode("Formatted")
@@ -4957,10 +4967,6 @@ class QuickView(QWidget):
     # that stays open or closed across files, a status line at the bottom.
 
     def _make_shell(self, icon: str, modes=(), mode=None, side=True):
-        if self.current_kind == "folder":
-            icon = views.control_icon("folder", self.theme["accent"])
-        elif SETTINGS["format_accents"] == "on":
-            icon = preview_layout.format_icon(self.current_kind, self.theme)
         shell = views.Shell(self.theme, icon, modes, mode, side=side,
                             side_open=self._side_open, preferences=SETTINGS)
         kind = self.current_kind
@@ -4971,6 +4977,9 @@ class QuickView(QWidget):
             shell.side_resized.connect(lambda width: self._side_widths.update({kind: width}))
         self._shell = shell
         navigation.breadcrumbs(self, shell, self.current_path)
+        shell.status.installEventFilter(self.toast)
+        if hasattr(shell, "path_bar"):
+            shell.path_bar.installEventFilter(self.toast)
         if self._presentation or self._focus_mode:
             shell.present(True)
         if self._preferred_view:
@@ -5061,8 +5070,10 @@ class QuickView(QWidget):
             mode = "Grid" if len(photos) * 2 > files else "List"
         shell = self._make_shell(self._file_icon(path, True), gallery.MODES, mode)
         if extra_formats._repository_root(path):
+            from qv.documents.project_view import git_icon
             git = shell.bar.add_button("Git", "Repository")
-            git.setFixedWidth(46)
+            git.setIcon(git_icon())
+            git.setFixedWidth(58)
             git.clicked.connect(lambda: extra_formats._show_repository(self, path))
         stats = [("Items", f"{len(entries):,}"), ("Folders", f"{folders:,}"),
                  ("Size", "…"), ("Kinds", top_kinds or "—"),
@@ -5400,9 +5411,9 @@ class QuickView(QWidget):
             size = "over " + size
         stats = [(c, size if c == "Size" else v) for c, v in stats]
         self._shell.bar.set_stats(stats)
-        right = [f"<b>{size}</b> in total"]
+        right = [f"<b>{size}</b> in total" if result["complete"] else f"Partial Scan · <b>{size}</b>"]
         if result["folders"]:
-            right.insert(0, f"{result['files']:,} files in "
+            right.insert(0, f"{views.plural(result['files'], 'file')} in "
                          f"{views.plural(result['folders'], 'folder')}")
         self._shell.status.set_parts(left, right)
         self._folder_inspector(path, result)
@@ -5419,8 +5430,7 @@ class QuickView(QWidget):
                 s, n = by_cat.get(cat, (0, 0))
                 by_cat[cat] = (s + (size or 0), n + 1)
         else:
-            note = "by size" if scan["complete"] else "by size, partial"
-            insp.section("Contents", note)
+            insp.section("Contents", hint="File categories by size")
             by_cat = scan["by_cat"]
         rows = []
         for cat, colour in views.CATEGORIES:
@@ -5440,28 +5450,41 @@ class QuickView(QWidget):
             return lambda: self._open_folder_child(full)
 
         if scan and scan.get("project"):
-            insp.section("Project Storage", "partial" if not scan["complete"] else "by directory name")
+            insp.section("Project Storage", hint="Storage grouped by directory name")
             insp.items([(None, group, views.human_size(size), None)
                         for group, size in sorted(scan["project"].items(), key=lambda row: -row[1])])
         if scan and scan.get("extensions"):
-            insp.section("File Types", "by size" if scan["complete"] else "partial")
+            insp.section("File Types", hint="File extensions by size")
             types = sorted(scan["extensions"].items(), key=lambda pair: -pair[1][0])
             insp.items([(None, suffix, f"{count:,}  ·  {views.human_size(size)}", None)
                         for suffix, (size, count) in types[:8]])
         if scan and scan["largest"]:
-            insp.section("Breakdown", "partial" if not scan["complete"] else "files")
+            insp.section("Breakdown")
             if scan.get("files"):
                 insp.kv("Average Size", views.human_size(scan["total"] / scan["files"]))
                 insp.kv("Empty Files", f"{scan.get('empty', 0):,}")
+            if scan.get("ages"):
+                insp.note("Last Modified")
+                bands = (("Last 24 Hours", "#5ec4b6"), ("1–7 Days", "#7b8cf0"),
+                         ("7–30 Days", "#b48ead"), ("Over 30 Days", "#8fa1b3"))
+                insp.stack([(name, count, f"{count:,}", colour)
+                            for (name, colour), count in zip(bands, scan["ages"])])
             for label in ("Largest", "Newest", "Oldest"):
                 entries = scan.get(label.lower(), [])
-                if entries:
-                    insp.note(label)
-                    insp.items([
-                        (self._file_icon(p), os.path.relpath(p, path),
-                         views.human_size(value) if label == "Largest" else friendly_time(value),
-                         opener(p)) for value, p in entries
-                    ])
+                if not entries:
+                    continue
+                rows = []
+                for value, p in entries:
+                    meter = None
+                    if label == "Largest":
+                        shown = views.human_size(value)
+                        if entries[0][0]:
+                            category = views.category_of(p, _guess_mime(p))
+                            meter = value / entries[0][0], views.CATEGORY_COLOUR[category]
+                    else:
+                        shown = friendly_time(value)
+                    rows.append(((self._file_icon(p), os.path.relpath(p, path), shown, opener(p)), meter))
+                insp.ranking(label, rows)
         self._path_actions(insp, path, scan)
         from qv.preview import launch
         launch.projects(self, self._shell, path)
@@ -5618,8 +5641,7 @@ class QuickView(QWidget):
             a, n = by_cat.get(cat, (0, 0))
             by_cat[cat] = (a + amount, n + 1)
         if by_cat and known_size:
-            insp.section("Contents",
-                         "by packed size" if has_packed else "by size")
+            insp.section("Contents", hint="File categories by packed size" if has_packed else "File categories by size")
             insp.stack(sorted(
                 [(f"{cat}  ·  {by_cat[cat][1]:,}", by_cat[cat][0] or by_cat[cat][1],
                   views.human_size(by_cat[cat][0]), colour)
@@ -6709,7 +6731,7 @@ class QuickView(QWidget):
         }
         QTableWidget::item { padding: 2px 6px; }
         QTableWidget::item:selected {
-            background-color: $sel_table; color: $accent_text;
+            background-color: $sel_table; color: $sel_text;
         }
         QHeaderView { background-color: $surface; }
         QHeaderView::section {

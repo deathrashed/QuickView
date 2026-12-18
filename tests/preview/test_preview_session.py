@@ -74,6 +74,20 @@ class Session(unittest.TestCase):
         QTest.qWait(45)
         self.assertFalse(toast.isVisible())
 
+    def test_toast_tracks_visible_footer_rows(self):
+        shell = self.w._shell
+        shell.status.set_parts(["File Info"])
+        app.processEvents()
+        self.w.notify("Path copied")
+        for status, height in [(True, 30), (False, 30), (False, 54), (True, 54)]:
+            shell.status.setVisible(status)
+            shell.path_bar.setFixedHeight(height)
+            app.processEvents()
+            row = shell.status if status else shell.path_bar
+            top = row.mapTo(self.w.panel, row.rect().topLeft()).y()
+            gap = top - self.w.toast.geometry().bottom()
+            self.assertTrue(8 <= gap <= 20, (status, height, gap))
+
     def test_toast_outcomes_replace_and_clear_on_navigation(self):
         self.w._launch(["/missing/quickview-test-program"], str(self.a))
         toast = self.w.toast

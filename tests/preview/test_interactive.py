@@ -204,11 +204,109 @@ class Interactive(unittest.TestCase):
             gallery.tile.height(),
         )
 
+    def test_breakdown_shows_age_and_independent_rankings(self):
+        import os
+
+        from PySide6.QtWidgets import QLabel
+
+        older = self.root / "old.txt"
+        older.write_text("small")
+        os.utime(older, (1234567890, 1234567890))
+        (self.root / "recent.py").write_text("print(123)")
+        with patch.object(q, "QThreadPool") as pool:
+            self.w.show_files([str(self.root)])
+            pool.globalInstance().start.call_args.args[0]()
+        app.processEvents()
+        inspector = self.w._shell.inspector
+        heads = {b.accessibleName(): b for b in inspector.findChildren(QPushButton, "inspHead")}
+        self.assertTrue({"Largest", "Newest", "Oldest"} <= heads.keys())
+        labels = {l.text() for l in inspector.findChildren(QLabel)}
+        self.assertTrue({"Last 24 Hours", "Over 30 Days"} <= labels)
+        meters = inspector.findChildren(q.views.Bar)
+        self.assertEqual(len(meters), 2)
+        heads["Largest"].click()
+        self.assertFalse(meters[0].isVisibleTo(inspector))
+        self.assertTrue(heads["Newest"].isVisibleTo(inspector))
+        heads["Breakdown"].click()
+        self.assertFalse(heads["Newest"].isVisibleTo(inspector))
+        heads["Breakdown"].click()
+        self.assertFalse(meters[0].isVisibleTo(inspector))
+        heads["Largest"].click()
+        self.assertTrue(meters[0].isVisibleTo(inspector))
+
+    def test_sunburst_folder_colour_matches_the_contents_palette(self):
+        from qv.preview.sunburst import Sunburst
+
+        chart = Sunburst(lambda path: None, dict(self.w.theme, accent="#feb802"))
+        self.addCleanup(chart.deleteLater)
+        self.assertEqual(chart.colour("Folder").name(), q.views.CATEGORY_COLOUR["Folders"])
+
+    def test_properties_path_is_plain_with_compact_copy_action(self):
+        from PySide6.QtWidgets import QLabel
+
+        self.w.show_files([str(self.root)])
+        self.addCleanup(app.clipboard().clear)
+        inspector = self.w._shell.inspector
+        label = next(x for x in inspector.findChildren(QLabel) if x.accessibleName() == str(self.root))
+        self.assertNotEqual(label.objectName(), "inspField")
+        copy = next(b for b in inspector.findChildren(QPushButton) if b.accessibleName() == "Copy Path")
+        self.assertLessEqual(copy.width(), 24)
+        copy.click()
+        self.assertEqual(app.clipboard().text(), str(self.root))
+
+    def test_inspector_categories_and_nested_permissions(self):
+        from PySide6.QtCore import QEvent
+
+        (self.root / "example.txt").write_text("example")
+        (self.root / "empty").mkdir()
+        with patch.object(q, "QThreadPool") as pool:
+            self.w.show_files([str(self.root)])
+            pool.globalInstance().start.call_args.args[0]()
+        app.processEvents()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        inspector = self.w._shell.inspector
+        self.assertIn("1 file · 1 folder", [b.accessibleName() for b in inspector.findChildren(q.QLabel)])
+        heads = {b.accessibleName(): b for b in inspector.findChildren(QPushButton, "inspHead")}
+        self.assertIn("by size", heads["Contents"].toolTip())
+        self.assertNotIn("Partial Scan", self.w._shell.status.toolTip())
+        for category in ("Contents", "File Types", "Breakdown"):
+            self.assertFalse(heads[category].findChildren(q.QLabel, "inspNote"))
+        permissions = heads["Permissions"]
+        apply = self.button("Apply Permissions")
+        self.assertFalse(apply.isVisibleTo(inspector))
+        permissions.click()
+        self.assertTrue(apply.isVisibleTo(inspector))
+        heads["Properties"].click()
+        self.assertFalse(permissions.isVisibleTo(inspector))
+        self.assertFalse(apply.isVisibleTo(inspector))
+        self.assertTrue(heads["Actions"].isVisibleTo(inspector))
+        heads["Properties"].click()
+        self.assertTrue(apply.isVisibleTo(inspector))
+        categories = ["Contents", "File Types", "Breakdown", "Properties", "Permissions", "Actions"]
+        icons = [heads[name].icon().pixmap(16).toImage() for name in categories]
+        for index, icon in enumerate(icons):
+            self.assertFalse(icon.isNull(), categories[index])
+            self.assertNotIn(icon, icons[:index])
+
+    def test_incomplete_folder_scan_has_one_notice_at_the_total(self):
+        for name in ("a.txt", "b.txt"):
+            (self.root / name).write_text("sample")
+        with patch.object(q, "QThreadPool") as pool, patch.object(q.FolderScanner, "MAX_ENTRIES", 1):
+            self.w.show_files([str(self.root)])
+            pool.globalInstance().start.call_args.args[0]()
+        app.processEvents()
+        shell = self.w._shell
+        self.assertEqual(shell.status.toolTip().count("Partial Scan"), 1)
+        for note in shell.inspector.findChildren(q.QLabel, "inspNote"):
+            self.assertNotIn("partial", note.accessibleName().lower())
+
     def test_permission_edit_checks_identity(self):
         from PySide6.QtWidgets import QCheckBox, QMessageBox
 
         self.w.show_files([str(self.root)])
         app.processEvents()
+        next(b for b in self.w._shell.inspector.findChildren(QPushButton, "inspHead")
+             if b.accessibleName() == "Permissions").click()
         box = next(
             b
             for b in self.w._shell.inspector.findChildren(QCheckBox)

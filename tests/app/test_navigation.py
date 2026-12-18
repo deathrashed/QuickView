@@ -48,6 +48,46 @@ class Navigation(unittest.TestCase):
         path.write_text(data)
         return str(path)
 
+    def test_image_path_uses_the_decoded_thumbnail(self):
+        path = self.file("picture.png")
+        self.w.show_files([path])
+        pix = q.QPixmap(40, 24)
+        pix.fill(q.QColor("#34679b"))
+        self.w._display_image(path, pix, "40×24")
+        bar = self.w._shell.path_bar
+        thumb = next(label.pixmap() for label in bar.findChildren(q.QLabel)
+                     if not label.pixmap().isNull())
+        self.assertEqual(thumb.toImage().pixelColor(5, 5).name(), "#34679b")
+
+    def test_folder_uses_matching_desktop_icons_and_compact_footer(self):
+        from PySide6.QtWidgets import QComboBox
+
+        with patch.dict(q.SETTINGS, folder_mode="grid", format_accents="on"):
+            self.w.show_files([str(self.root)])
+        app.processEvents()
+        shell = self.w._shell
+        folder = self.w._file_icon(str(self.root), True)
+        parent = next(b for b in shell.path_bar.findChildren(QAbstractButton)
+                      if b.accessibleName() == str(self.root.parent))
+        self.assertEqual(parent.icon().pixmap(16).toImage(), folder.pixmap(16).toImage())
+        self.assertEqual(shell.bar.findChild(q.QLabel, "infoIcon").pixmap().toImage(),
+                         folder.pixmap(18).toImage())
+        self.assertLessEqual(shell.path_bar.height(), 30)
+        picker = shell.path_bar.findChild(QComboBox, "gallerySize")
+        self.assertLessEqual(picker.width(), 50)
+        self.assertLessEqual(picker.height(), 24)
+
+    def test_large_controls_fit_inside_the_path_bar(self):
+        from PySide6.QtWidgets import QComboBox
+
+        with patch.dict(q.SETTINGS, folder_mode="grid", large_controls="on", ui_scale=140):
+            self.w.show_files([str(self.root)])
+            app.processEvents()
+        bar = self.w._shell.path_bar
+        picker = bar.findChild(QComboBox, "gallerySize")
+        self.assertGreaterEqual(bar.height(), picker.height() + 2)
+        self.assertGreaterEqual(picker.width(), picker.fontMetrics().horizontalAdvance("XL") + 24)
+
     def test_image_zoom_can_pan_and_fit_again(self):
         w = self.w
         path = self.file("picture.png")
