@@ -30,6 +30,55 @@ class Interactive(unittest.TestCase):
             b for b in self.w._shell.findChildren(QPushButton) if b.text() == text
         )
 
+    def test_overview_survives_selection(self):
+        from PySide6.QtWidgets import QComboBox
+
+        path = self.root / "test.json"
+        path.write_text('{"x":true}')
+        self.w.show_files([str(path)])
+        self.w._render_job.frame(
+            b'{"valid":true,"tree":["object",null,null,1,[["boolean","x",true]]]}'
+        )
+        side = self.w._shell.inspector
+        picker = side.findChild(QComboBox, "overview")
+        from qv.desktop.settings_ui import SearchCombo
+
+        self.assertIsInstance(picker, SearchCombo)
+        self.assertFalse(
+            next(
+                h for h in side._sections if h.accessibleName() == "Properties"
+            ).isChecked()
+        )
+        picker.activated.emit(1)
+        self.assertEqual(self.w._json_tree.currentItem().text(0), "x:")
+        app.processEvents()
+        self.assertEqual(picker.currentText(), "x")
+        picker.activated.emit(0)
+        self.assertEqual(self.w._json_tree.currentItem().text(0), "root")
+
+    def test_nested_outline(self):
+        from PySide6.QtWidgets import QToolButton
+
+        from qv.preview.views import Inspector
+
+        side = Inspector(self.w.theme)
+        side.section("Outline")
+        side.symbols(
+            [
+                ("C", "A", 1, 0, lambda: None),
+                ("f", "a", 2, 1, lambda: None),
+                ("C", "B", 3, 0, lambda: None),
+                ("f", "b", 4, 1, lambda: None),
+            ]
+        )
+        toggles = side.findChildren(QToolButton, "outlineFold")
+        self.assertEqual(len(toggles), 2)
+        toggles[0].click()
+        rows = side.findChildren(QPushButton, "inspItem")
+        self.assertEqual(
+            [b.accessibleName() for b in rows if b.isVisibleTo(side)], ["A", "B", "b"]
+        )
+
     def test_navigation_and_git(self):
         (self.root / ".git").mkdir()
         (self.root / ".git/config").touch()
@@ -50,6 +99,44 @@ class Interactive(unittest.TestCase):
         with patch.object(q.extra_formats, "_show_repository") as show:
             self.button("Git").click()
             show.assert_called_once_with(self.w, str(self.root))
+
+    def test_icicle_shows_nested_sizes_and_opens_the_selected_file(self):
+        from PySide6.QtCore import QEvent, Qt
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtTest import QTest
+
+        album = self.root / "Album"
+        album.mkdir()
+        photo = album / "Large.png"
+        photo.write_bytes(b"x" * 6)
+        (album / "Small.png").write_bytes(b"x" * 2)
+        (self.root / "Other.txt").write_bytes(b"xx")
+        with patch.object(q, "QThreadPool") as pool:
+            self.w.show_files([str(self.root)])
+            shell = self.w._shell
+            self.assertIn("Icicle", shell.available_modes)
+            shell.activate_mode("Icicle")
+            pool.globalInstance().start.call_args.args[0]()
+        app.processEvents()
+        chart = shell.body()
+        chart.grab()
+        self.assertIs(shell._side, chart.legend)
+        boxes = {name: area.boundingRect() for area, name, _ in chart.arcs}
+        large = boxes["Album/Large.png"]
+        self.assertAlmostEqual(large.width() / boxes["Album"].width(), 0.75)
+        self.assertAlmostEqual(large.top(), boxes["Album"].bottom())
+        pos = large.center()
+        app.sendEvent(chart, QMouseEvent(QEvent.MouseMove, pos, chart.mapToGlobal(pos),
+                                         Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+        self.assertIn("60.0%", chart.toolTip())
+        chart.setFocus(Qt.TabFocusReason)
+        QTest.keyClick(chart, Qt.Key_Up)
+        self.assertIn("Album", chart.accessibleDescription())
+        self.assertIn("80.0%", chart.accessibleDescription())
+        QTest.keyClick(chart, Qt.Key_Down)
+        self.assertIn("Large.png", chart.accessibleDescription())
+        QTest.keyClick(chart, Qt.Key_Return)
+        self.assertEqual(self.w.current_path, str(photo))
 
     def test_sunburst(self):
         child = self.root / "Photos"
@@ -80,6 +167,14 @@ class Interactive(unittest.TestCase):
         self.assertEqual(chart.legend.topLevelItem(0).text(2), "70.0%")
         self.assertIn("Audio", chart.legend.topLevelItem(0).toolTip(0))
         self.assertIn("Folder", chart.legend.topLevelItem(1).toolTip(0))
+        folder = chart.legend.topLevelItem(1)
+        initial = folder.background(0)
+        chart.highlight("Photos/a.png")
+        self.assertNotEqual(folder.background(0), initial)
+        self.assertEqual(folder.background(2), folder.background(0))
+        self.assertEqual(chart.legend.topLevelItem(0).background(0), initial)
+        chart.highlight(None)
+        self.assertEqual(folder.background(0), initial)
         chart.legend.itemActivated.emit(chart.legend.topLevelItem(1), 0)
         self.assertEqual(self.w.current_path, str(child))
 
@@ -176,6 +271,7 @@ class Interactive(unittest.TestCase):
                 self.assertIsNone(fetch(url, 1000, 3))
             connect.assert_not_called()
 
+    @patch.dict("qv.app.window.SETTINGS", folder_view_masonry="on", folder_view_treemap="on")
     def test_folder_controls_and_details(self):
         from PySide6.QtWidgets import QSlider
 
@@ -222,10 +318,14 @@ class Interactive(unittest.TestCase):
         self.assertTrue({"Largest", "Newest", "Oldest"} <= heads.keys())
         labels = {l.text() for l in inspector.findChildren(QLabel)}
         self.assertTrue({"Last 24 Hours", "Over 30 Days"} <= labels)
-        meters = inspector.findChildren(q.views.Bar)
+        bars = inspector.findChildren(q.views.Bar)
+        meters = [bar for bar in bars if "of the largest file" in bar.toolTip()]
         self.assertEqual(len(meters), 2)
+        types = [bar for bar in bars if "Size" in bar.accessibleName()]
+        self.assertEqual(len(types), 2)
         heads["Largest"].click()
-        self.assertFalse(meters[0].isVisibleTo(inspector))
+        self.assertTrue(all(not bar.isVisibleTo(inspector) for bar in meters))
+        self.assertTrue(all(bar.isVisibleTo(inspector) for bar in types))
         self.assertTrue(heads["Newest"].isVisibleTo(inspector))
         heads["Breakdown"].click()
         self.assertFalse(heads["Newest"].isVisibleTo(inspector))
@@ -240,6 +340,52 @@ class Interactive(unittest.TestCase):
         chart = Sunburst(lambda path: None, dict(self.w.theme, accent="#feb802"))
         self.addCleanup(chart.deleteLater)
         self.assertEqual(chart.colour("Folder").name(), q.views.CATEGORY_COLOUR["Folders"])
+
+    def test_charts_use_fire_and_neutral_greys(self):
+        from qv.desktop import theme
+        from PySide6.QtGui import QColor
+
+        fire = {theme.AMBER, theme.BLAZE, theme.ORANGE, theme.SCARLET, theme.GRENADIER}
+        for palette in (q.views.CHART_COLOURS, q.views.CATEGORY_COLOUR.values()):
+            self.assertTrue({theme.BLAZE, theme.SCARLET} <= set(palette))
+            self.assertTrue(any(QColor(value).saturation() < 10 for value in palette))
+            for value in palette:
+                self.assertTrue(value in fire or QColor(value).saturation() < 10)
+        self.assertIn(q.views.CATEGORY_COLOUR["Images"], {theme.ORANGE, theme.BLAZE})
+
+    def test_image_only_folder_uses_distinct_muted_tiles_and_matching_keys(self):
+        from qv.preview.sunburst import Sunburst
+
+        for icicle in (False, True):
+            chart = Sunburst(lambda path: None, self.w.theme, icicle=icicle)
+            self.addCleanup(chart.deleteLater)
+            chart.resize(640, 480)
+            chart.set_sizes({f"{index}.jpg": 10 for index in range(5)}, {})
+            self.assertEqual(chart.legend.textElideMode(), q.Qt.ElideMiddle)
+            self.assertIn("5 items   ·   1 level   ·", chart.accessibleDescription())
+            image = chart.grab().toImage()
+            colours = []
+            for index, (area, name, _) in enumerate(chart.arcs):
+                item = chart.legend.topLevelItem(index)
+                self.assertEqual(item.text(0), name)
+                key = item.icon(0).pixmap(10).toImage().pixelColor(5, 5)
+                self.assertLess(key.saturation(), 10)
+                if icicle:
+                    self.assertEqual(image.pixelColor(int(area.boundingRect().center().x()), 42).name(),
+                                     q.views.CATEGORY_COLOUR["Images"])
+                    self.assertEqual(image.pixelColor(int(area.boundingRect().center().x()), 60), key)
+                colours.append(key.name())
+            self.assertEqual(len(set(colours)), 5)
+            item = chart.legend.topLevelItem(1)
+            chart.legend.itemEntered.emit(item, 0)
+            self.assertIn(item.text(0), chart.accessibleDescription())
+            if icicle:
+                rect = chart.arcs[1][0].boundingRect()
+                hover = chart.grab().toImage()
+                edge = hover.pixelColor(round(rect.center().x()), round(rect.top()))
+                self.assertGreater(edge.red(), 140)
+            app.sendEvent(chart.legend.viewport(), q.QEvent(q.QEvent.Leave))
+            self.assertNotIn(item.text(0), chart.accessibleDescription())
 
     def test_properties_path_is_plain_with_compact_copy_action(self):
         from PySide6.QtWidgets import QLabel
@@ -271,6 +417,7 @@ class Interactive(unittest.TestCase):
         self.assertNotIn("Partial Scan", self.w._shell.status.toolTip())
         for category in ("Contents", "File Types", "Breakdown"):
             self.assertFalse(heads[category].findChildren(q.QLabel, "inspNote"))
+        heads["Properties"].click()
         permissions = heads["Permissions"]
         apply = self.button("Apply Permissions")
         self.assertFalse(apply.isVisibleTo(inspector))
@@ -299,6 +446,32 @@ class Interactive(unittest.TestCase):
         self.assertEqual(shell.status.toolTip().count("Partial Scan"), 1)
         for note in shell.inspector.findChildren(q.QLabel, "inspNote"):
             self.assertNotIn("partial", note.accessibleName().lower())
+
+    def test_keyboard_toggles_a_tabbed_permission_without_closing_or_applying(self):
+        from PySide6.QtTest import QTest
+        from PySide6.QtWidgets import QCheckBox
+
+        with patch.object(q, "QThreadPool"):
+            self.w.show_files([str(self.root)])
+        app.processEvents()
+        inspector = self.w._shell.inspector
+        next(b for b in inspector._sections if b.accessibleName() == "Properties").click()
+        permissions = next(b for b in inspector.findChildren(QPushButton, "inspHead")
+                           if b.accessibleName() == "Permissions")
+        permissions.click()
+        permissions.setFocus()
+        QTest.keyClick(permissions, q.Qt.Key_Tab)
+        box = self.w.focusWidget()
+        self.assertIsInstance(box, QCheckBox)
+        checked, mode = box.isChecked(), self.root.stat().st_mode
+        QTest.keyClick(box, q.Qt.Key_Space)
+        self.assertTrue(self.w.isVisible())
+        self.assertNotEqual(box.isChecked(), checked)
+        self.assertTrue(self.button("Apply Permissions").isEnabled())
+        QTest.keyClick(box, q.Qt.Key_Return)
+        self.assertEqual(box.isChecked(), checked)
+        self.assertFalse(self.button("Apply Permissions").isEnabled())
+        self.assertEqual(self.root.stat().st_mode, mode)
 
     def test_permission_edit_checks_identity(self):
         from PySide6.QtWidgets import QCheckBox, QMessageBox
@@ -333,6 +506,11 @@ class Interactive(unittest.TestCase):
         self.w.show_files([str(path)])
         self.assertIn("Hex", self.w._shell.available_modes)
         self.assertIn("00 fe 83 14", self.w._shell.body().toPlainText().lower())
+        labels = [label.text() for label in self.w._shell.inspector.findChildren(q.QLabel)]
+        for text in ("Byte Sample", "Distinct Bytes", "9 of 256", "Zero Bytes", "1"):
+            self.assertIn(text, labels)
+        self.button("Copy Hex").click()
+        self.assertEqual(app.clipboard().text(), "00 fe 83 14 70 6c 61 69 6e")
 
     @patch("qv.preview.launch._terminal", new=lambda: ["xdg-terminal-exec", "--"])
     def test_project_install_confirm_progress_and_terminal(self):
@@ -361,6 +539,7 @@ class Interactive(unittest.TestCase):
                     break
             bar = self.w._shell.findChild(QProgressBar, "installProgress")
             self.assertEqual(bar.value(), 100)
+            self.assertEqual(bar.accessibleName(), "Installation complete")
             script.write_text("exit 1")
             self.button("Install in Terminal").click()
             run.assert_called_once()

@@ -54,6 +54,11 @@ def _decode(data):
         raise ValueError
     if props:
         pages["Properties"] = [f"{k}    {v}" for k, v in props.items()]
+    if doc.get("resources"):
+        from qv.preview import package_resources
+
+        package_resources.validate(doc["resources"])
+        pages["Resources"] = doc["resources"]
     if not pages:
         raise ValueError
     return pages, props
@@ -72,7 +77,8 @@ def show(window, path, app, index=0):
             Path(path).stat(),
             width,
             index,
-            "project-1-" + craft.cache_key(path, q.SETTINGS),
+            ("project-3-" if Path(path).suffix.lower() == ".idml" else "project-1-")
+            + craft.cache_key(path, q.SETTINGS),
         )
     except OSError:
         window.show_file(path, activate=False, failed_reader=app)
@@ -117,7 +123,16 @@ def show(window, path, app, index=0):
         stack = QStackedWidget()
         view.set_body(stack)
         for title, rows in pages.items():
-            if title == "Preview":
+            if title == "Resources":
+                from qv.documents.project_view import page_style
+                from qv.preview import package_resources
+
+                resources = package_resources.page(
+                    window, view, path, {"resources": rows, "rows": props}
+                )
+                resources.setStyleSheet(page_style(window.theme))
+                stack.addWidget(resources)
+            elif title == "Preview":
                 image = views.ImageView(rows, "", window.theme)
                 image.fitted.connect(
                     window._zoom_bar(view.zoom, (1, 800), 100, image.zoom, image.fit)
@@ -147,8 +162,11 @@ def show(window, path, app, index=0):
             view.zoom.setVisible(mode == "Preview")
 
         view.mode_changed.connect(switch)
+        if app == "figcraft" and view.segmented:
+            view.inspector.section("Views")
+            view.inspector._add(view.segmented)
         if props:
-            view.inspector.section("Properties")
+            view.inspector.section("InDesign" if ext == "idml" else "Project")
             for label, value in props.items():
                 view.inspector.kv(label, value)
         if len(pages.get("Artboards", [])) > 1:
@@ -160,7 +178,10 @@ def show(window, path, app, index=0):
             picker.addItems(pages["Artboards"])
             picker.setCurrentIndex(index)
             picker.activated.connect(lambda i: show(window, path, app, i))
-            view.bar.add_control(picker)
+            if app == "figcraft":
+                view.inspector._add(picker)
+            else:
+                view.bar.add_control(picker)
         window._path_actions(view.inspector, path)
         return True
 

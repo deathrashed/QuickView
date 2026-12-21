@@ -182,6 +182,7 @@ class PreviewTools(unittest.TestCase):
                 self.assertTrue(view.isVisible())
                 self.assertFalse(any(l.isVisible() for l in view.findChildren(q.QLabel)))
 
+    @patch.dict("qv.app.window.SETTINGS", folder_view_treemap="on")
     def test_treemap_peek_follows_file_tiles_and_respects_the_preference(self):
         (self.root / "sample.txt").write_text("hover")
         self.w._folder_mode = "Treemap"
@@ -252,13 +253,45 @@ class PreviewTools(unittest.TestCase):
     def test_sidebar_order_and_overflow(self):
         with patch.dict(q.SETTINGS, action_order="Validate|Minify", disabled_actions="Copy File"):
             shell = self.open_yaml()
-            buttons = shell.inspector.findChildren(q.QPushButton, "inspAction")
+            grid = shell.inspector.findChild(q.QWidget, "fileActions")
+            buttons = grid.findChildren(q.QPushButton, "inspAction")
             labels = [b.text() for b in buttons]
             self.assertEqual(labels[:2], ["Validate", "Minify"])
             self.assertNotIn("Copy File", labels)
             self.assertIn("More Actions", labels)
             self.assertLessEqual(len(labels), 7)
-            self.assertTrue(buttons[-1].menu().actions())
+            menu = buttons[-1].menu()
+            self.assertTrue(menu.actions())
+            for button in buttons:
+                self.assertEqual(button.accessibleName(), button.text())
+                self.assertTrue(button.accessibleDescription())
+                self.assertTrue(button.toolTip())
+                self.assertFalse(button.icon().isNull(), button.text())
+                self.assertTrue(button.focusPolicy() & q.Qt.TabFocus)
+            for item in menu.actions():
+                if not item.isSeparator():
+                    self.assertFalse(item.icon().isNull(), item.text())
+
+    def test_actions_target_the_current_preview_after_keyboard_navigation(self):
+        for name in ("a.txt", "b.txt"):
+            (self.root / name).write_text(name)
+        w = self.w
+        with patch.dict(q.SETTINGS, action_order="Copy File|Open With"):
+            with patch.object(w, "_copy_file") as copy:
+                for name in ("a.txt", "b.txt"):
+                    if name == "a.txt":
+                        w.show_files([str(self.root / name)])
+                    else:
+                        QTest.keyClick(w, q.Qt.Key_Right)
+                    w._render_job.frame(b'{"text":"sample"}')
+                    app.processEvents()
+                    button = next(b for b in w._shell.inspector.findChildren(q.QPushButton, "inspAction")
+                                  if b.text() == "Copy File")
+                    button.setFocus(q.Qt.TabFocusReason)
+                    w.setAttribute(q.Qt.WA_KeyboardFocusChange, True)
+                    QTest.keyClick(button, q.Qt.Key_Return)
+                    copy.assert_called_with(str(self.root / name))
+                    self.assertTrue(w.isVisible())
 
     def test_table_filter_and_column_copy(self):
         from qv.preview import file_tools
@@ -479,7 +512,12 @@ class PreviewTools(unittest.TestCase):
         view.grab()
         self.assertEqual(len(view.tiles), 81)
         self.assertEqual([size for _, name, size in view.tiles if name is None], ["81 bytes"])
+        view.set_sizes({"photo.png": 5})
+        image = view.grab().toImage()
+        self.assertLess(image.pixelColor(24, 32).saturation(), 10)
+        self.assertEqual(image.pixelColor(24, 9).name(), q.views.CATEGORY_COLOUR["Images"])
 
+    @patch.dict("qv.app.window.SETTINGS", folder_view_treemap="on")
     def test_reopened_folder_ignores_a_queued_scan_from_a_destroyed_sender(self):
         from threading import Thread
         path = self.root / "file"
@@ -499,6 +537,7 @@ class PreviewTools(unittest.TestCase):
             pool.globalInstance().start.call_args.args[0]()
             self.assertEqual(self.w._shell.body().sizes, [(8, "file")])
 
+    @patch.dict("qv.app.window.SETTINGS", folder_view_treemap="on")
     def test_treemap_sizes_include_nested_files_and_obey_hidden_preference(self):
         folder = self.root / "dir"
         folder.mkdir()

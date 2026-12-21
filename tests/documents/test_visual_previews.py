@@ -198,3 +198,32 @@ class VisualPreviews(unittest.TestCase):
         tree = w._shell.body()
         self.assertEqual(tree.topLevelItem(0).text(1), "13")
         self.assertEqual(tree.topLevelItem(0).child(0).text(0), "third")
+
+    def test_torrent_and_gettext_populate_structured_inspector_sections(self):
+        from PySide6.QtWidgets import QProgressBar, QPushButton
+        from qv.preview import views
+
+        torrent = self.preview(
+            "sample.torrent",
+            {
+                "kind": "Torrent",
+                "headers": ["File", "Bytes"],
+                "rows": [["docs/readme.md", "1200"], ["media/clip.mp4", "8400"]],
+            },
+        )
+        heads = {b.accessibleName() for b in torrent._shell.inspector.findChildren(QPushButton, "inspHead")}
+        self.assertIn("Contents", heads)
+        self.assertIn("Largest Files", heads)
+        self.assertIsNotNone(torrent._shell.inspector.findChild(views.StackBar))
+
+        po = self.preview(
+            "messages.po",
+            {
+                "kind": "Gettext",
+                "headers": ["Message", "Status", "Translation"],
+                "rows": [["Hello", "Translated", "Hallo"], ["Bye", "Untranslated", ""]],
+            },
+        )
+        heads = {b.accessibleName() for b in po._shell.inspector.findChildren(QPushButton, "inspHead")}
+        self.assertIn("Translation", heads)
+        self.assertIsNotNone(po._shell.inspector.findChild(QProgressBar, "dataProgress"))

@@ -21,8 +21,84 @@ from string import Template
 ARTWORK = Path(__file__).resolve().parents[3] / 'resources' / 'icons'
 ICONS = ARTWORK / 'lucide'
 APP_ICON = ARTWORK / 'quickview.png'
-AMBER = "#feb802"
+AMBER = "#febb02"
+TURBO = "#fee801"
+GOLD = "#fedb01"
+ORANGE = "#fe9702"
+BLAZE = "#fd6f01"
+SCARLET = "#fc3401"
+GRENADIER = "#d42d06"
+TABASCO = "#ad310b"
+STONE = "#595957"
 SHOW_IN = (("Dock and Tray", "both"), ("Dock Only", "dock"), ("Tray Only", "tray"))
+
+_FILE_ICONS = {path.stem: path for path in (ARTWORK / "filetypes").glob("*") if path.suffix in {".svg", ".png"}}
+_ALIASES = {
+    "py": "python", "pyw": "python", "pyi": "python", "rs": "rust", "md": "markdown",
+    "mdx": "markdown", "txt": "plain-text", "yml": "yaml", "jsonl": "json", "geojson": "geo-json",
+    "sh": "bash", "fish": "bash", "zsh": "bash", "ps1": "powershell", "mjs": "js", "cjs": "js",
+    "rb": "ruby", "pl": "perl", "kt": "kotlin", "c": "c-source", "h": "c-header",
+    "cpp": "c-plus-plus-source", "cc": "c-plus-plus-source", "hpp": "c-plus-plus-header",
+    "cs": "c-sharp", "hs": "haskell", "ex": "elixir", "exs": "elixir", "tex": "latex",
+    "jpg": "jpeg", "tif": "tiff", "ico": "icon", "svgz": "svg", "mid": "midi", "htm": "html",
+    "mpg": "mpeg", "xlsx": "xls", "blend": "blender", "flatpakref": "flatpak-ref",
+    "dockerfile": "docker", "cmakelists.txt": "cmake", "gnumakefile": "makefile", "patch": "diff",
+    "text/x-python": "python", "application/json": "json", "text/markdown": "markdown",
+    "application/x-shellscript": "bash", "text/x-shellscript": "bash", "text/yaml": "yaml",
+    "application/toml": "toml", "audio/mpeg": "mp3", "audio/x-wav": "wav", "image/svg+xml": "svg",
+}
+
+
+def file_icon(name, mime):
+    leaf = Path(name).name.lower()
+    key = leaf if leaf == "cmakelists.txt" else leaf.rpartition(".")[2]
+    if leaf.endswith((".tar.gz", ".tar.xz", ".tar.bz2", ".tar.zst")):
+        key = "tar-" + key
+    path = _FILE_ICONS.get(_ALIASES.get(key, key)) or _FILE_ICONS.get(_ALIASES.get(mime))
+    return _bundled_icon(path) if path else None
+
+
+@lru_cache(maxsize=160)
+def _bundled_icon(path):
+    from PySide6.QtGui import QIcon
+
+    icon = QIcon(str(path))
+    return None if icon.isNull() else icon
+
+
+DESTRUCTIVE = """
+QDialog QPushButton[variant="destructive"] {
+    background: $bg; color: $danger; border: 1px solid $danger;
+}
+QDialog QPushButton[variant="destructive"]:hover { background: $bg_alt; }
+QDialog QPushButton[variant="destructive"]:focus { border-color: $text_bright; }
+"""
+
+POPUPS = """
+QComboBox { combobox-popup: 0; }
+QComboBox QAbstractItemView {
+    background: $surface; color: $text; border: 1px solid $border;
+    border-radius: $radius_btn; padding: 4px; outline: none;
+    selection-background-color: $sel_tree; selection-color: $sel_text;
+}
+QComboBox QAbstractItemView::item { min-height: 23px; padding: 1px 7px; border-radius: 4px; }
+QComboBox QAbstractItemView::item:selected { background: $sel_tree; color: $sel_text; }
+QComboBox QAbstractItemView::item:disabled { color: $text_muted; background: transparent; }
+"""
+
+STEPPERS = """
+QSpinBox { padding: 0; min-height: 24px; }
+QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: padding; background: transparent;
+    border: none; width: 24px; height: 24px; }
+QSpinBox::up-button { subcontrol-position: center right; border-left: 1px solid $line;
+    border-top-right-radius: $radius_btn; border-bottom-right-radius: $radius_btn; }
+QSpinBox::down-button { subcontrol-position: center left; border-right: 1px solid $line;
+    border-top-left-radius: $radius_btn; border-bottom-left-radius: $radius_btn; }
+QSpinBox::up-button:hover, QSpinBox::down-button:hover { background: $btn_hover; }
+QSpinBox::up-button:pressed, QSpinBox::down-button:pressed { background: $sel_tree; }
+QSpinBox::up-arrow { image: url("@icons@/plus.svg"); width: 15px; height: 15px; }
+QSpinBox::down-arrow { image: url("@icons@/minus.svg"); width: 15px; height: 15px; }
+""".replace("@icons@", ICONS.as_posix())
 
 SCROLLBARS = Template("""
 QScrollBar:vertical {
@@ -33,13 +109,14 @@ QScrollBar:horizontal {
 }
 QScrollBar::handle:vertical {
     background: $scroll_handle; border-radius: 3px;
-    min-height: 32px; margin: 2px 3px 2px 1px;
+    min-height: 32px; margin: 2px;
 }
 QScrollBar::handle:horizontal {
     background: $scroll_handle; border-radius: 3px;
-    min-width: 32px; margin: 1px 2px 3px 2px;
+    min-width: 32px; margin: 2px;
 }
 QScrollBar::handle:hover { background: $text_muted; }
+QScrollBar::handle:pressed { background: $ring; }
 QScrollBar::add-line, QScrollBar::sub-line {
     width: 0; height: 0; border: none; background: none;
 }
@@ -76,24 +153,26 @@ QUICKLOOK = {
     "input_border": "#3b3b3b",
     "input_hover": "#333333",
     # Selection and accent.
-    "accent": "#606060",
-    "accent_text": "#ffffff",
+    "accent": AMBER,
+    "accent_text": "#1e1e1e",
     "active": AMBER,
-    "on_active": "#1c1c1c",
-    "sel_text": "#ffffff",
-    "sel_tree": "#505050",
-    "sel_table": "#505050",
+    "ring": AMBER,
+    "on_active": "#1e1e1e",
+    "sel_text": "#f5f5f5",
+    "sel_tree": "#3b3b3b",
+    "sel_table": "#3b3b3b",
     "tree_hover": "#303030",
     "tab_sel": "#3b3b3b",
-    "tab_sel_text": "#ffffff",
+    "tab_sel_text": "#f5f5f5",
     # Furniture.
     "scroll_handle": "#757575",
-    "slider_groove": "#3b3b3b",
-    "slider_handle": "#ebebeb",
+    "slider_groove": "#333333",
+    "slider_handle": AMBER,
     # States the rich views flag: an unusual archive member, a valid file.
-    "warn": "#e8a33d",
-    "warn_bg": "#3a3021",
-    "ok": "#5fc47a",
+    "warn": BLAZE,
+    "danger": SCARLET,
+    "warn_bg": "#341108",
+    "ok": TURBO,
     # Geometry, and where the close button goes. Quick Look puts it top
     # left, which is the one piece of this that is layout rather than paint.
     "radius_panel": "12px",
@@ -144,6 +223,30 @@ def accent_ink(background, preferred="#ffffff"):
     if max(bg, fg) >= 4.5 * min(bg, fg):
         return preferred
     return "#000000" if bg / 0.05 > 1.05 / bg else "#ffffff"
+
+
+def checkbox_style(panel):
+    """QtShadcn 1.1.0 indicators and checkmarks, tinted for QuickView's palettes."""
+    def check(fill):
+        ink = "light" if accent_ink(fill) == "#ffffff" else "dark"
+        return (ARTWORK / "qtshadcn" / f"check-{ink}.svg").as_posix()
+
+    return f"""
+    QCheckBox::indicator {{
+        width: 14px; height: 14px; border-radius: 4px;
+        background: {panel['surface_alt']}; border: 1px solid {panel['text_muted']};
+    }}
+    QCheckBox::indicator:unchecked:hover {{ border-color: {panel['text_bright']}; }}
+    QCheckBox::indicator:checked {{
+        background: {panel['active']}; border-color: {panel['active']};
+        image: url("{check(panel['active'])}");
+    }}
+    QCheckBox::indicator:unchecked:disabled {{ border-color: {panel['line']}; }}
+    QCheckBox::indicator:checked:disabled {{
+        background: {panel['scroll_handle']}; border-color: {panel['scroll_handle']};
+        image: url("{check(panel['scroll_handle'])}");
+    }}
+    """
 
 
 def readable(colour: str, panel: dict) -> str:
@@ -234,6 +337,7 @@ def breeze(palette) -> dict:
         "slider_handle": _hex(highlight),
 
         "warn": "#f67400",
+        "danger": "#d32036",
         "warn_bg": _hex(_mix(win, QColor("#f67400"), 0.16)),
         "ok": "#27ae60",
 
@@ -246,7 +350,7 @@ def breeze(palette) -> dict:
         "close_side": "right",
     }
     panel["sel_text"] = panel["accent_text"]
-    for key in ("warn", "ok"):
+    for key in ("warn", "ok", "danger"):
         panel[key] = readable(panel[key], panel)
     return panel
 
@@ -302,19 +406,19 @@ def load(name, palette=None, accent="system", *, preview=False) -> dict:
     if accent != "system":
         from PySide6.QtGui import QColor
         colour = QColor(accent)
-        if colour.isValid():
+        if colour.isValid() and colour.name() == "#feb802":
+            colour = QColor(AMBER)
+        if colour.isValid() and not (name == "quicklook" and colour.name() == AMBER):
             fill = colour.name()
             ink = accent_ink(fill)
             panel.update(accent=fill, accent_text=ink, active=fill, on_active=ink,
                          sel_tree=fill, sel_table=fill, sel_text=ink, slider_handle=fill)
-            if preview and fill == AMBER:
+            if fill == AMBER:
                 # Broad selections need a quieter fill than small controls or diagram marks.
-                surface = QColor(panel["surface"])
-                selection = _mix(surface, colour, 0.19).name()
-                detail = _mix(surface, colour, 0.75).name()
+                selection = _mix(QColor(panel["btn"]), colour, 0.10).name()
                 panel.update(sel_tree=selection, sel_table=selection,
-                             sel_text=accent_ink(selection, panel["text"]),
-                             accent=detail, accent_text=accent_ink(detail), slider_handle=detail)
+                             sel_text=accent_ink(selection, panel["text"]))
+    panel["ring"] = readable(panel["active"], panel)
     return panel
 
 
@@ -350,7 +454,7 @@ def contrast(panel):
     for key in ("bg", "bg_alt", "surface", "surface_head", "surface_alt", "btn", "btn_hover", "tree_hover"):
         panel[key] = bg
     panel.update(accent=ink, accent_text=bg, sel_tree=ink, sel_table=ink, sel_text=bg, tab_sel=ink,
-                 tab_sel_text=bg, active=ink, on_active=bg, slider_handle=ink)
+                 tab_sel_text=bg, active=ink, on_active=bg, slider_handle=ink, danger=ink, ring=ink)
 
 
 def interface_font(values):

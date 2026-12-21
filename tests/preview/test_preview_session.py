@@ -54,6 +54,34 @@ class Session(unittest.TestCase):
                 app.sendEvent(target, event)
         self.assertEqual(chosen, [name])
 
+    def test_menu_keycaps_leave_the_action_and_shortcut_intact(self):
+        from PySide6.QtWidgets import QLabel
+
+        opened = []
+
+        class Menu(q.QMenu):
+            def exec(self, pos):
+                for i in range(40):
+                    self.insertAction(self.actions()[0], self.addAction(f"Extra {i}"))
+                self.popup(pos)
+                opened.append(self)
+
+        with patch.object(q, "QMenu", Menu):
+            self.w.show_options_menu()
+        menu, = opened
+        self.addCleanup(menu.close)
+        QTest.keyClick(menu, q.Qt.Key_End)
+        app.processEvents()
+        action = next(a for a in menu.actions() if a.text() == "Quick Actions")
+        self.assertEqual(action.shortcut(), self.w._actions_key.key())
+        self.assertTrue(menu.rect().contains(menu.actionGeometry(action)))
+        caps = [c for c in menu.findChildren(q.QWidget, "keycaps")
+                if menu.actionGeometry(action).contains(c.geometry().center())]
+        self.assertEqual(len(caps), 1)
+        self.assertEqual([label.text() for label in caps[0].findChildren(QLabel)],
+                         action.shortcut().toString().split("+"))
+        menu.close()
+
     def test_context_menu_uses_file_actions_and_preserves_copy(self):
         self.addCleanup(app.clipboard().clear)
         view = self.w._code_view
@@ -66,7 +94,7 @@ class Session(unittest.TestCase):
         toast = self.w.toast
         self.assertTrue(toast.isVisible())
         self.assertEqual(toast.text(), "Path copied")
-        self.assertIn("#12B886", toast.styleSheet())
+        self.assertIn("#fee801", toast.styleSheet())
         self.assertAlmostEqual(toast.geometry().center().x(), self.w.panel.rect().center().x(), delta=1)
         self.assertGreater(toast.y(), self.w.panel.height() // 2)
         self.assertTrue(toast.testAttribute(q.Qt.WA_TransparentForMouseEvents))
@@ -91,10 +119,10 @@ class Session(unittest.TestCase):
     def test_toast_outcomes_replace_and_clear_on_navigation(self):
         self.w._launch(["/missing/quickview-test-program"], str(self.a))
         toast = self.w.toast
-        self.assertIn("#E63B3B", toast.styleSheet())
+        self.assertIn("#fc3401", toast.styleSheet())
         self.w._copy_image(str(self.root / "missing.png"))
-        self.assertIn("#FFDA21", toast.styleSheet())
-        for outcome, colour in (("followup", "#A88BFA"), ("info", "#1EACF8")):
+        self.assertIn("#fd6f01", toast.styleSheet())
+        for outcome, colour in (("followup", "#fe9702"), ("info", "#febb02")):
             self.w.notify("<b>" + "long " * 100, outcome)
             self.assertEqual(toast.textFormat(), q.Qt.PlainText)
             self.assertIn(colour, toast.styleSheet())
@@ -177,7 +205,7 @@ class Session(unittest.TestCase):
     def test_save_as_opens_new_copy_and_leaves_original_untouched(self):
         self.choose("Edit Inline")
         self.assertTrue(self.w.titlebar.pin_btn.isVisible())
-        self.assertIn("#feb802", self.w.panel.styleSheet().lower())
+        self.assertIn("#febb02", self.w.panel.styleSheet().lower())
         edit = self.w.focusWidget()
         edit.insertPlainText("my ")
         folder = self.root / "other folder"
@@ -189,7 +217,7 @@ class Session(unittest.TestCase):
         self.assertEqual(self.a.read_text(), "first")
         self.assertEqual(self.w.selection, [str(target)])
         self.assertEqual(self.w.current_path, str(target))
-        self.assertNotIn("#feb802", self.w.panel.styleSheet().lower())
+        self.assertNotIn("#febb02", self.w.panel.styleSheet().lower())
         self.assertEqual(self.w.toast.text(), "Copy saved")
         self.assertTrue(self.w.toast.isVisible())
 
@@ -224,19 +252,19 @@ class Session(unittest.TestCase):
             QTest.keyClick(edit, q.Qt.Key_S, q.Qt.ControlModifier)
             modal.assert_not_called()
         self.assertIn("Save As", self.w.toast.text())
-        self.assertIn("#A88BFA", self.w.toast.styleSheet())
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel):
+        self.assertIn("#fe9702", self.w.toast.styleSheet())
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Cancel):
             self.w.show_files([str(self.b)])
             self.w.close()
         self.assertEqual(self.w.current_path, str(self.a))
         self.assertTrue(edit.isVisible())
         self.assertIn("draft", edit.toPlainText())
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Discard):
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Discard):
             QTest.keyClick(edit, q.Qt.Key_Escape)
         self.assertEqual(self.a.read_text(), "other writer")
 
     def _discard_draft(self):
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Discard):
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Discard):
             self.w.dismiss()
 
     def test_save_as_can_copy_unchanged_text_and_avoids_a_late_collision(self):
@@ -356,12 +384,12 @@ class Session(unittest.TestCase):
         self.choose("Edit Inline")
         QTest.keyClicks(self.w.focusWidget(), "draft")
         other = self.w.new_window(str(self.b))
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel), \
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Cancel), \
                 patch.object(app, "quit") as quit:
             other._quit()
             quit.assert_not_called()
         other.close()
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Discard):
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Discard):
             self.w.dismiss()
 
     def test_live_reload_survives_delete_then_late_recreation(self):
@@ -422,6 +450,72 @@ class Session(unittest.TestCase):
         link.symlink_to(self.a)
         self.w.show_files([str(link)])
         self.assertNotIn("Edit Inline", dict(pair for group in self.w._file_actions(str(link)) for pair in group))
+
+    def test_create_symlink_preserves_existing_destinations_and_supports_folders(self):
+        from PySide6.QtWidgets import QFileDialog
+
+        folder = self.root / "source folder"
+        folder.mkdir()
+        for source in (self.a, folder):
+            dest = self.root / (source.name + " link")
+            self.w.show_files([str(source)])
+            actions = dict(pair for group in self.w._file_actions(str(source)) for pair in group)
+            with patch.object(QFileDialog, "getSaveFileName", return_value=(str(dest), "")):
+                actions["Create Symlink…"]()
+            self.assertEqual(dest.readlink(), source)
+            with patch.object(QFileDialog, "getSaveFileName", return_value=(str(self.b), "")):
+                actions["Create Symlink…"]()
+            self.assertEqual(self.b.read_text(), "second")
+
+    def test_relative_symlink_inspector_opens_target_and_explains_broken_links(self):
+        from PySide6.QtWidgets import QLabel, QPushButton
+
+        link = self.root / "link.txt"
+        link.symlink_to(self.a.name)
+        self.w.show_files([str(link)])
+        self.w._render_job.frame(b'{"text":"first"}')
+        side = self.w._shell.inspector
+        self.assertIn("Relative", [label.text() for label in side.findChildren(QLabel)])
+        self.assertIn(str(self.a), [label.accessibleName() for label in side.findChildren(QLabel)])
+        next(b for b in side.findChildren(QPushButton) if b.text() == "Preview Target").click()
+        self.assertEqual(self.w.current_path, str(self.a))
+        self.a.unlink()
+        self.w.show_files([str(link)])
+        self.assertIsNotNone(self.w._shell)
+        self.assertIn("Target Missing", self.w._shell.body().text())
+        self.assertFalse(any(b.text() == "Preview Target" for b in self.w._shell.findChildren(QPushButton)))
+
+    def test_symlink_cannot_bypass_protected_names_or_environment_masking(self):
+        link = self.root / "alias.txt"
+        link.symlink_to(self.a)
+        with patch.dict(q.SETTINGS, sensitive_files=self.a.name):
+            self.assertEqual(self.w.classify(str(link))[0], "protected")
+        link.unlink()
+        secret = self.root / ".env"
+        secret.write_text("NOT_REAL=hidden")
+        link.symlink_to(secret)
+        self.w.show_files([str(link)])
+        self.assertEqual(self.w.current_kind, "link")
+        self.assertNotIn("Copy Contents", dict(pair for group in self.w._file_actions(str(link)) for pair in group))
+
+    def test_renamed_links_preserve_target_privacy_and_skip_content_actions(self):
+        for name in ("trace.har", "test.pub", ".env.example"):
+            target = self.root / name
+            target.write_text("private")
+            link = self.root / (name + ".yaml")
+            link.symlink_to(target)
+            with patch.object(q.file_tools, "actions", side_effect=AssertionError("content tools")):
+                self.w.show_files([str(link)])
+                self.assertEqual(self.w.current_kind, "link")
+                self.assertFalse(self.w._can_create_symlink(str(link)))
+
+    def test_special_file_link_does_not_read_the_target(self):
+        import os
+        pipe = self.root / "pipe"
+        os.mkfifo(pipe)
+        link = self.root / "alias.txt"
+        link.symlink_to(pipe)
+        self.assertEqual(self.w.classify(str(link))[0], "link")
 
     def test_recent_previews_are_bounded_and_private_drops_them(self):
         for n in range(22):

@@ -124,6 +124,33 @@ class Scrubbing(unittest.TestCase):
             QTest.qWait(20)
         self.fail("No media preview produced")
 
+    def test_sound_clip(self):
+        from PySide6.QtCore import QPoint
+        from PySide6.QtWidgets import QTimeEdit
+
+        w = self.show(False)
+        wave = w.findChild(q.QWidget, "waveform")
+        self.wait_visible(wave)
+        buttons = {b.text(): b for b in w.findChildren(QPushButton)}
+        self.assertIn("Clip", buttons)
+        buttons["Clip"].click()
+        width = wave.width() - 28
+        QTest.mousePress(wave, Qt.LeftButton, pos=QPoint(14 + width * 3 // 4, 20))
+        QTest.mouseRelease(wave, Qt.LeftButton, pos=QPoint(14 + width // 4, 20))
+        start, end = [
+            e.time().msecsSinceStartOfDay() for e in w.findChildren(QTimeEdit)
+        ]
+        self.assertAlmostEqual(start, 750, delta=20)
+        self.assertAlmostEqual(end, 2250, delta=20)
+        buttons["Play Clip"].click()
+        self.assertIn({"t": "seek", "position": start}, w.media.sent)
+        w.media.handlers["position"]({"position": end})
+        self.assertEqual(w.media.sent[-1], {"t": "pause"})
+        with patch("qv.media.tools._export") as export:
+            buttons["Save Clip"].click()
+            self.assertEqual(export.call_args.args[-1], start)
+            self.assertIn(str((end - start) / 1000), export.call_args.args[-2])
+
     def test_real_waveform_seeks(self):
         w = self.show(False)
         wave = w.findChild(q.QWidget, "waveform")
@@ -141,6 +168,16 @@ class Scrubbing(unittest.TestCase):
         QTest.mouseClick(wave, Qt.LeftButton, pos=wave.rect().center())
         self.assertAlmostEqual(w.media.sent[-1]["position"], 1500, delta=30)
         self.assertEqual(w._media_controls["state"]["position"], w.media.sent[-1]["position"])
+
+    def test_shift_click_marks_without_seeking(self):
+        with patch.dict(q.SETTINGS, enhanced_previews="on", media_insights="on"):
+            w = self.show(False)
+        wave = w.findChild(q.QWidget, "waveform")
+        self.wait_visible(wave)
+        QTest.mouseClick(wave, Qt.LeftButton, Qt.ShiftModifier, wave.rect().center())
+        self.assertEqual(w.media.sent, [])
+        self.assertEqual(len(w._shell.audio_cues.points), 1)
+        self.assertAlmostEqual(next(iter(w._shell.audio_cues.points)), 1500, delta=30)
 
     def test_audio_slider_remains_when_waveform_unavailable(self):
         with patch("qv.media.tools.command", return_value=[]):
@@ -211,7 +248,7 @@ class Scrubbing(unittest.TestCase):
              patch("PySide6.QtWidgets.QMessageBox.warning") as warning:
             dict(media_tools.actions(w, self.path))["Save Frame"]()
             warning.assert_not_called()
-            self.assertIn("#A88BFA", w.toast.styleSheet())
+            self.assertIn("#fe9702", w.toast.styleSheet())
             self.assertIn("new filename", w.toast.accessibleName())
 
     def test_copy_tags_convert_and_retag(self):

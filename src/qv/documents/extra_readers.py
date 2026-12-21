@@ -112,11 +112,13 @@ def _sqlite(fd, table, page, page_size):
             result = db.execute(f'SELECT * FROM "{quoted}" LIMIT ? OFFSET ?', (page_size + 1, page * page_size))
             headers = [item[0][:100] for item in result.description[:40]]
             rows = []
+            nulls = 0
             has_next = False
             for row in result:
                 if len(rows) == page_size:
                     has_next = True
                     break
+                nulls += row[:40].count(None)
                 rows.append(
                     [
                         "NULL"
@@ -127,7 +129,24 @@ def _sqlite(fd, table, page, page_size):
                         for value in row[:40]
                     ]
                 )
+            # Bound the comparison even for snapshots with hundreds of tables.
+            sample = tables[:8]
+            if current not in sample:
+                sample[-1] = current
+            sizes = []
+            for name in sample:
+                identifier = name.replace('"', '""')
+                count, = db.execute(f'SELECT count(*) FROM "{identifier}"').fetchone()
+                sizes.append([name, count])
+            indexed = {r[0] for r in db.execute(
+                "SELECT i.name FROM pragma_index_list(?) l JOIN pragma_index_info(l.name) i "
+                "WHERE i.name IS NOT NULL UNION SELECT name FROM pragma_table_info(?) WHERE pk > 0",
+                (current, current),
+            )}
             return {
+                "table_sizes": sizes,
+                "indexed": [i for i, field in enumerate(result.description[:40]) if field[0] in indexed],
+                "nulls": nulls,
                 "tables": tables,
                 "page_size": page_size,
                 "relationships": [list(r) for r in db.execute(
@@ -848,20 +867,11 @@ def _repository(member=None):
         }
 
     from collections import Counter
-    import stat
 
-    def read(name):
-        try:
-            with os.fdopen(
-                os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb"
-            ) as f:
-                if stat.S_ISREG(os.fstat(f.fileno()).st_mode):
-                    return f.read(64000).decode("utf-8", "replace")
-        except OSError:
-            pass
-        return ""
+    from qv.documents.project_files import STAGED, discover, read
 
-    status = git("status", "--porcelain", "-z", "--branch", "--ignore-submodules=all")
+    status = git("status", "--porcelain", "-z", "--branch", "--untracked-files=all", "--ignore-submodules=all")
+    staged = git(*STAGED)[:1002]
     branch = status[0].removeprefix("## ").split("...")[0]
     records = iter(status[1:])
     changes = []
@@ -956,6 +966,10 @@ def _repository(member=None):
     return {
         "kind": "Repository",
         "worktrees": worktrees,
+        "branch": next(iter(git("symbolic-ref", "-q", "HEAD")), "").removeprefix("refs/heads/"),
+        "head": next(iter(git("rev-parse", "--verify", "-q", "HEAD")), ""),
+        "staged": staged[1::2],
+        "index_entries": staged[::2],
         "tracked_storage": tracked_storage,
         "stats": [
             ["Branch", branch[:64]],
@@ -967,7 +981,7 @@ def _repository(member=None):
         "changes": changes,
         "languages": languages,
         "dependencies": deps,
-        "readme": read("README.md") or read("readme.md") or read("README"),
+        **discover(PROJECT_DIRS),
         "graph": git("log", "--all", "--graph", "--decorate", "-60", "--oneline")[:120],
         "branches": git("branch", "--list")[:30],
         "tags": git("tag", "--sort=-creatordate")[:20],

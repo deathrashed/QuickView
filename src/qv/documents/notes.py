@@ -199,7 +199,6 @@ class Note:
         md.treeprocessors.register(Content(md), "note-info", 15)
 
     def finish(self, body, palette):
-        self.info["tasks"] = [body.count('type="checkbox" checked'), body.count('<li class="task">')]
         if not self.blocks:
             return body
         script = Path(__file__).resolve().parents[2] / "shiki" / "notes.mjs"

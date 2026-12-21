@@ -9,7 +9,7 @@ import re
 import subprocess
 import tempfile
 
-from qv.documents import reading, routes
+from qv.documents import binary_headers, reading, routes, template_packages, template_tables
 from qv.images import design_formats
 from qv.media import score_formats
 
@@ -34,6 +34,9 @@ DIAGRAMS = {
     ".plantuml": "PlantUML",
 }
 KINDS = {
+    **binary_headers.KINDS,
+    **template_packages.KINDS,
+    **template_tables.KINDS,
     **routes.KINDS,
     **reading.KINDS,
     **design_formats.KINDS,
@@ -189,8 +192,9 @@ def decode(fd, job):
     from qv.workers.craft import _copy
 
     ext = Path(job["name"]).suffix.lower()
-    if ext in reading.KINDS:
-        return reading.decode(fd, ext)
+    for reader in (reading, binary_headers, template_packages, template_tables):
+        if ext in reader.KINDS:
+            return reader.decode(fd, ext)
     if ext in routes.KINDS:
         return routes.decode(fd, ext, job.get("layer",0), job.get("route_colours", "elevation"))
     for reader in (design_formats, score_formats):

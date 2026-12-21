@@ -120,6 +120,7 @@ def export(fd, job):
                 ".dotx": ".docx",
                 ".docm": ".docx",
                 ".xlsm": ".xlsx",
+                ".xlt": ".xls",
             }.get(ext, ext)
         source, output = root / ("source" + ext), root / ("output" + suffix)
         _copy(fd, source)

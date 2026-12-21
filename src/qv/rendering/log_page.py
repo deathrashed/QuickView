@@ -11,6 +11,18 @@ _LEVEL = re.compile(
 _ERROR = {"error", "fatal", "exception", "panic", "crashed", "critical"}
 
 
+def error_text(text):
+    """Keep continuation lines with their record, including beyond the jump list."""
+    include = False
+    errors = []
+    for line in text.splitlines(keepends=True):
+        if match := _LEVEL.search(line[:200]):
+            include = match[1].lower() in _ERROR
+        if include:
+            errors.append(line)
+    return "".join(errors)
+
+
 def read_page(fd, limit, *, start=None, end=None, level="All"):
     # shortcut: retain ordinary text decoding until log pages support UTF-16 boundaries.
     if os.pread(fd, 2, 0) in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
@@ -44,6 +56,7 @@ def read_page(fd, limit, *, start=None, end=None, level="All"):
     displayed, errors = [], []
     include = level == "All"
     lines = raw.decode("utf-8", "replace").splitlines(keepends=True)
+    counts = dict.fromkeys(("Errors", "Warnings", "Info", "Debug"), 0)
     timeline = {}
     for index, line in enumerate(lines):
         match = _LEVEL.search(line[:200])
@@ -58,6 +71,7 @@ def read_page(fd, limit, *, start=None, end=None, level="All"):
                 if word in ("info", "notice")
                 else "Debug"
             )
+            counts[group] += 1
             include = level in ("All", group)
             if include:
                 line_no = len(displayed) + 1
@@ -78,4 +92,5 @@ def read_page(fd, limit, *, start=None, end=None, level="All"):
         "errors": errors,
         "timeline": list(timeline.values()),
         "level": level,
+        "counts": {"All": sum(counts.values()), **counts},
     }

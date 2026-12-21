@@ -95,6 +95,50 @@ class Personalise(unittest.TestCase):
         s.fields["reader_rules"].setText("*.sample=markdown, report.sample=text")
         self.assertIn("reader_rules", s.changes())
 
+    def test_keycaps_follow_edits_and_leave_shortcut_capture_to_qt(self):
+        s = self.settings()
+        s.nav.setCurrentItem(s.nav.findItems("Shortcuts", Qt.MatchExactly)[0])
+        s.show()
+        field = s.fields["find_key"]
+        field.setKeySequence("Ctrl++")
+        s.search.setFocus()
+        app.processEvents()
+        caps = field.findChild(q.QWidget, "keycaps")
+        self.assertIsNotNone(caps)
+        self.assertTrue(caps.isVisible())
+        self.assertEqual([label.text() for label in caps.findChildren(QLabel)], ["Ctrl", "+"])
+        field.setFocus()
+        self.assertFalse(caps.isVisible())
+        QTest.keyClick(field, Qt.Key_K, Qt.ControlModifier)
+        s.search.setFocus()
+        app.processEvents()
+        self.assertEqual(field.keySequence().toString(), "Ctrl+K")
+        self.assertTrue(caps.isVisible())
+        self.assertEqual([label.text() for label in caps.findChildren(QLabel)], ["Ctrl", "K"])
+
+    def test_invalid_settings_identify_the_field_and_clear_on_correction(self):
+        s = self.settings()
+        s.show()
+        app.processEvents()
+        for name, invalid, valid in (("find_key", "Space", "Ctrl+F"),
+                                     ("reader_rules", "foo=invalid", "*.notes=markdown"),
+                                     ("view_rules", "foo", "*.zip=Tree"),
+                                     ("markdown_css", "@import 'x';", "p { color: red; }")):
+            with self.subTest(name=name):
+                field = s.fields[name]
+                edit = field.setKeySequence if name == "find_key" else field.setText
+                edit(invalid)
+                self.assertTrue(field.accessibleDescription())
+                self.assertEqual(field.accessibleDescription(), s.status.text())
+                s.next.click()
+                self.assertTrue(field.isVisible())
+                image = field.grab().toImage()
+                self.assertEqual(image.pixelColor(image.width() // 2, 0).name(), s.colours()["danger"])
+                self.assertFalse(Path(config.CONFIG_FILE).exists())
+                edit(valid)
+                self.assertEqual(field.accessibleDescription(), "")
+                self.assertEqual(s.status.text(), "")
+
     def test_glob_and_exact_precedence_privacy_and_masking(self):
         files = [
             self.root / name

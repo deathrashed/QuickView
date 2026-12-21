@@ -175,6 +175,7 @@ class TitleBar(QWidget):
         for button, name in ((self.close_btn, "x"), (self.pin_btn, "pin"),
                              (self.toc_btn, "menu"), (self.back_btn, "chevron-left"),
                              (self.menu_btn, "ellipsis")):
+            button.setFlat(button is not self.close_btn)
             button.setIcon(theme.icon(name, self._window.theme["text"]))
             button.setIconSize(QSize(16, 16))
         for button in (self.pin_btn, self.close_btn):

@@ -50,6 +50,7 @@ def _button(shell, label, callback):
 
 def _table(headers, rows):
     table = QTableWidget(len(rows), len(headers))
+    table.setShowGrid(False)
     table.setHorizontalHeaderLabels(headers)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)

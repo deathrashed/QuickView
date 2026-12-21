@@ -3,14 +3,15 @@ import json
 from string import Template
 import sys
 
-from PySide6.QtCore import QProcess, Qt, QTimer
+from PySide6.QtCore import QEvent, QPoint, QProcess, QSortFilterProxyModel, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import (QCheckBox, QDialog, QFileDialog, QGridLayout, QHBoxLayout, QHeaderView,
-                               QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton, QTreeWidget,
+from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
+                               QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
+                               QListWidget, QListWidgetItem, QPushButton, QRadioButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout)
 
 from qv.desktop import code_themes
-from qv.desktop import theme
+from qv.desktop import keycaps, theme
 
 
 class Pairs(QGridLayout):
@@ -34,10 +35,134 @@ class Pairs(QGridLayout):
         self.addLayout(field, row, column)
 
 
+class ChoiceGroup(QFrame):
+    """One tab stop and one stored value, with all choices visible."""
+    currentIndexChanged = Signal(int)
+
+    def __init__(self):
+        super().__init__(objectName="choices")
+        self.values = []
+        self.group = QButtonGroup(self)
+        self.group.idToggled.connect(self.changed)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setSpacing(2)
+
+    def addItem(self, name, data):
+        button = QRadioButton(name)
+        self.group.addButton(button, len(self.values))
+        self.values.append(data)
+        self.layout().addWidget(button)
+
+    def findData(self, value):
+        return self.values.index(value) if value in self.values else -1
+
+    def setCurrentIndex(self, index):
+        if button := self.group.button(index):
+            button.setChecked(True)
+
+    def currentData(self):
+        return self.values[self.group.checkedId()]
+
+    def changed(self, index, checked):
+        if checked:
+            self.setFocusProxy(self.group.button(index))
+            self.currentIndexChanged.emit(index)
+
+
+class SearchCombo(QComboBox):
+    """Filter a separate list so typing never changes the staged setting."""
+    popup = None
+
+    def build_popup(self):
+        self.popup = QFrame(self, Qt.Popup, objectName="choicePopup")
+        # Qt popup windows need a local stylesheet to paint the inherited palette.
+        self.popup.setStyleSheet("QFrame#choicePopup { border-style: solid; }")
+        self.popup.setAccessibleName(self.accessibleName())
+        layout = QVBoxLayout(self.popup)
+        layout.setContentsMargins(6, 6, 6, 6)
+        layout.setSpacing(4)
+        self.query = QLineEdit(objectName="search", placeholderText="Filter Options")
+        self.query.setAccessibleName("Filter " + self.accessibleName())
+        self.query.setClearButtonEnabled(True)
+        layout.addWidget(self.query)
+        self.options = QListView()
+        self.options.setAccessibleName(self.accessibleName())
+        self.options.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.options.setFocusPolicy(Qt.NoFocus)
+        self.proxy = QSortFilterProxyModel(self.options)
+        self.proxy.setSourceModel(self.model())
+        self.proxy.setFilterCaseSensitivity(Qt.CaseInsensitive)
+        self.options.setModel(self.proxy)
+        layout.addWidget(self.options)
+        self.empty = QLabel("No Matches", objectName="note", alignment=Qt.AlignCenter)
+        layout.addWidget(self.empty, 1)
+        self.query.textChanged.connect(self.filter_options)
+        self.query.returnPressed.connect(lambda: self.choose(self.options.currentIndex()))
+        self.query.installEventFilter(self)
+        self.options.clicked.connect(self.choose)
+
+    def filter_options(self, text):
+        self.proxy.setFilterFixedString(text)
+        self.options.setCurrentIndex(self.proxy.index(0 if text else self.currentIndex(), 0))
+        self.empty.setVisible(not self.proxy.rowCount())
+        self.options.setVisible(bool(self.proxy.rowCount()))
+
+    def choose(self, index):
+        if index.isValid() and index.flags() & Qt.ItemIsEnabled:
+            row = self.proxy.mapToSource(index).row()
+            self.hidePopup()
+            self.setCurrentIndex(row)
+            self.activated.emit(row)
+
+    def showPopup(self):
+        if self.count() < 8:
+            return super().showPopup()
+        if not self.popup:
+            self.build_popup()
+        popup = self.popup
+        self.query.clear()
+        self.filter_options("")
+        screen = self.screen().availableGeometry()
+        popup.resize(min(screen.width(), max(270, self.width())),
+                     min(screen.height(), 60 + 28 * min(9, self.count())))
+        anchor = self.mapToGlobal(QPoint(0, self.height() + 3))
+        if anchor.y() + popup.height() > screen.bottom():
+            anchor.setY(max(screen.top(), self.mapToGlobal(QPoint()).y() - popup.height() - 3))
+        anchor.setX(max(screen.left(), min(anchor.x(), screen.right() - popup.width())))
+        popup.move(anchor)
+        popup.show()
+        self.query.setFocus()
+
+    def hidePopup(self):
+        if self.popup:
+            self.popup.hide()
+        super().hidePopup()
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.KeyPress and isinstance(obj, QLineEdit):
+            if event.key() in (Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown):
+                self.options.keyPressEvent(event)
+                return True
+            if event.key() == Qt.Key_Escape:
+                self.hidePopup()
+                return True
+        return super().eventFilter(obj, event)
+
+
 class CheckBox(QCheckBox):
+    def currentData(self):
+        return "on" if self.isChecked() else "off"
+
     def hitButton(self, point):
         # Include the focus ring and padding in the clickable target.
         return self.rect().contains(point)
+
+
+class CheckGrid(QGridLayout):
+    def addRow(self, label, widget):
+        widget.setText(label)
+        self.addWidget(widget, *divmod(self.count(), 4))
 
 
 class Switch(CheckBox):
@@ -113,9 +238,7 @@ QFrame#header { background: $bg; border-bottom: 1px solid $line; }
 QFrame#footer { background: $bg_alt; border-top: 1px solid $line; }
 QLabel, QCheckBox { color: $text; background: transparent; }
 QCheckBox { border: 1px solid transparent; border-radius: 4px; padding: 3px 4px; min-height: 16px; }
-QCheckBox#integration { spacing: 0; padding: 4px; min-height: 14px; }
-QCheckBox::indicator:unchecked { width: 12px; height: 12px; border: 1px solid $text_muted; border-radius: 3px; }
-QCheckBox::indicator:unchecked:disabled { border-color: $line; }
+QCheckBox#integration { spacing: 0; padding: 3px; min-height: 16px; }
 QCheckBox:hover { background: $tree_hover; }
 QLabel#heading { font-size: 20px; font-weight: 600; color: $text_bright; }
 QLabel#section { color: $text_bright; font-weight: 600; font-size: 14px; }
@@ -125,53 +248,62 @@ QLabel#note, QLabel#pending { color: $text_faint; font-size: 12px; }
 QLabel#info { color: $text_soft; font-size: 12px; background: $bg_alt;
     border: 1px solid $line; border-radius: 6px; padding: 8px 10px; }
 QLabel#status { color: $text; }
+QFrame#choices, QFrame#choicePopup { background: $surface_alt; border: 1px solid $input_border;
+    border-radius: $radius_btn; }
+QFrame#choices QRadioButton { background: transparent; color: $text_soft; spacing: 0;
+    padding: 3px 9px; border: 1px solid transparent; border-radius: 4px; }
+QFrame#choices QRadioButton::indicator { width: 0; height: 0; background: transparent; border: none; }
+QFrame#choices QRadioButton:hover { background: $btn; color: $text; }
+QFrame#choices QRadioButton:checked { background: $sel_tree; color: $sel_text; }
+QFrame#choices QRadioButton:focus { border-color: $text_faint; }
+QFrame#choices QRadioButton:disabled { color: $text_muted; }
+QFrame#choicePopup QListView { border: none; background: transparent; color: $text; outline: none; }
+QFrame#choicePopup QListView::item { padding: 4px 7px; border-radius: 4px; }
+QFrame#choicePopup QListView::item:hover { background: $btn_hover; }
+QFrame#choicePopup QListView::item:selected { background: $sel_tree; color: $sel_text; }
 QListWidget, QTreeWidget, QPlainTextEdit { background: $bg_alt; alternate-background-color: $surface_alt;
     border-radius: $radius_btn; border: 1px solid $line; color: $text; selection-background-color: $sel_tree;
-    selection-color: $accent_text; }
+    selection-color: $sel_text; }
 QListWidget#nav, QListWidget#results { border: none; outline: none; }
 QListWidget::item { padding: 4px 9px; min-height: 21px; border: 1px solid transparent; border-radius: $radius_btn; }
 QListWidget#nav::item { padding: 0 9px; min-height: 30px; }
 QListWidget::item:hover { background: $tree_hover; }
-QListWidget::item:selected, QTreeWidget::item:selected { background: $sel_tree; color: $accent_text; }
+QListWidget::item:selected, QTreeWidget::item:selected { background: $sel_tree; color: $sel_text; }
 QListWidget:focus::item:selected { border-color: $text_faint; }
 QTreeWidget::item { padding: 2px 8px; }
 QHeaderView::section { background: $surface_head; color: $text_soft; border: none;
     padding: 6px 9px; font-weight: 600; }
 QComboBox, QSpinBox, QKeySequenceEdit, QLineEdit#search {
     background: $surface_alt; color: $text; border: 1px solid $input_border; border-radius: $radius_btn;
-    padding: 1px 7px; min-height: 22px; selection-color: $accent_text; selection-background-color: $sel_tree; }
-QLineEdit#search { background: $bg; min-height: 24px; padding: 4px 9px; }
+    padding: 1px 7px; min-height: 22px; selection-color: $sel_text; selection-background-color: $sel_tree; }
+QLineEdit#search { background: $bg; placeholder-text-color: $text_muted; min-height: 24px; padding: 4px 9px; }
 QKeySequenceEdit QLineEdit { background: $surface_alt; color: $text; border: 1px solid $input_border;
     border-radius: $radius_btn; padding: 2px 7px; }
 QComboBox { padding-right: 0; }
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right;
     background: transparent; border: none; width: 24px; }
 QComboBox::down-arrow { image: url("$icons/chevron-down.svg"); width: 17px; height: 17px; }
-QSpinBox { padding: 0px; min-height: 24px; max-height: 24px; }
-QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: padding; background: transparent;
-    border: none; width: 24px; height: 24px; }
-QSpinBox::up-button { subcontrol-position: center right; }
-QSpinBox::down-button { subcontrol-position: center left; }
-QSpinBox::up-button:hover, QSpinBox::down-button:hover { background: $btn_hover; }
-QSpinBox::up-arrow { image: url("$icons/plus.svg"); width: 15px; height: 15px; }
-QSpinBox::down-arrow { image: url("$icons/minus.svg"); width: 15px; height: 15px; }
+""" + theme.POPUPS + theme.STEPPERS + """
 QComboBox:disabled, QSpinBox:disabled, QCheckBox:disabled, QPushButton:disabled { color: $text_muted; }
-QComboBox:hover, QSpinBox:hover { border-color: $scroll_handle; }
-QComboBox QAbstractItemView { background: $surface; color: $text; selection-background-color: $sel_tree;
-    selection-color: $accent_text; border: 1px solid $border; }
-QComboBox QAbstractItemView::item { padding: 0px 5px; min-height: 23px; }
+QComboBox:hover, QSpinBox:hover, QLineEdit#search:hover { border-color: $scroll_handle; }
 QPushButton { background: $btn; color: $text; border: 1px solid transparent; border-radius: $radius_btn;
     min-height: 22px; padding: 2px 10px; }
 QPushButton#primary { background: $active; color: $on_active; font-weight: 600; min-width: 60px; }
+QPushButton[variant="outline"] { background: $bg; border-color: $input_border; }
 QPushButton#reset { background: transparent; color: $text_faint; }
-QPushButton:hover, QPushButton#reset:hover, QPushButton:checked { background: $btn_hover; color: $text_bright; }
+QPushButton:enabled:hover, QPushButton#reset:hover { background: $btn_hover; color: $text_bright; }
+QPushButton[variant="outline"]:hover { background: $surface; }
+QPushButton[variant="outline"]:hover:!focus { border-color: $scroll_handle; }
 QPushButton:pressed, QPushButton#primary:hover { border-color: $text_bright; }
 QPushButton:checked { background: $active; color: $on_active; }
-QPushButton:focus, QPushButton#primary:focus, QPushButton#reset:focus, QComboBox:focus, QSpinBox:focus,
-QCheckBox:focus, QKeySequenceEdit QLineEdit:focus, QLineEdit#search:focus, QPlainTextEdit:focus { border-color: $text_faint; }
+QPushButton:focus, QPushButton#reset:focus, QComboBox:focus, QSpinBox:focus,
+QCheckBox:focus, QKeySequenceEdit QLineEdit:focus, QLineEdit#search:focus, QPlainTextEdit:focus { border-color: $ring; }
+QPushButton#primary:focus, QPushButton:checked:focus { border-color: $on_active; }
+QPushButton#primary:pressed { background: $on_active; color: $active; border-color: $active; }
+QLineEdit#search[invalid="true"], QKeySequenceEdit QLineEdit[invalid="true"] { border-color: $danger; }
 QPushButton#demo { font-size: 18px; min-height: 200px; border-radius: 12px; background: $bg_alt; }
 QPushButton#demo:checked { background: #1c1c1c; color: #ebebeb; }
-""")
+""" + keycaps.STYLE + theme.DESTRUCTIVE)
 
 
 class ThemeBrowser(QDialog):

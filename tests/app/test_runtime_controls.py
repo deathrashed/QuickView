@@ -59,10 +59,10 @@ class RuntimeControls(unittest.TestCase):
                     self.assertEqual({p[axis] for p in pixels}, set(range(inset, size - inset)))
                 self.assertIn(text, {c.name() for _, _, c in pixels if c.alpha() == 255})
                 self.assertTrue(any(c.alpha() == 89 for _, _, c in pixels))
-                self.assertNotIn('#feb802', {c.name() for _, _, c in pixels})
+                self.assertNotIn('#febb02', {c.name() for _, _, c in pixels})
                 active = owl(text, True).pixmap(size).toImage()
                 for start in (0, size // 2):
-                    amber = sum(active.pixelColor(x, y).name() == '#feb802'
+                    amber = sum(active.pixelColor(x, y).name() == '#febb02'
                                 for x in range(start, start + size // 2) for y in range(size))
                     self.assertGreaterEqual(amber, 14 * (size // 22) ** 2)
 
@@ -71,7 +71,7 @@ class RuntimeControls(unittest.TestCase):
         tray = w.create_tray()
         def lit():
             image = tray.icon().pixmap(44).toImage()
-            return any(image.pixelColor(x, y).name() == "#feb802"
+            return any(image.pixelColor(x, y).name() == "#febb02"
                        for y in range(image.height()) for x in range(image.width()))
         self.assertFalse(lit())
         w.show()

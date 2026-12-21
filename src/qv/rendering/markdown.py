@@ -181,7 +181,11 @@ def markdown_html(fd: int, name: str, theme: str = DEFAULT_BOOK_THEME,
     except Exception:
         highlight = formatter = get_lexer_by_name = ClassNotFound = None
 
+    code_blocks = 0
+    code_languages = {}
+
     def replace_code(match):
+        nonlocal code_blocks
         lang = (match.group(1) or "").strip()
         raw_code = _html.unescape(match.group(2))
         if raw_code.endswith("\n"):
@@ -198,14 +202,20 @@ def markdown_html(fd: int, name: str, theme: str = DEFAULT_BOOK_THEME,
             return note.placeholder("mermaid", raw_code, f'<pre>{_html.escape(raw_code)}</pre>')
         if reading.get("sample"):
             return f'<pre class="highlight"><code>{rendered}</code></pre>'
-        lang_html = f'<span class="code-lang">{_html.escape(lang)}</span>' if lang else "<span></span>"
+        language = lang.casefold() if re.fullmatch(r"[\w+.#-]{1,40}", lang) else "Plain Text"
+        if language not in code_languages and len(code_languages) >= 16:
+            language = "Other"
+        code_languages.setdefault(language, []).append(code_blocks)
+        code_blocks += 1
+        lines = raw_code.count("\n") + 1
         return (
-            f'<div class="code-block">'
-            f'<div class="code-head">{lang_html}'
-            f'<label><input type="checkbox"> Wrap Lines</label>'
-            f'<a class="code-copy" href="quickview-copy:{b64}">Copy</a></div>'
+            '<details class="code-block" open>'
+            f'<summary class="code-head"><span class="code-lang">{_html.escape(lang or "code")}</span>'
+            f'<span class="code-lines">{lines:,} {"line" if lines == 1 else "lines"}</span>'
+            '<label><input type="checkbox"> Wrap Lines</label>'
+            f'<a class="code-copy" href="quickview-copy:{b64}">Copy</a></summary>'
             f'<pre class="highlight"><code>{rendered}</code></pre>'
-            f'</div>'
+            '</details>'
         )
 
     body = re.sub(
@@ -237,17 +247,18 @@ def markdown_html(fd: int, name: str, theme: str = DEFAULT_BOOK_THEME,
         replace_alert, body, flags=re.I | re.S,
     )
 
-    # Task lists: <li>[ ] ... and <li>[x] ...
-    body = re.sub(
-        r'<li>\s*\[ \]\s*',
-        '<li class="task"><input type="checkbox" disabled> ', body,
-    )
-    body = re.sub(
-        r'<li>\s*\[[xX]\]\s*',
-        '<li class="task"><input type="checkbox" checked disabled> ', body,
-    )
+    tasks = {"open": 0, "done": 0}
 
+    def task(match):
+        state = "open" if match[2] == " " else "done"
+        tasks[state] += 1
+        checked = " checked" if state == "done" else ""
+        return (f'<li class="task" id="qv-{state}-{tasks[state]}">'
+                f'{match[1] or ""}<input type="checkbox"{checked} disabled> ')
+
+    body = re.sub(r'<li>\s*(<p>)?\[([ xX])\]\s*', task, body)
     if notes:
+        note.info["tasks"] = [tasks["done"], sum(tasks.values())]
         body = note.finish(body, palette)
 
     # Wrap tables for horizontal scroll on narrow panels.
@@ -289,7 +300,7 @@ h3 {{ font-size: {1.25*heading:g}em; }}
 .md-body > :first-child {{ margin-top: 0; }}
 p, details {{ margin: 0 0 {reading.get("reading_gap",16)}px; }}
 summary {{ cursor: pointer; }}
-details[open] > summary {{ margin-bottom: 16px; }}
+details[open]:not(.code-block) > summary {{ margin-bottom: 16px; }}
 a {{ color: {accent}; text-decoration: underline; text-underline-offset: 0.15em; }}
 img {{ max-width: 100%; vertical-align: middle; object-fit: contain; }}
 img:not([height]) {{ height: auto; }}
@@ -298,7 +309,12 @@ a:has(> img:only-child) + a:has(> img:only-child) {{ margin-inline-start: 4px; }
 hr {{ border: none; border-top: 1px solid {border}; margin: 1.5em 0; }}
 ul, ol {{ padding-left: 1.6em; margin: 0 0 0.9em 0; }}
 li {{ margin: 0.22em 0; }}
-li.task {{ list-style: none; margin-left: -1.3em; }}
+li.task {{ list-style: none; margin-left: -1.3em; scroll-margin-top: 2em; }}
+li.task > input {{ appearance: none; border: 1px solid {palette["muted"]}; border-radius: 4px;
+    width: 1.12em; height: 1.12em; margin: 0 0.5em 0 0; }}
+li.task > input:checked {{ background: {accent}; border-color: {accent}; }}
+li.task > input:checked::before {{ content: ""; display: block; width: 28%; height: 55%;
+    margin: 8% auto; border: solid {palette["bg"]}; border-width: 0 2px 2px 0; transform: rotate(45deg); }}
 li.task input {{ margin-right: 0.45em; vertical-align: middle; }}
 code {{
     font-family: ui-monospace, "JetBrains Mono", monospace;
@@ -310,14 +326,20 @@ code {{
     border-radius: 8px; margin: 1em 0; overflow: hidden;
 }}
 .code-head {{
-    display: flex; justify-content: space-between; align-items: center;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px; cursor: pointer;
     padding: 5px 12px; border-bottom: 1px solid {border};
-    font-size: 11px; color: {palette["muted"]};
-    background: rgba(128, 128, 128, 0.06);
+    font-size: 12px; color: {palette["fg"]};
+    background: {row_alt};
 }}
-.code-lang {{ font-family: ui-monospace, monospace; text-transform: lowercase; }}
+.code-head::before {{ content: "›"; font-size: 17px; line-height: 1; }}
+.code-block[open] .code-head::before {{ transform: rotate(90deg); }}
+.code-head:focus-visible {{ outline: 2px solid {accent}; outline-offset: -2px; }}
+.code-head label {{ cursor: pointer; }}
+.code-head input {{ accent-color: {accent}; vertical-align: middle; }}
+.code-lines {{ margin-right: auto; }}
+.code-lang {{ color: {palette["head"]}; font-weight: 600; font-family: ui-monospace, monospace; text-transform: lowercase; }}
 .code-copy {{
-    color: {palette["muted"]}; border: 1px solid {border};
+    color: {palette["fg"]}; border: 1px solid {border};
     border-radius: 5px; padding: 1px 8px; font-size: 11px;
     text-decoration: none;
 }}
@@ -376,7 +398,8 @@ kbd {{
         "images": len(re.findall(r"!\[[^\]]*\]\(", text))
         + len(re.findall(r"<img\b", text, re.I)),
         "links": len(re.findall(r"(?<!!)\[[^\]]+\]\(", text)),
-        "code_blocks": text.count("```") // 2 + text.count("~~~") // 2,
+        "code_blocks": code_blocks,
+        "code_languages": code_languages,
     }
     result = {"html": doc_html, "toc": toc, "stats": stats}
     if notes:

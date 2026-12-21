@@ -9,6 +9,7 @@ import stat
 import zipfile
 
 KINDS = {
+    ".textclipping": "Text Clipping",
     ".textpack": "TextPack",
     ".textbundle": "TextBundle",
     ".rst": "reStructuredText",
@@ -215,6 +216,24 @@ def decode(fd, ext):
     )
     if len(data) > LIMIT:
         raise ValueError("Document exceeds 2 MiB")
+    if ext == ".textclipping":
+        import plistlib
+
+        clip = plistlib.loads(data)
+        values = clip.get("UTI-Data") if isinstance(clip, dict) else None
+        if not isinstance(values, dict):
+            raise ValueError("Missing text clipping data")
+        for key, encoding in (("public.utf8-plain-text", "utf-8"), ("public.utf16-plain-text", "utf-16")):
+            text = values.get(key)
+            if isinstance(text, bytes):
+                text = text.decode(encoding)
+            if isinstance(text, str):
+                doc = {"source": text[:240000], "stats": [["Words", len(text.split())],
+                       ["Characters", len(text)], ["Lines", len(text.splitlines())]]}
+                if len(text) > 240000:
+                    doc["notice"] = "Showing the first 240,000 characters."
+                return doc
+        raise ValueError("No plain text in clipping")
     text = data.decode("utf-8-sig", errors="replace")
     kind = KINDS[ext]
     if kind == "Crash Report":

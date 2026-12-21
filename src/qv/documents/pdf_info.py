@@ -114,7 +114,10 @@ def inspect(fd, limit, page=None):
 
 def attach(window, path, shell, holder, modes):
     from qv.app import window as q
+    from qv.desktop import theme
+    from qv.preview import action_ui
     from PySide6.QtCore import QSize, Qt
+    from PySide6.QtGui import QColor
     from PySide6.QtWidgets import (
         QListWidget,
         QPlainTextEdit,
@@ -124,7 +127,6 @@ def attach(window, path, shell, holder, modes):
         QWidget,
         QHBoxLayout,
         QVBoxLayout,
-        QPushButton,
         QLabel,
         QSpinBox,
         QScrollArea,
@@ -149,8 +151,10 @@ def attach(window, path, shell, holder, modes):
         text.setReadOnly(True)
         stack.addWidget(text)
     details = QTreeWidget()
+    details.setFrameShape(QTreeWidget.NoFrame)
+    details.setIndentation(16)
     details.setHeaderLabels(["Page / Type", "Details"])
-    details.setColumnWidth(0, 160)
+    details.setColumnWidth(0, 180)
     details.setWordWrap(True)
     stack.addWidget(details)
 
@@ -168,6 +172,12 @@ def attach(window, path, shell, holder, modes):
     )
 
     text_error = "Could not extract text from this PDF."
+    group_icons = {
+        "Annotations": "circle-alert",
+        "Attachments": "files",
+        "Fonts": "file-text",
+        "Properties": "info",
+    }
 
     def present(data):
         if text is not None:
@@ -180,6 +190,8 @@ def attach(window, path, shell, holder, modes):
             else:
                 text.setPlainText(text_error)
         details.clear()
+        bold = details.font()
+        bold.setBold(True)
         for label, key in (
             ("Annotations", "annotations"),
             ("Attachments", "attachments"),
@@ -188,10 +200,16 @@ def attach(window, path, shell, holder, modes):
         ):
             rows = data.get(key, [])
             head = QTreeWidgetItem(details, [label, str(len(rows))])
+            head.setIcon(0, theme.icon(group_icons[label], window.theme["text_soft"]))
+            head.setFont(0, bold)
+            head.setBackground(0, QColor(window.theme["surface_alt"]))
+            head.setBackground(1, QColor(window.theme["surface_alt"]))
             for row in rows:
                 if key == "annotations":
                     item = QTreeWidgetItem(head, [f"{row[0]} · {row[1]}", row[2]])
                     item.setData(0, Qt.UserRole, int(row[0]) - 1)
+                    tint = theme.BLAZE if "Signature" in row[1] else window.theme["accent"]
+                    item.setForeground(0, QColor(theme.readable(tint, window.theme)))
                 elif key == "properties":
                     QTreeWidgetItem(head, row)
                 else:
@@ -202,9 +220,19 @@ def attach(window, path, shell, holder, modes):
 
     jobs = shell.pdf_jobs = {}
 
+    def reset_ocr():
+        if "ocr" in jobs:
+            jobs.pop("ocr").cancel()
+        transcript.clear()
+        copy_text.setEnabled(False)
+        if previous := scan.takeWidget():
+            previous.deleteLater()
+
     def request(page=None):
         kind = "document" if page is None else "ocr"
-        if kind in jobs:
+        if page is not None:
+            reset_ocr()
+        elif kind in jobs:
             jobs.pop(kind).cancel()
         frames = []
 
@@ -262,8 +290,12 @@ def attach(window, path, shell, holder, modes):
             )
             label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         scan.setWidget(canvas)
-        transcript.setPlainText(" ".join(r[-1] for r in words))
+        recognized = " ".join(r[-1] for r in words)
+        transcript.setPlainText(recognized)
+        if copy_text is not None:
+            copy_text.setEnabled(bool(recognized.strip()))
 
+    copy_text = None
     if "OCR" in modes:
         panel = QWidget()
         layout = QVBoxLayout(panel)
@@ -271,12 +303,18 @@ def attach(window, path, shell, holder, modes):
         number = QSpinBox()
         number.setRange(1, max(1, len(window._pdf_labels)))
         number.setAccessibleName("Page")
-        process = QPushButton("Read Page")
+        process = action_ui.FramedButton("Read Page", radius=6)
         process.setObjectName("openBtn")
+        process.setIcon(theme.icon("scan-search", window.theme["text"]))
         process.clicked.connect(lambda: request(number.value()))
+        copy_text = action_ui.FramedButton("Copy Text", radius=6)
+        copy_text.setIcon(theme.icon("clipboard-copy", window.theme["text"]))
+        copy_text.setEnabled(False)
+        copy_text.clicked.connect(lambda: window._copy_text(transcript.toPlainText(), "Text copied"))
         controls.addWidget(QLabel("Page"))
         controls.addWidget(number)
         controls.addWidget(process)
+        controls.addWidget(copy_text)
         controls.addStretch()
         layout.addLayout(controls)
         scan = QScrollArea()
@@ -284,6 +322,7 @@ def attach(window, path, shell, holder, modes):
         transcript = QPlainTextEdit()
         transcript.setReadOnly(True)
         transcript.setPlaceholderText("Choose Read Page to recognise and select text.")
+        number.valueChanged.connect(reset_ocr)
         layout.addWidget(transcript, 1)
         stack.addWidget(panel)
 

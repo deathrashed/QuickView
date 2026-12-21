@@ -221,7 +221,11 @@ For host file-manager shortcuts, use a native package or install from source.
 
 **COSMIC Files 1.12** worked with **Open With** on COSMIC. In isolated GNOME 51 and Cinnamon 6.8 Wayland tests, the menu closed before we could select Quick View. If that happens, run `~/.local/bin/quickview "/path/to/file"` or use another file manager.
 
-**Follow Dolphin** tracks one item in the same local folder. Up and Down move by row in Icons view. Quick View scrolls the selected item into view when Dolphin exposes that control. Following needs PyGObject and AT-SPI. **Enable Desktop Accessibility** also lets other local accessibility clients inspect windows. Turning off following leaves that desktop setting unchanged.
+**General → Browsing → Follow Dolphin** keeps one local file selected while you browse. **Arrow Keys In** chooses which window receives the keyboard when the preview opens.
+
+- **Preview Window** is the default. Quick View sends arrow moves to Dolphin. With desktop accessibility off, it uses filename order and selects files through Dolphin’s window service.
+- **Dolphin** leaves the keyboard in the file manager and follows its selection. This needs PyGObject, AT-SPI and **Enable Desktop Accessibility**. With accessibility enabled, both modes use Dolphin’s layout, including row navigation in Icons view. Without it, browsing falls back to the preview. Enabling accessibility also lets other local accessibility clients inspect windows. Disabling Follow Dolphin leaves that desktop setting unchanged.
+- **Close When Inactive** closes the preview when you leave both windows. Turn it off to keep browsing across applications, or use **Pin Window** for one preview.
 
 > [!TIP]
 > If Space stops responding, right-click the file, dismiss the menu with Esc and retry. In **Settings → Shortcuts**, use **Test Shortcut** to try the saved key or **Repair** to check the action in open windows. Choose **Apply** to restore missing actions. [Older Dolphin versions](docs/architecture/rendering.md#dolphin-shortcuts) may need a new window.
@@ -248,7 +252,7 @@ Use **Tree** to follow a directory down through its subfolders. To find what tak
 | Select | Views | What you can do |
 | --- | --- | --- |
 | Folder | Grid, List, Tree, Treemap | Double-click a treemap tile to open it. Check the eight file extensions using the most space across subfolders. Browse thumbnails, sort, search, copy a listing, find duplicates by SHA-256 or make a ZIP. Folder tools include hidden files and skip symlinks. |
-| Git project | Repository | Review changes against HEAD, blame, history, branches, tags, tracked languages, dependencies and the plain-text README. Detailed views need Git and a local `.git` directory. |
+| Git project | Repository | Use **Git** to review changes, blame, history, branches and dependencies. README, Documentation, Install and Resources use the same file previews as Filmstrip. Select **…** to see more tabs. Requires Git and a local `.git` directory. |
 | `.zip` `.rar` `.7z` `.tar` `.tgz` `.tbz` `.tbz2` `.txz` | Tree, Flat List | Check the expansion ratio, the five largest listed files and unusual expansion warnings. Search entries, compare packed and expanded sizes, extract selected files or test an archive with 7z. ZIP and TAR have built-in readers. |
 | `.gz` `.bz2` `.xz` | Tree, Flat List | Browse a compressed TAR or preview the single compressed file. |
 | `.jar` `.war` `.apk` `.aab` `.ipa` | Tree, Flat List | Inspect the ZIP contents and open individual resources. |
@@ -256,7 +260,11 @@ Use **Tree** to follow a directory down through its subfolders. To find what tak
 | `.deb` `.rpm` `.AppImage` `.flatpak` `.flatpakref` `.flatpakrepo` | Package details or contents | Inspect package information without installing it. Type 2 AppImage contents require `unsquashfs`. |
 | `.app` directory | Folder views, Bundle Info | Inspect an Apple bundle and its properties. |
 
+In **Git → Actions**, stage or unstage individual files, commit staged changes, create or switch branches, merge, pull or push. **Sync** pulls with fast-forward only and then pushes the current branch to the same branch on the chosen remote. **Commit & Push Main** requires `main` to be checked out. Review the staged files and remote before confirming. Only run actions in trusted repositories because Git can run hooks and use your credentials.
+
 In an archive, **Enter** previews one file using a private temporary copy. **Backspace** returns to the listing. **Flat List** brings files from every folder into one searchable list.
+
+The sidebar groups related actions into compact rows. In project folders, **Project Files** ranks files outside recognised dependency, cache and build directories, while **All Files** includes them. Archive selections show their path, size and type, with controls to copy the path or preview the entry. In a repository, select a working-tree status to jump through matching changes.
 
 | `quickview-icons.zip` | Kaisen Linux `.iso` |
 | --- | --- |
@@ -279,6 +287,8 @@ In an archive, **Enter** previews one file using a private temporary copy. **Bac
 | Text and configuration, including `.txt` `.log` `.ini` `.cfg` `.conf` `.toml` `.xml` `.css` `.env` `.desktop` `.service` | Plain text or highlighted code | Search and copy text. The default read limit is 1 MiB and the highlighting limit is 256 KiB. |
 
 The note, document, crash and patch readers accept up to 2 MiB of text. Their Source tabs show up to 240,000 characters. Use **Ctrl+U** to switch views.
+
+README, SKILL, AGENTS and CLAUDE Markdown files offer shortcuts to relevant headings. Notes and plain text checklists can jump to or copy open tasks. Git ignore files show their rules and exceptions. Shell profiles, Rust and JavaScript files expose declaration outlines and copyable names when available. Python and shell script inspectors can navigate functions without running them.
 
 Quick View also recognises the following extensions as text. Syntax colours, folding and symbol navigation depend on the language and installed tools.
 
@@ -310,7 +320,7 @@ The outline beside `system_cleanup.sh` lists ten symbols. Select a function to r
 | `.geojson` | Map, Tree, Source | Explore named points, lines, polygon outlines, multi-geometries and collections offline. Elevation data enables a linked route marker and profile. |
 | `.har` | Waterfall, Tree, Source | Compare start times, durations, methods and status codes for up to 1,000 requests. The waterfall omits credentials and query strings. The tree and source can still contain sensitive data. |
 | `.jsonl` `.ndjson` `.json5` `.jsonc` | Tree, Source | Browse newline-delimited records or JSON with comments and trailing commas. The json5 reader also accepts unquoted keys and single quotes. |
-| `.json` `.topojson` `.webmanifest` `.xcstrings` | Tree, Source | Expand typed values, copy a field path or locate a JSON syntax error. |
+| `.json` `.topojson` `.webmanifest` `.xcstrings` | Tree, Source | Expand typed values, find keys, copy a selected key or value, copy a field path or locate a JSON syntax error. TOML tree previews offer the same key navigation. |
 | `.yaml` `.yml` | Text, Compose service summary for matching filenames | Inspect services in `compose.yaml` or `docker-compose.yml`. Validate, format, minify or convert JSON and YAML up to 4 MiB in UTF-8. YAML aliases are unsupported. |
 | `.csv` `.tsv` `.tab` `.psv` | Table, Source | Filter rows, inspect a column’s type, range, frequent values and histogram, copy visible values or export the full table as JSON. |
 | SQLite `.db` `.db3` `.sqlite` `.sqlite3` | Data, Schema | Browse columns, indexes and foreign keys in a read-only snapshot up to 64 MiB. The sample covers up to 200 tables, 100 rows and 40 columns per table. Changes still in a separate write-ahead log can be missing. |
@@ -355,9 +365,9 @@ These local readers require **Enhanced Previews** and handle up to 50 entries in
 
 | Files | Views | What you can do |
 | --- | --- | --- |
-| `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.tif` `.tiff` `.qoi` and other Qt image types | Image, Histogram, EXIF, Channels | Zoom, sample pixels, copy a palette colour, check exposure and inspect alpha. **Photography** adds channels and ExifTool camera details. QOI requires a compatible plugin. |
+| `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.tif` `.tiff` `.qoi` and other Qt image types | Image, Histogram, EXIF, Channels | Zoom, sample pixels, copy a palette colour, check exposure and inspect alpha. PNG, JPEG, TIFF and WebP previews can show print dimensions at selected resolutions. **Photography** adds channels and ExifTool camera details. QOI requires a compatible plugin. |
 | Animated `.gif` | Inline animation | Watch the animation in the preview window. |
-| `.svg` | Image, Source | Inspect XML, copy the SVG, export PNG or optimise files up to 4 MiB. |
+| `.svg` | Image, Layers, Source | Inspect the ViewBox and drawing elements, navigate layers, copy layer details, export PNG or optimise files up to 4 MiB. |
 | `.psd` `.psb` `.kra` `.ora` | Composite image | View the flattened artwork stored in the file. PhotoCraft can also inspect supported layers. |
 | `.sketch` `.procreate` `.dwf` `.dwfx` | Embedded preview, Package Details, Browse Archive | Inspect the thumbnail and package contents. When present, Quick View lists Sketch pages and layer counts, Procreate layer records with opacity data, and DWF or DWFx sheets. |
 | `.dwg` | Embedded preview | Inspect the saved thumbnail when available. |
@@ -543,7 +553,7 @@ The popup shares your draft with Scratchpad. Formatting buttons insert plain-tex
 - **General** controls **Follow Dolphin** and **Close When Inactive**. **Pin Window** keeps a preview open when you switch apps.
 - **Live Reload** watches files for changes. Enable **Preview History** under **General** for **Recent Previews**, or use **Privacy Mode** to stop history, preview logging and caching.
 - **Appearance** starts with **Quick View · Dark**. Choose **Follow System** for your desktop colours. Quick View uses your desktop icon theme by default. Papirus is optional.
-- **Actions** lets you reorder or hide sidebar buttons.
+- **Actions** lets you reorder or hide sidebar buttons. The first actions appear directly, with related pairs kept together when space allows. **More Actions** lists the rest. Use **Ctrl+K** to search actions for the current file.
 - **Diagnostics → Test Preview** opens local samples. For a particular file, open **… → Preview Details** to see which reader supplied the preview when available.
 
 <details>

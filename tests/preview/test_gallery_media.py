@@ -127,6 +127,7 @@ class GalleryMedia(unittest.TestCase):
                 "image_overlay",
             ):
                 self.assertIn(name, dlg.fields)
+            dlg.fields["folder_view_masonry"].setChecked(True)
             dlg.fields["folder_mode"].setCurrentText("Masonry")
             dlg.fields["artwork_blur"].setValue(34)
             dlg.fields["subtitle_size"].setValue(33)
@@ -181,6 +182,15 @@ class GalleryMedia(unittest.TestCase):
         self.assertEqual(strip.currentItem().text(), "a.jpg")
         QTest.keyClick(strip, Qt.Key_F5)
         self.assertFalse(timer.isActive())
+        buttons = {b.accessibleName(): b for b in shell.bar.findChildren(QPushButton)}
+        self.assertTrue(buttons["Previous Photo"].isVisible())
+        buttons["Previous Photo"].click()
+        self.assertEqual(strip.currentItem().text(), "b.png")
+        buttons["Next Photo"].click()
+        self.assertEqual(strip.currentItem().text(), "a.jpg")
+        self.assertFalse(timer.isActive())
+        shell.activate_mode("Grid")
+        self.assertTrue(buttons["Next Photo"].isHidden())
 
     def test_auto_mode_counts_only_listed_files(self):
         self.w.FOLDER_MAX_LISTED = 2
@@ -190,6 +200,7 @@ class GalleryMedia(unittest.TestCase):
         self.w.show_files([str(self.root)])
         self.assertEqual(self.w._shell.current_mode, "List")
 
+    @patch.dict("qv.app.window.SETTINGS", folder_view_masonry="on")
     def test_masonry_uses_real_thumbnail_ratios(self):
         from PySide6.QtCore import QBuffer
         from PySide6.QtTest import QTest

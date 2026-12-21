@@ -15,7 +15,7 @@ def decode_image(source, max_w: int, max_h: int, *, zoom=False) -> tuple:
     and an encoded copy (the worker: pixels to show now, a cache entry to
     keep) pays for one decode instead of two.
     """
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QImageIOHandler, QImageReader
 
     reader = QImageReader(source)
@@ -39,7 +39,7 @@ def decode_image(source, max_w: int, max_h: int, *, zoom=False) -> tuple:
         orig = f"{shown.width()}×{shown.height()}"
         vector = zoom and bytes(reader.format()) in (b"svg", b"svgz")
         if vector or shown.width() > max_w or shown.height() > max_h:
-            fit = shown.scaled(max_w, max_h, Qt.KeepAspectRatio)
+            fit = shown.scaled(max_w, max_h, Qt.KeepAspectRatio).expandedTo(QSize(1, 1))
             reader.setScaledSize(fit.transposed() if rotated else fit)
 
     img = reader.read()
@@ -64,7 +64,8 @@ def decode_image(source, max_w: int, max_h: int, *, zoom=False) -> tuple:
     if orig is None:
         orig = f"{img.width()}×{img.height()}"
     if img.width() > max_w or img.height() > max_h:
-        img = img.scaled(max_w, max_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        fit = img.size().scaled(max_w, max_h, Qt.KeepAspectRatio).expandedTo(QSize(1, 1))
+        img = img.scaled(fit, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
     return img, orig
 
 

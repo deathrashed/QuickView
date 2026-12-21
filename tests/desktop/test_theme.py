@@ -116,12 +116,17 @@ class DefaultLook(unittest.TestCase):
         values = theme.QUICKLOOK
         self.assertEqual(values["bg"], "#1c1c1c")
         self.assertEqual(values["bg_alt"], "#242424")
-        for key in ("btn", "border", "line", "close_bg"):
+        self.assertEqual(values["surface"], "#2c2c2c")
+        self.assertEqual(values["surface_head"], "#303030")
+        for key in ("btn", "border", "line", "close_bg", "tab_sel"):
             self.assertEqual(values[key], "#3b3b3b")
-        for key in ("accent", "sel_tree", "sel_table"):
-            colour = QColor(values[key])
-            self.assertEqual(colour.saturation(), 0)
-            self.assertGreater(colour.lightness(), QColor(values["line"]).lightness())
+        self.assertEqual(values["slider_groove"], "#333333")
+        for key in ("accent", "active", "slider_handle", "ring"):
+            self.assertEqual(values[key], "#febb02")
+        self.assertEqual(theme.load("quicklook", accent="#feb802", preview=True), values)
+        for key in ("sel_tree", "sel_table"):
+            self.assertEqual(values[key], "#3b3b3b")
+        self.assertEqual(values["tab_sel_text"], values["text_bright"])
         self.assertEqual(values["close_hover"], "#ff5f57")  # traffic-light red
         self.assertEqual(values["radius_panel"], "12px")
         self.assertEqual(values["close_side"], "left")
@@ -325,18 +330,21 @@ class ThemedWindow(BuildsWindows, unittest.TestCase):
         shell = views.Shell(palette_for("quicklook"), "text-csv")
         self.addCleanup(shell.deleteLater)
         heading = "Annual Revenue per Business Unit for the Current Year"
-        item = "A long product name"
+        item = "A long product name with a regional distribution code"
         shell.inspector.big(heading)
         shell.inspector.bars([(item, 150)])
         shell.show()
-        for name, value in (("inspBig", heading), ("inspVal", item)):
+        for name, value in (("inspBig", heading), ("inspCount", item)):
             label = shell.inspector.findChild(QLabel, name)
             self.assertIn("…", label.text())
             self.assertEqual(label.toolTip(), value)
             self.assertLessEqual(label.fontMetrics().horizontalAdvance(label.text()), label.width())
         bar = shell.inspector.findChild(views.Bar)
-        caption = shell.inspector.findChild(QLabel, "inspVal")
-        self.assertFalse(bar.geometry().intersects(caption.geometry()))
+        caption = shell.inspector.findChild(QLabel, "inspCount")
+        self.assertGreater(caption.width(), 84)
+        self.assertIs(caption.parentWidget(), bar.parentWidget())
+        self.assertLess(caption.geometry().right(), bar.geometry().left())
+        self.assertAlmostEqual(caption.geometry().center().y(), bar.geometry().center().y(), delta=1)
 
     def test_title_keeps_both_ends_and_updates_without_a_resize(self):
         window = self.build("quicklook")

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QComboBox, QLineEdit, QListWidget, QPushButton
 
 from qv.app import window as q
@@ -16,6 +17,40 @@ from tests.support.qt import Job, app
 
 
 class BrowserExpansion(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("git"), "Requires git")
+    def test_folder_groups_repository_copy_and_archive_commands_in_pairs(self):
+        subprocess.run(["git", "init", "-q", self.root], check=True)
+        with patch.dict(q.SETTINGS, project_preview="on", enhanced_previews="on"), patch.object(q, "QThreadPool"):
+            self.w.show_files([str(self.root)])
+            self.w._shell.set_side_width(344)
+            QTest.qWait(40)
+            buttons = {b.text(): b for b in self.w._shell.inspector.findChildren(QPushButton)}
+            for left, right in (("Repository", "Clone Repository…"), ("Copy Listing", "Copy File"),
+                                ("Create Archive", "Find Duplicates")):
+                self.assertGreater(buttons[right].x(), buttons[left].x())
+                self.assertEqual(buttons[left].y(), buttons[right].y())
+
+    def test_project_rankings_can_exclude_generated_files_without_changing_totals(self):
+        (self.root / "node_modules").mkdir()
+        (self.root / "node_modules/lib.js").write_bytes(b"x" * 800)
+        (self.root / "app.js").write_text("Hello")
+        scanner = q.FolderScanner(str(self.root))
+        results = []
+        scanner.done.connect(results.append)
+        scanner.run()
+        self.assertEqual(results[0]["total"], 805)
+        self.assertEqual(results[0]["source_rankings"]["largest"], [(5,str(self.root / "app.js"))])
+        with patch.object(q, "QThreadPool") as pool:
+            self.w.show_files([str(self.root)])
+        pool.globalInstance().start.call_args.args[0]()
+        app.processEvents()
+        inspector = self.w._shell.inspector
+        button = next(b for b in inspector.findChildren(QPushButton) if b.text()=="All Files")
+        button.click()
+        app.processEvents()
+        self.assertTrue(any(b.isVisible() and "lib.js" in b.accessibleName()
+                            for b in inspector.findChildren(QPushButton)))
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -76,6 +111,204 @@ class BrowserExpansion(unittest.TestCase):
             result["project"], {"Dependencies": 5, "Build Outputs": 5, "Caches": 5}
         )
 
+    def chip(self, name):
+        return next(b for b in self.w._shell.findChildren(QPushButton, "typeChip")
+                    if b.accessibleName() == name)
+
+    def test_empty_folder_keeps_contents_unobstructed(self):
+        with patch.object(q, "QThreadPool"):
+            self.w.show_files([str(self.root)])
+        app.processEvents()
+        self.assertFalse(any(b.isVisible() for b in self.w._shell.findChildren(QPushButton, "typeChip")))
+
+    def browse_button(self):
+        return next(b for b in self.w._shell.bar.findChildren(QPushButton)
+                    if b.accessibleName() == "Browse")
+
+    def test_browse_floats_over_folder_and_reopens_with_shortcut_and_icon(self):
+        (self.root / "notes.txt").touch()
+        with patch.object(q, "QThreadPool"):
+            self.w.show_files([str(self.root)])
+        app.processEvents()
+        shell = self.w._shell
+        query = shell.findChild(QLineEdit, "filterName")
+        self.assertFalse(shell.inspector.isAncestorOf(query))
+        self.assertFalse(query.isVisible())
+        button = self.browse_button()
+        self.assertFalse(button.icon().isNull())
+        self.assertIn("Ctrl+B", button.toolTip())
+        if shell.side_btn.isChecked():
+            shell.side_btn.click()
+        app.processEvents()
+        bounds = shell.body().geometry()
+        button.click()
+        app.processEvents()
+        self.assertTrue(query.hasFocus())
+        self.assertEqual(shell.body().geometry(), bounds)
+        QTest.keyClicks(query, "notes")
+        QTest.keyClick(query, q.Qt.Key_Escape)
+        app.processEvents()
+        self.assertFalse(query.isVisible())
+        self.assertIn("1 Filter", button.toolTip())
+        self.assertTrue(button.isChecked())
+        self.assertTrue(self.w.isVisible())
+        QTest.keyClick(self.w, q.Qt.Key_B, q.Qt.ControlModifier)
+        app.processEvents()
+        self.assertTrue(query.hasFocus())
+        self.assertEqual(query.text(), "notes")
+        shell.filters.clear.click()
+        QTest.keyClick(query, q.Qt.Key_B, q.Qt.ControlModifier)
+        app.processEvents()
+        self.assertFalse(query.isVisible())
+        self.assertFalse(button.isChecked())
+        button.click()
+        app.processEvents()
+        self.assertTrue(query.hasFocus())
+        self.w.dismiss()
+        self.assertIsNone(app.activePopupWidget())
+        self.w.show_files([str(self.root)])
+        app.processEvents()
+        QTest.keyClick(self.w, q.Qt.Key_B, q.Qt.ControlModifier)
+        app.processEvents()
+        self.assertTrue(self.w._shell.findChild(QLineEdit, "filterName").hasFocus())
+
+    def test_browse_uses_enabled_listing_when_list_is_disabled(self):
+        (self.root / "notes.txt").touch()
+        (self.root / "photo.png").touch()
+        self.w._folder_mode = "Treemap"
+        with patch.object(q, "QThreadPool"), patch.dict(
+            q.SETTINGS, folder_view_list="off", folder_view_treemap="on", folder_remember="off"
+        ):
+            self.w.show_files([str(self.root)])
+            app.processEvents()
+            self.assertEqual(self.w._shell.current_mode, "Treemap")
+            self.browse_button().click()
+            self.chip("Images").click()
+            self.assertEqual(self.w._shell.current_mode, "Grid")
+            self.assertEqual(self.w._folder_view.count(), 1)
+            self.assertEqual(self.w._folder_view.currentItem().text(), "photo.png")
+            QTest.keyClick(app.focusWidget(), q.Qt.Key_Escape)
+            self.w._shell.activate_mode("Treemap")
+            self.w.open_find()
+            self.assertEqual(self.w._shell.current_mode, "Grid")
+            self.assertTrue(self.w._find_input.isVisible())
+
+    def test_folder_count_and_size_keep_filters_and_measure_empty_files(self):
+        (self.root / "one.png").write_bytes(b"abc")
+        (self.root / "two.txt").touch()
+        (self.root / "three.txt").touch()
+        with patch.object(q, "QThreadPool"):
+            self.w.show_files([str(self.root)])
+        panel = self.w._shell.inspector
+        self.chip("Images").click()
+        for label, expected, amount in (("Count", "33%", "1 item"), ("Size", "100%", "3 bytes")):
+            next(b for b in panel.findChildren(QPushButton) if b.text() == label).click()
+            app.sendPostedEvents(None, q.QEvent.DeferredDelete)
+            app.processEvents()
+            ring = panel.findChild(q.QLabel, "contentsRing")
+            self.assertEqual(ring.text(), expected)
+            self.assertIn(amount, ring.accessibleDescription())
+            self.assertTrue(self.chip("Images").isChecked())
+            self.assertEqual(panel.horizontalScrollBar().maximum(), 0)
+
+    def test_folder_legend_and_ring_share_space_above_eight_extensions(self):
+        for suffix in ("pak", "so", "dat", "hyb", "bin", "png", "json", "py"):
+            (self.root / f"demo.{suffix}").write_bytes(b"example")
+        with patch.object(q, "QThreadPool") as pool:
+            self.w.show_files([str(self.root)])
+            pool.globalInstance().start.call_args.args[0]()
+        shell = self.w._shell
+        panel = shell.inspector
+        for width in (344, 250):
+            shell.set_side_width(width)
+            app.processEvents()
+            panel.widget().layout().activate()
+            ring = panel.findChild(q.QLabel, "contentsRing")
+            row = ring.buttons[0]
+            self.assertLess(row.mapTo(panel, row.rect().topLeft()).y(),
+                            ring.mapTo(panel, ring.rect().bottomLeft()).y())
+            breakdown = next(b for b in panel.findChildren(QPushButton, "inspHead")
+                             if b.accessibleName() == "Breakdown")
+            self.assertLess(breakdown.mapTo(panel, breakdown.rect().topLeft()).y(), 505)
+            self.assertEqual(panel.horizontalScrollBar().maximum(), 0)
+
+    def test_contents_ring_filters_files_and_tracks_combined_share(self):
+        for name, data in (("photo.png", "abc"), ("notes.txt", "d")):
+            (self.root / name).write_text(data)
+        with patch.object(q, "QThreadPool"):
+            self.w.show_files([str(self.root)])
+        app.processEvents()
+        panel = self.w._shell.inspector
+        ring = panel.findChild(q.QLabel, "contentsRing")
+        self.assertIsNotNone(ring)
+        QTest.mouseClick(ring, q.Qt.LeftButton, pos=q.QPoint(ring.width()-10, ring.height()//2))
+        self.assertTrue(self.chip("Images").isChecked())
+        QTest.mouseMove(ring, ring.rect().center())
+        self.assertIn("75%", ring.text())
+        self.chip("Documents").click()
+        self.assertIn("100%", ring.text())
+        self.assertIn("4 bytes", ring.accessibleDescription())
+        self.assertEqual(panel.horizontalScrollBar().maximum(), 0)
+
+    def test_folder_contents_filters_combine_with_names_and_survive_scan_and_mode(self):
+        for name, content in (("a.png", "abc"), ("b.txt", "d"), ("c.py", "")):
+            (self.root / name).write_text(content)
+        self.w._folder_mode = "List"
+        with patch.object(q, "QThreadPool") as pool:
+            self.w.show_files([str(self.root)])
+        shell = self.w._shell
+        bar = shell.findChild(q.views.StackBar)
+        app.processEvents()
+        QTest.mouseClick(bar, q.Qt.LeftButton, pos=q.QPoint(5, 4))
+        self.assertTrue(self.chip("Images").isChecked())
+        self.assertTrue(self.browse_button().isChecked())
+        self.assertIn("1 Filter", self.browse_button().accessibleDescription())
+        self.assertEqual(self.w._folder_view.topLevelItemCount(), 1)
+        self.assertEqual(self.w._folder_view.currentItem().text(0), "a.png")
+        pool.globalInstance().start.call_args.args[0]()
+        app.sendPostedEvents(None, q.QEvent.DeferredDelete)
+        app.processEvents()
+        legend = next(b for b in shell.findChildren(QPushButton, "inspItem")
+                      if b.accessibleName().startswith("Images"))
+        legend.setFocus()
+        app.processEvents()
+        self.assertIn("75.0%", legend.accessibleDescription())
+        self.assertEqual(legend.findChild(q.QLabel, "inspVal").text(), "75.0%")
+        self.assertTrue(self.chip("Images").isChecked())
+        self.chip("Documents").click()
+        self.assertEqual(self.w._folder_view.topLevelItemCount(), 2)
+        query = shell.findChild(QLineEdit, "filterName")
+        self.browse_button().click()
+        app.processEvents()
+        QTest.keyClicks(query, "B.")
+        self.assertTrue(query.hasFocus())
+        self.assertIn("3 Filters", shell.browse.findChild(q.QLabel, "browseTitle").text())
+        shell.activate_mode("Grid")
+        self.assertEqual(self.w._folder_view.count(), 1)
+        self.assertEqual(self.w._folder_view.currentItem().text(), "b.txt")
+        self.chip("Clear").click()
+        self.assertEqual(self.w._folder_view.count(), 3)
+        self.assertEqual(query.text(), "")
+
+    def test_nested_categories_filter_containing_folders_and_exclude_unrelated_ones(self):
+        for path in ("photos/a.png", "photos/README.txt", "letters/b.txt"):
+            file = self.root / path
+            file.parent.mkdir(exist_ok=True)
+            file.write_bytes(b"abc")
+        self.w._folder_mode = "Tree"
+        with patch.object(q, "QThreadPool") as pool:
+            self.w.show_files([str(self.root)])
+            pool.globalInstance().start.call_args.args[0]()
+        app.sendPostedEvents(None, q.QEvent.DeferredDelete)
+        self.chip("Images").click()
+        tree = self.w._folder_view
+        self.assertEqual(tree.topLevelItemCount(), 1)
+        photos = tree.topLevelItem(0)
+        self.assertEqual(photos.text(0), "photos")
+        photos.setExpanded(True)
+        self.assertEqual(photos.childCount(), 1)
+        self.assertEqual(photos.child(0).text(0), "a.png")
+
     def test_archive_filter_and_encoding_preserve_original_id(self):
         archive = self.root / "test.zip"
         with ZipFile(archive, "w") as z:
@@ -88,9 +321,27 @@ class BrowserExpansion(unittest.TestCase):
         self.w._render_job.frame(json.dumps(listing).encode())
         shell = self.w._shell
         encoding = shell.findChild(QComboBox, "archiveEncoding")
+        app.processEvents()
+        self.assertFalse(encoding.isVisible())
+        self.browse_button().click()
+        app.processEvents()
+        self.assertTrue(encoding.isVisible())
         encoding.setCurrentIndex(encoding.findData("cp1252"))
-        category = shell.findChild(QComboBox, "archiveType")
-        category.setCurrentText("Images")
+        self.chip("Images").click()
+        self.assertEqual(self.w._archive_tree.topLevelItemCount(), 1)
+        self.chip("Documents").click()
+        self.assertEqual(self.w._archive_tree.topLevelItemCount(), 2)
+        query = shell.findChild(QLineEdit, "filterName")
+        query.setText("CAFÉ")
+        QTest.keyClick(query, q.Qt.Key_Return)
+        app.processEvents()
+        self.assertFalse(encoding.isVisible())
+        QTest.keyClick(self.w, q.Qt.Key_B, q.Qt.ControlModifier)
+        app.processEvents()
+        self.assertTrue(encoding.isVisible())
+        self.assertEqual(encoding.currentData(), "cp1252")
+        self.assertEqual(query.text(), "CAFÉ")
+        QTest.keyClick(query, q.Qt.Key_Escape)
         tree = self.w._archive_tree
         self.assertEqual(tree.topLevelItemCount(), 1)
         row = tree.topLevelItem(0).child(0)
@@ -252,7 +503,7 @@ class BrowserExpansion(unittest.TestCase):
             "languages": {"Python": 2, "Go": 1},
             "graph": ["* abc1234 (HEAD -> main) Fix labels"],
             "worktrees": [["/work", "main"]],
-            "readme": "# Title\n\nPlain <img src='x'>",
+            "readme_path": "README.md",
             "dependencies": {"requirements.txt": "package==3"},
         }
         with patch.dict(q.SETTINGS, project_preview="on", enhanced_previews="on"):
@@ -269,18 +520,31 @@ class BrowserExpansion(unittest.TestCase):
         self.assertFalse(pages["Overview"].topLevelItem(0).icon(0).isNull())
         self.assertTrue(shell.inspector.findChildren(q.views.StackBar))
         listing = pages["Changes"].findChild(QListWidget)
+        selected = next(b for b in shell.inspector.findChildren(QPushButton) if b.accessibleName()=="Untracked")
+        selected.click()
+        self.assertIs(tabs.currentWidget(), pages["Changes"])
+        self.assertEqual(listing.currentRow(), 1)
         self.assertIn("Modified", listing.item(0).text())
         self.assertIn("Untracked", listing.item(1).text())
         self.assertNotEqual(listing.item(0).foreground(), listing.item(1).foreground())
         self.assertNotEqual(
             pages["Worktrees"].topLevelItem(0).foreground(2).style(), q.Qt.NoBrush
         )
-        for label in ("History", "README", "Dependencies"):
+        for label in ("History", "Dependencies"):
             self.assertTrue(
                 pages[label].document().firstBlock().layout().formats(), label
             )
-        self.assertEqual(pages["README"].toPlainText(), doc["readme"])
-        self.assertTrue(pages["README"].document().lastBlock().layout().formats())
+        (self.root / "README.md").write_text("# Title")
+        (self.root / "notes.md").write_text("# Notes")
+        self.w.show()
+        tabs.setCurrentWidget(pages["README"])
+        app.processEvents()
+        self.assertEqual(shell.file_preview.current_path, str(self.root / "README.md"))
+        tabs.setCurrentWidget(pages["Changes"])
+        listing.setCurrentRow(1)
+        app.processEvents()
+        self.assertEqual(shell.file_preview.current_path, str(self.root / "notes.md"))
+        self.assertEqual(shell.file_preview._render_job.request["op"], "mdhtml")
 
     def test_lz4_limit_applies_to_member(self):
         try:

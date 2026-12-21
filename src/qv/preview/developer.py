@@ -1,8 +1,11 @@
 """Controls shared by source, log and document previews."""
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QComboBox, QWidget
+from PySide6.QtCore import QEvent, QPoint, Qt
+from PySide6.QtGui import QColor, QPainter, QPolygon
+from PySide6.QtWidgets import QButtonGroup, QComboBox, QHBoxLayout, QSizePolicy, QWidget
+
+from qv.desktop import theme
+from qv.preview import action_ui
 
 
 class LogTimeline(QWidget):
@@ -10,7 +13,7 @@ class LogTimeline(QWidget):
         super().__init__()
         self.setObjectName("logTimeline")
         self.setAccessibleName("Log Timeline")
-        self.setFixedHeight(48)
+        self.setFixedHeight(52)
         self.setCursor(Qt.PointingHandCursor)
         self.setFocusPolicy(Qt.StrongFocus)
         self.setMouseTracking(True)
@@ -21,22 +24,28 @@ class LogTimeline(QWidget):
         self.describe()
 
     def paintEvent(self, event):
-        p = QPainter(self)
-        step = self.width() / len(self.bins)
-        for i, row in enumerate(self.bins):
-            x = round(i * step)
-            y = self.height() - 4
-            for amount, colour in zip(
-                row[1:], ("#ed6a65", "#dcaa55", "#4e9ede", "#9295a5")
-            ):
-                if amount:
-                    height = max(2, round(amount * 38 / self.peak))
-                    y -= height
-                    p.fillRect(x, y, max(1, int(step) - 1), height, QColor(colour))
-            if i == self.index:
-                p.fillRect(
-                    x, self.height() - 2, int(step), 2, QColor(self.edit.theme["text"])
-                )
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.Antialiasing)
+            colours = self.edit.theme
+            p.setBrush(QColor(colours["bg"]))
+            p.setPen(QColor(colours["ring" if self.hasFocus() else "line"]))
+            p.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 7, 7)
+            step = (self.width() - 12) / len(self.bins)
+            for i, row in enumerate(self.bins):
+                x = round(6 + (i + .5) * step)
+                y = self.height() - 7
+                width = max(2, min(12, int(step) - 2))
+                # Draw routine traffic at the base so error spikes remain visible.
+                for amount, colour in zip(row[:0:-1], (theme.STONE, colours["text_muted"], theme.BLAZE, theme.SCARLET)):
+                    if amount:
+                        height = max(2, round(amount * (self.height() - 20) / self.peak))
+                        y -= height
+                        p.fillRect(x - width // 2, y, width, height, QColor(colour))
+            x = round(6 + (self.index + .5) * step)
+            p.setPen(QColor(theme.TURBO))
+            p.drawLine(x, 5, x, self.height() - 4)
+            p.setBrush(QColor(theme.TURBO))
+            p.drawPolygon(QPolygon([QPoint(x - 4, 3), QPoint(x + 4, 3), QPoint(x, 9)]))
 
     def describe(self):
         line, errors, warnings, info, debug = self.bins[self.index]
@@ -46,15 +55,21 @@ class LogTimeline(QWidget):
         self.update()
 
     def mouseMoveEvent(self, event):
-        self.index = min(
-            len(self.bins) - 1,
-            max(0, int(event.position().x() * len(self.bins) / max(1, self.width()))),
-        )
+        index = int((event.position().x() - 6) * len(self.bins) / max(1, self.width() - 12))
+        self.index = max(0, min(len(self.bins) - 1, index))
         self.describe()
+        if event.buttons() & Qt.LeftButton:
+            self.edit.go_to_line(self.bins[self.index][0])
 
     def mousePressEvent(self, event):
-        self.mouseMoveEvent(event)
-        self.edit.go_to_line(self.bins[self.index][0])
+        if event.button() == Qt.LeftButton:
+            self.mouseMoveEvent(event)
+
+    def event(self, event):
+        if event.type() == QEvent.ShortcutOverride and event.key() in (Qt.Key_Left, Qt.Key_Right):
+            event.accept()
+            return True
+        return super().event(event)
 
     def keyPressEvent(self, event):
         if event.key() in (Qt.Key_Left, Qt.Key_Right):
@@ -93,18 +108,41 @@ def log_controls(window, shell, edit, path, page):
             and any(b[1:])
         ]
         if bins:
+            insp.note("Log Density")
             insp._add(LogTimeline(bins, edit))
-    levels = QComboBox()
-    levels.setAccessibleName("Log Level")
-    levels.addItems(["All", "Errors", "Warnings", "Info", "Debug"])
-    levels.setCurrentText(str(page.get("level", "All")))
-    insp._add(levels)
+    filters = insp._add(QWidget(accessibleName="Log Level"))
+    row = QHBoxLayout(filters)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(3)
+    group = QButtonGroup(filters)
+    counts = page.get("counts")
+    labels = {"All": "All", "Errors": "Err", "Warnings": "Warn", "Info": "Info", "Debug": "Debug"}
+    current = page.get("level")
+    if not isinstance(current, str) or current not in labels:
+        current = "All"
+    for level, short in labels.items():
+        count = counts.get(level) if isinstance(counts, dict) else None
+        text = short
+        hint = level
+        if type(count) is int and 0 <= count <= size:
+            text += "\n" + (str(count) if count < 10000 else f"{count / 1000:.0f}k")
+            hint = f"{level} · {count:,} {'entry' if count == 1 else 'entries'} on this page"
+        pill = action_ui.FramedButton(text, objectName="logLevel", checkable=True, checked=current == level)
+        if level in ("Errors", "Warnings") and count:
+            ink = theme.BLAZE if level == "Errors" else theme.GOLD
+            pill.setStyleSheet(f"#logLevel {{color: {ink};}}")
+        pill.setAccessibleName(level)
+        pill.setAccessibleDescription(hint)
+        pill.setToolTip(hint)
+        pill.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        group.addButton(pill)
+        row.addWidget(pill, 1)
 
     def load(**position):
         if window._shell is shell:
-            window.show_text(path, log_page=dict(position, level=levels.currentText()))
+            window.show_text(path, log_page=dict(position, level=group.checkedButton().accessibleName()))
 
-    levels.currentTextChanged.connect(lambda _: load(start=start))
+    group.buttonClicked.connect(lambda _: load(start=start))
     actions = []
     if start:
         actions += [
@@ -130,16 +168,231 @@ def log_controls(window, shell, edit, path, page):
             edit.go_to_line(target)
 
         insp.note(
-            f"{len(errors):,}{'+' if len(errors) == 10000 else ''} errors on this page"
+            "1 error on this page" if len(errors) == 1 else f"{len(errors):,}{'+' if len(errors) == 10000 else ''} errors on this page"
         )
-        actions += [
-            ("Previous Error", lambda: jump(True)),
-            ("Next Error", lambda: jump(False)),
-        ]
+        previous = action_ui.button("Previous Error", insp.theme)
+        following = action_ui.button("Next Error", insp.theme)
+        previous.clicked.connect(lambda: jump(True))
+        following.clicked.connect(lambda: jump(False))
+        for button in (previous, following):
+            button.setProperty("emphasis", True)
+            button.setStyleSheet("#inspAction { padding: 2px; font-size: 12px; }")
+        pair = insp._row(previous, following)
+        pair.layout().setStretch(0, 7)
+        pair.layout().setStretch(1, 6)
+        if current in ("All", "Errors"):
+
+            def copy_errors():
+                from qv.rendering.log_page import error_text
+
+                content = error_text(edit.toPlainText())
+                if content:
+                    window._copy_text(content, "Errors copied")
+
+            actions.append(("Copy Errors", copy_errors))
+    if not edit.document().isEmpty():
+        actions.append(
+            ("Copy Page", lambda: window._copy_text(edit.toPlainText(), "Page copied"))
+        )
     if actions:
         insp.file_actions(actions, None)
     if end == size:
         edit.go_to_line(edit.blockCount())
+
+
+def public_key_card(window, path, key):
+    from PySide6.QtWidgets import QLabel, QVBoxLayout
+
+    shell = window._make_shell(window._file_icon(path))
+    shell.bar.set_stats([("Format", "OpenSSH"), ("Algorithm", key["Algorithm"])])
+    panel = QWidget()
+    column = QVBoxLayout(panel)
+    column.setContentsMargins(32, 32, 32, 32)
+    column.setSpacing(12)
+    mark = QLabel()
+    mark.setPixmap(theme.icon("lock-keyhole", theme.BLAZE).pixmap(32, 32))
+    column.addWidget(mark)
+    title = QLabel("SSH Public Key")
+    title.setStyleSheet("font-size: 22px; font-weight: 600;")
+    column.addWidget(title)
+    column.addWidget(QLabel(key["Algorithm"], objectName="inspKey"))
+    column.addSpacing(12)
+    column.addWidget(QLabel("Fingerprint", objectName="inspTitle"))
+    fingerprint = key["Fingerprint"]
+    label = QLabel(fingerprint, objectName="inspField")
+    label.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
+    label.setWordWrap(True)
+    label.setMinimumWidth(0)
+    label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+    column.addWidget(label)
+    column.addStretch()
+    shell.set_body(panel)
+    shell.inspector.section("SSH Public Key")
+    shell.inspector.kv("Algorithm", key["Algorithm"])
+    shell.inspector.kv("Fingerprint", "SHA-256")
+    shell.inspector.file_actions([
+        ("Copy Fingerprint", lambda: window._copy_text(fingerprint, "Fingerprint copied")),
+    ])
+    window._path_actions(shell.inspector, path)
+
+
+def reading_controls(window, shell, edit, info, jump):
+    insp = shell.inspector
+    facts = info.get("reading")
+    if not isinstance(facts, dict):
+        return
+    rules = "Rules" in facts
+    insp.section(
+        "Git Ignore" if rules else "Licence" if "Licence" in facts else "Document"
+    )
+    if rules:
+        count, exceptions = facts["Rules"], facts.get("Exceptions")
+        if type(count) is int and type(exceptions) is int and 0 <= exceptions <= count:
+            insp.ratio("Ignored", "Exceptions", count - exceptions, count)
+    elif "Paragraphs" in facts:
+        from PySide6.QtGui import QFont, QTextCursor
+
+        source_style = edit.styleSheet()
+        source_font = edit.document().defaultFont()
+        book_font = shell.font()
+        book_font.setPixelSize(max(14, shell.fontMetrics().height()))
+        heading = QTextCursor(edit.document())
+        if facts.get("Licence"):
+            while not heading.block().text().strip() and heading.movePosition(QTextCursor.NextBlock):
+                pass
+            if heading.block().text().strip() == facts["Licence"]:
+                heading.movePosition(QTextCursor.EndOfBlock, QTextCursor.KeepAnchor)
+        original_format = heading.charFormat()
+        reader = shell.bar.add_button("", "Reading View", checkable=True)
+        reader.setIcon(theme.icon("book-open", shell.theme["text"]))
+
+        def reading(enabled):
+            edit._gutter.setVisible(not enabled)
+            edit.show_minimap(not enabled and edit.settings.get("code_minimap") == "on")
+            edit.setStyleSheet(source_style + (
+                "QPlainTextEdit { padding: 22px 28px; }"
+                if enabled else ""
+            ))
+            edit.document().setDefaultFont(book_font if enabled else source_font)
+            if heading.hasSelection():
+                fmt = heading.charFormat() if enabled else original_format
+                if enabled:
+                    fmt.setFontWeight(QFont.DemiBold)
+                    fmt.setFontPointSize(16)
+                heading.setCharFormat(fmt)
+            edit._mark_line()
+
+        reader.toggled.connect(reading)
+        reader.setChecked(True)
+    for key in (
+        "Licence",
+        "Rules",
+        "Exceptions",
+        "Directories",
+        "Paragraphs",
+        "Characters",
+        "Reading Time",
+    ):
+        value = facts.get(key)
+        if type(value) in (int, str):
+            insp.kv(
+                "Title" if key == "Licence" else key,
+                f"{value:,}" if type(value) is int else value[:100],
+            )
+    rows = info["outline"]
+    lines = info.get("reading_lines")
+    targets = (
+        [n for n in lines[:16000] if type(n) is int and 1 <= n <= edit.blockCount()]
+        if isinstance(lines, list)
+        else []
+    )
+
+    def advance():
+        here = edit.textCursor().blockNumber() + 1
+        jump(next((line for line in targets if line > here), targets[0]))
+
+    actions = []
+    if targets and (rules or len(targets) > 1):
+        actions.append(("Next Exception" if rules else "Next Paragraph", advance))
+    notice = info.get("notice")
+    if isinstance(notice, str) and notice:
+        actions.append(
+            ("Copy Notice", lambda: window._copy_text(notice[:512], "Notice copied"))
+        )
+    insp.file_actions(actions)
+    if not rules and "Licence" not in facts:
+        from qv.documents.reading_guides import checklist
+
+        checklist(window, insp, edit, jump)
+    if rows:
+        count = facts.get("Rules" if rules else "Paragraphs")
+        total = (
+            f"{len(rows)} of {count}"
+            if type(count) is int and count > len(rows)
+            else str(len(rows))
+        )
+        insp.section("Patterns" if rules else "Paragraphs", total)
+        def badge(label):
+            if not rules:
+                return "paragraph"
+            return "exception" if label.startswith("!") else "pattern"
+
+        insp.symbols(
+            [
+                (badge(label), label, line, 0, lambda n=line: jump(n))
+                for _, label, line, _ in rows
+            ]
+        )
+
+
+def markdown_controls(window, shell, doc, navigate):
+    outline = "\n".join(
+        "#" * (entry["level"] + 1) + " " + entry["title"]
+        for entry in doc.get("toc", [])[:400]
+        if isinstance(entry, dict)
+        and type(entry.get("level")) is int
+        and 0 <= entry["level"] <= 5
+        and isinstance(entry.get("title"), str)
+    )
+    stats = doc.get("stats", {})
+    count = stats.get("code_blocks")
+
+    def cycle_blocks(indices):
+        index = 0
+
+        def jump():
+            nonlocal index
+            shell.activate_mode("Formatted")
+            navigate(indices[index])
+            index = (index + 1) % len(indices)
+
+        return jump
+
+    actions = []
+    if type(count) is int and 0 < count <= 2_097_152:
+        actions.append(("Next Code Block", cycle_blocks(range(count))))
+    if outline:
+        actions.append(
+            ("Copy Outline", lambda: window._copy_text(outline, "Outline copied"))
+        )
+    if actions:
+        shell.inspector.section("Markdown")
+        shell.inspector.file_actions(actions)
+    languages = stats.get("code_languages")
+    if type(count) is not int or not isinstance(languages, dict):
+        return
+
+    rows = []
+    for label, indices in languages.items():
+        if len(rows) == 17:
+            break
+        if (isinstance(label, str) and 0 < len(label) <= 40
+                and isinstance(indices, list) and indices
+                and all(type(i) is int and 0 <= i < count for i in indices)):
+            rows.append((None, label, str(len(indices)), cycle_blocks(indices)))
+    if rows:
+        shell.inspector.section("Code Languages", hint="Jump to the next block in a language")
+        shell.inspector.items(rows)
 
 
 def _rules():

@@ -80,6 +80,70 @@ class Preview(unittest.TestCase):
     def click(self, label):
         next(b for b in self.w._shell.findChildren(QPushButton) if b.text() == label).click()
 
+    def test_make_targets_only_run_for_the_reviewed_file(self):
+        text = "test:\n\t@echo testing\n"
+        self.open("Makefile", text)
+        (self.root / "Makefile").write_text("test:\n\t@echo changed\n")
+        shell = self.frame(text, lexer="Makefile")
+        self.assertNotIn("Run test", [button.accessibleName() for button in shell.findChildren(QPushButton)])
+        self.open("Makefile", text)
+        shell = self.frame(text, lexer="Makefile")
+        self.assertIn("Run test", [button.accessibleName() for button in shell.findChildren(QPushButton)])
+        target = next(b for b in shell.inspector.findChildren(QPushButton) if b.accessibleName() == "test")
+        self.assertIn("Target", target.accessibleDescription())
+        run = next(button for button in shell.bar.findChildren(QPushButton) if button.text() == "Run Target")
+        self.assertEqual([entry.text() for entry in run.menu().actions()], ["test"])
+
+    def test_severity_counts_cover_the_whole_page_while_filtered(self):
+        from qv.rendering.log_page import read_page
+
+        text = "INFO boot\nWARN low\nERROR bad\n  at main\nDEBUG done\n"
+        self.open("system.log", text)
+        with (self.root / "system.log").open("rb") as file:
+            page = read_page(file.fileno(), 512, level="Errors")
+        shell = self.frame(page.pop("text"), lexer="Log", log_page=page)
+        pills = {b.accessibleName(): b for b in shell.inspector.findChildren(QPushButton, "logLevel")}
+        self.assertTrue(pills["Errors"].isChecked())
+        self.assertIn("4", pills["All"].text())
+        self.assertIn("1", pills["Warnings"].text())
+        self.assertIn("1 error on this page", [w.text() for w in shell.inspector.findChildren(q.QLabel)])
+        pills["Debug"].click()
+        self.assertEqual(self.w._render_job.request["log_page"], {"start": 0, "level": "Debug"})
+
+    def test_log_timeline_reserves_fire_for_warnings_and_errors(self):
+        from qv.rendering.log_page import read_page
+
+        self.open("app.log", "DEBUG start\nINFO ready\nWARN low\nERROR failed\n")
+        with (self.root / "app.log").open("rb") as file:
+            page = read_page(file.fileno(), 512)
+        shell = self.frame(page.pop("text"), lexer="Log", log_page=page)
+        chart = shell.inspector.findChild(q.QWidget, "logTimeline")
+        image = chart.grab().toImage()
+        step = (image.width() - 12) / 4
+        def bar(index):
+            return image.pixelColor(round(6 + (index + .5) * step), image.height() - 10)
+        self.assertLess(bar(1).saturation(), 35)
+        self.assertGreater(bar(2).saturation(), 140)
+        self.assertGreater(bar(3).saturation(), 140)
+
+    def test_scrubbing_the_log_moves_to_the_record_before_release(self):
+        from PySide6.QtCore import QPoint, Qt
+        from PySide6.QtTest import QTest
+        from qv.rendering.log_page import read_page
+
+        self.open("sample.log", "INFO start\nWARN retry\nERROR bad\n  at main\nINFO end\n")
+        with (self.root / "sample.log").open("rb") as file:
+            page = read_page(file.fileno(), 512)
+        shell = self.frame(page.pop("text"), lexer="Log", log_page=page)
+        chart = shell.inspector.findChild(q.QWidget, "logTimeline")
+        QTest.mousePress(chart, Qt.LeftButton, pos=QPoint(4, 10))
+        target = QPoint(chart.width() * 5 // 8, 10)
+        QTest.mouseMove(chart, target)
+        try:
+            self.assertEqual(self.w._code_view.textCursor().blockNumber(), 2)
+        finally:
+            QTest.mouseRelease(chart, Qt.LeftButton, pos=target)
+
     def test_log_opens_on_latest_then_can_page_and_jump_to_error(self):
         job = self.open("system.log", "old\nINFO hi\nERROR bad")
         self.assertEqual(job["log_page"], {})

@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qv.preview import views
+from qv.preview import action_ui, views
 
 
 def _identity(window, path):
@@ -37,7 +37,8 @@ def _action(window, shell, path, label, argv, confirm=False):
     if not original:
         return
     button = shell.bar.add_button(label, label)
-    button.setFixedWidth(button.fontMetrics().horizontalAdvance(label) + 26)
+    button.setIcon(views.control_icon(action_ui.symbol(label), shell.theme["accent_text"]))
+    button.setFixedWidth(button.fontMetrics().horizontalAdvance(label) + 46)
     button.setStyleSheet(
         f"QPushButton#barBtn {{background:{shell.theme['accent']}; color:{shell.theme['accent_text']}; font-weight:600;}}"
     )
@@ -124,10 +125,7 @@ def _terminal():
     )
 
 
-def package(window, shell, path, doc):
-    fields = {str(k): str(v) for k, v in doc["rows"] if v and v != "(none)"}
-    name = fields.pop("Name", None) or fields.pop("Package", None) or Path(path).stem
-    summary = fields.pop("Summary", None) or fields.pop("Description", None)
+def overview(shell, icon, category, name, fields, summary=None):
     c = shell.theme
     page = QWidget()
     page.setStyleSheet(f"background:{c['bg']};")
@@ -143,6 +141,34 @@ def package(window, shell, path, doc):
         item.setStyleSheet(style)
         layout.addWidget(item)
 
+    pic = QLabel()
+    pic.setPixmap(icon.pixmap(54, 54))
+    layout.addWidget(pic)
+    label(
+        category,
+        f"color:{c['text_dim']}; font-weight:600;",
+    )
+    label(name, f"font-size:24px;font-weight:700;color:{c['text']};")
+    if summary:
+        label(summary, f"font-size:15px;color:{c['text']};")
+    for key, value in fields.items():
+        label(
+            key + "     " + value,
+            f"background:{c['bg_alt']};color:{c['text']};padding:10px 14px;border-radius:7px;",
+        )
+    layout.addStretch()
+    scroll = QScrollArea()
+    scroll.setFrameShape(QScrollArea.NoFrame)
+    scroll.setWidgetResizable(True)
+    scroll.setWidget(page)
+    return scroll
+
+
+def package(window, shell, path, doc):
+    fields = {str(k): str(v) for k, v in doc["rows"] if v and v != "(none)"}
+    name = fields.pop("Name", None) or fields.pop("Package", None) or Path(path).stem
+    summary = fields.pop("Summary", None) or fields.pop("Description", None)
+    c = shell.theme
     from PySide6.QtGui import QIcon
 
     ext = Path(path).suffix.lower()
@@ -173,9 +199,6 @@ def package(window, shell, path, doc):
             )
         icon = QIcon(badge)
     shell.bar._icon.setPixmap(icon.pixmap(22, 22))
-    pic = QLabel()
-    pic.setPixmap(icon.pixmap(54, 54))
-    layout.addWidget(pic)
     shell.bar.set_stats(
         [
             ("Format", doc["kind"]),
@@ -184,13 +207,6 @@ def package(window, shell, path, doc):
             ("Size", views.human_size(os.path.getsize(path))),
         ]
     )
-    label(
-        doc["kind"] + "   /   SOFTWARE PACKAGE",
-        f"color:{c['text_dim']}; font-weight:600;",
-    )
-    label(name, f"font-size:24px;font-weight:700;color:{c['text']};")
-    if summary:
-        label(summary, f"font-size:15px;color:{c['text']};")
     if fields.get("Size", "").isdecimal() and len(fields["Size"]) < 20:
         fields["Installed Size"] = views.human_size(int(fields.pop("Size")))
     shell.inspector.clear()
@@ -206,15 +222,7 @@ def package(window, shell, path, doc):
             "Installed Size",
         ):
             shell.inspector.kv(key, value)
-        label(
-            key + "     " + value,
-            f"background:{c['bg_alt']};color:{c['text']};padding:10px 14px;border-radius:7px;",
-        )
-    layout.addStretch()
-    scroll = QScrollArea()
-    scroll.setFrameShape(QScrollArea.NoFrame)
-    scroll.setWidgetResizable(True)
-    scroll.setWidget(page)
+    scroll = overview(shell, icon, doc["kind"] + "   /   SOFTWARE PACKAGE", name, fields, summary)
     manager = next(
         (
             args
@@ -318,7 +326,7 @@ def _confirm(window, shell, cmd, cwd, warning):
     return approved == QMessageBox.Yes and window._shell is shell
 
 
-def _run(window, shell, cmd, cwd, dest=None):
+def _run(window, shell, cmd, cwd, dest=None, *, page=None, method=""):
     from PySide6.QtCore import QProcess
     from PySide6.QtWidgets import QPlainTextEdit, QProgressBar
 
@@ -329,21 +337,27 @@ def _run(window, shell, cmd, cwd, dest=None):
     panel = shell.install_panel = QWidget()
     row = QVBoxLayout(panel)
     state = QLabel("Cloning Repository…" if dest else "Installing…")
+    if method:
+        state.setText(f"Installing with {method}…")
     row.addWidget(state)
     bar = QProgressBar()
     bar.setObjectName("installProgress")
     bar.setRange(0, 0)
     bar.setTextVisible(False)
     bar.setFixedHeight(6)
-    bar.setStyleSheet(f"QProgressBar::chunk {{background:{shell.theme['accent']};}}")
+    bar.setAccessibleName(state.text())
     row.addWidget(bar)
     log = QPlainTextEdit()
+    log.setObjectName("installOutput")
     log.setReadOnly(True)
     log.setMaximumBlockCount(100)
     log.setFixedHeight(76)
     log.setAccessibleName("Command Output")
     row.addWidget(log)
-    shell.layout().insertWidget(shell.layout().indexOf(shell.path_bar), panel)
+    if page:
+        page.layout().insertWidget(1, panel)
+    else:
+        shell.layout().insertWidget(shell.layout().indexOf(shell.path_bar), panel)
     # The user's confirmed process outlives navigation to a different preview.
     process = window._install_process = QProcess(window)
     process.setWorkingDirectory(str(cwd))
@@ -376,12 +390,17 @@ def _run(window, shell, cmd, cwd, dest=None):
             return
         bar.setRange(0, 100)
         bar.setValue(100 if ok else 0)
-        state.setText(message)
+        state.setText(f"{method} · {message}" if method else message)
+        bar.setAccessibleName(message)
         if ok and dest:
-            open_btn = QPushButton("Open Project")
+            from qv.desktop import theme
+            open_btn = action_ui.FramedButton("Open Project", radius=5)
+            open_btn.setIcon(theme.icon("folder-open", shell.theme["text"]))
             open_btn.clicked.connect(lambda: window.show_files([str(dest)]))
             row.addWidget(open_btn)
-        close = QPushButton("Close Output")
+        from qv.desktop import theme
+        close = action_ui.FramedButton("Close Output", radius=5)
+        close.setIcon(theme.icon("x", shell.theme["text"]))
         close.clicked.connect(panel.hide)
         row.addWidget(close)
 
@@ -430,8 +449,7 @@ def install_controls(window, shell, path, inline, terminal):
         ("Install Here", inline, False),
         ("Install in Terminal", terminal, True),
     ):
-        btn = insp._add(QPushButton(label))
-        btn.setObjectName("inspAction")
+        btn = insp._add(action_ui.button(label, shell.theme))
         program = cmd[1] if cmd[0] == "sudo" else cmd[0]
         btn.setEnabled(
             bool(
@@ -447,7 +465,7 @@ def install_controls(window, shell, path, inline, terminal):
         btn.clicked.connect(lambda _, ext=external: start(ext))
 
 
-def projects(window, shell, path):
+def project_actions(window, shell, path):
     from PySide6.QtWidgets import QInputDialog
 
     folder = Path(path)
@@ -457,7 +475,7 @@ def projects(window, shell, path):
         or path in window._member_of
         or folder.is_symlink()
     ):
-        return
+        return None, None
 
     def clone():
         url, ok = QInputDialog.getText(
@@ -481,10 +499,105 @@ def projects(window, shell, path):
         ) and not os.path.lexists(dest):
             _run(window, shell, cmd, folder, dest)
 
-    if shutil.which("git") and os.access(path, os.W_OK):
-        btn = shell.inspector._add(QPushButton("Clone Repository…"))
-        btn.setObjectName("inspAction")
-        btn.clicked.connect(clone)
-    if detected := project_command(folder):
-        target, cmd = detected
-        install_controls(window, shell, target, cmd, cmd)
+    can_clone = shutil.which("git") and os.access(path, os.W_OK)
+    return clone if can_clone else None, project_command(folder)
+
+
+def install_command(method, path):
+    file = str(path)
+    return {
+        "Bash": ["/bin/bash", file],
+        "Shell": ["/bin/sh", file],
+        "Makefile": ["make", "-f", file, "install"],
+        "Cargo": ["cargo", "install", "--path", "."],
+        "Flatpak": ["flatpak", "install", "--user", "--noninteractive", "--assumeyes",
+                    "--from" if path.suffix.lower() == ".flatpakref" else "--bundle", file],
+        "AppImage": ["install", "-D", "-m755", "--", file, str(Path.home() / ".local/bin" / path.name)],
+        "RPM": ["pkcon", "--plain", "--noninteractive", "install-local", file],
+        "Debian": ["pkcon", "--plain", "--noninteractive", "install-local", file],
+        "Python": ["pip", "install", "--user", "."],
+        "npm": ["npm", "install", "--global", "."],
+    }[method]
+
+
+def install_project(window, shell, page, root, methods):
+    from PySide6.QtWidgets import QHBoxLayout
+
+    from qv.app.window import SETTINGS
+    from qv.desktop import config
+
+    folder = Path(root)
+    if folder.is_symlink() or window._snapshot or root in window._member_of or window._scratch_path:
+        return
+    priority = ("Bash", "Shell", "Flatpak", "Cargo", "Makefile", "Python", "npm", "AppImage", "RPM", "Debian")
+    available = []
+    for name, method in sorted(methods.items(), key=lambda pair: priority.index(pair[1])):
+        path = folder / name
+        if path.resolve() != path or not path.is_relative_to(folder) or config.sensitive(str(path), SETTINGS):
+            continue
+        cmd = install_command(method, path)
+        if not shutil.which(cmd[0]):
+            continue
+        if method == "RPM" and (name.endswith(".src.rpm") or not shutil.which("rpm")):
+            continue
+        if method == "Debian" and not shutil.which("dpkg"):
+            continue
+        if original := _identity(window, str(path)):
+            label = name if method in ("Shell", "Bash", "Makefile") else method
+            available.append((path, label, cmd, original))
+    if not available:
+        return
+
+    def start(item, external):
+        path, label, cmd, original = item
+        if not _confirm(window, shell, cmd, folder,
+                        "Only install a project you trust. This runs outside the preview sandbox and may replace installed files."):
+            return
+        if path.resolve() != path or _identity(window, str(path)) != original:
+            window.notify("Installer changed. Refresh the repository first.", "failure")
+            return
+        if external:
+            window._launch([*_terminal(), "/usr/bin/env", "-C", root, *cmd], str(folder / path.name), dismiss=False)
+        else:
+            _run(window, shell, cmd, folder, page=page, method=label)
+
+    page.setObjectName("projectInstall")
+    page.setStyleSheet(f"#projectInstall, #methods {{background:{shell.theme['bg']};color:{shell.theme['text']};}}")
+    top = QWidget()
+    layout = QVBoxLayout(top)
+    layout.setContentsMargins(0, 0, 0, 0)
+    primary = QPushButton("Install Project")
+    primary.setObjectName("installProject")
+    primary.setIcon(views.control_icon("package", shell.theme["accent_text"]))
+    primary.setStyleSheet(f"#installProject {{background:{shell.theme['accent']};color:{shell.theme['accent_text']};font-weight:600}}")
+    primary.setToolTip(shlex.join(available[0][2]))
+    primary.clicked.connect(lambda: start(available[0], False))
+    header = QHBoxLayout()
+    header.addWidget(primary)
+    header.addWidget(QLabel("Using " + available[0][1], textFormat=Qt.PlainText), 1)
+    layout.addLayout(header)
+    listing = QWidget(objectName="methods")
+    rows = QVBoxLayout(listing)
+    rows.setContentsMargins(0, 0, 0, 0)
+    for item in available:
+        path, label, cmd, _ = item
+        row = QHBoxLayout()
+        title = views.FitLabel(label if label == path.name else f"{label} · {path.relative_to(folder)}")
+        title.setToolTip(html.escape(shlex.join(cmd)))
+        row.addWidget(title, 1)
+        for text, external in (("Install", False), ("Run in Terminal", True)):
+            button = QPushButton(text)
+            button.setIcon(views.control_icon(action_ui.symbol(text), shell.theme["text"]))
+            button.setAccessibleName(f"{text} · {label}")
+            button.setToolTip(html.escape(shlex.join(cmd)))
+            button.setEnabled(not external or bool(_terminal()))
+            button.clicked.connect(lambda _, method=item, term=external: start(method, term))
+            row.addWidget(button)
+        rows.addLayout(row)
+    scroll = QScrollArea()
+    scroll.setWidgetResizable(True)
+    scroll.setFrameShape(QScrollArea.NoFrame)
+    scroll.setFixedHeight(min(148, len(available) * 36))
+    scroll.setWidget(listing)
+    layout.addWidget(scroll)
+    page.layout().insertWidget(0, top)

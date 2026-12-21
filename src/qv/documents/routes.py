@@ -10,7 +10,7 @@ from datetime import datetime
 from xml.etree import ElementTree
 
 MAPS = {".wkt": "WKT", ".mbtiles": "MBTiles", ".gpkg": "GeoPackage"}
-KINDS = {**MAPS, ".gpx": "GPX", ".kml": "KML", ".kmz": "KMZ", ".tcx": "TCX"}
+KINDS = {**MAPS, ".gpx": "GPX", ".loc": "GPX", ".trk": "GPX", ".kml": "KML", ".kmz": "KMZ", ".tcx": "TCX"}
 
 
 def _point(lat, lon, height=None):
@@ -95,6 +95,8 @@ def decode(fd, ext, layer=0, mode="elevation"):
     root = ElementTree.fromstring(source)
     for node in root.iter():
         node.tag = node.tag.rsplit("}", 1)[-1]
+    if ext in (".loc", ".trk") and root.tag != "gpx":
+        raise ValueError("Expected GPX route data")
     tags = {
         "gpx": ("trk", "rte"),
         "kml": ("Placemark",),

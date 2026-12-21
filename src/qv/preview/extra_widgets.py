@@ -24,7 +24,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QPushButton,
     QTableWidget,
     QTableWidgetItem,
     QTextBrowser,
@@ -284,14 +283,22 @@ def _font(window, shell, doc, options, reload):
                 axes={**settings, tag: value.value()}, axis=tag, sample=sample.text()
             )
 
-        button = QPushButton("Apply")
+        from qv.desktop import theme
+        from qv.preview import action_ui
+
+        button = action_ui.FramedButton("Apply", radius=5)
+        button.setIcon(theme.icon("circle-check", window.theme["text"]))
         button.clicked.connect(apply)
         for control in (choices, value, button):
             shell.bar.add_control(control)
     if doc["characters"]:
-        for label, delta in (("Previous", -256), ("Next", 256)):
+        from qv.desktop import theme
+        from qv.preview import action_ui
+
+        for label, icon_name, delta in (("Previous", "chevron-left", -256), ("Next", "chevron-right", 256)):
             target = options.get("start", 0) + delta
-            button = QPushButton(label)
+            button = action_ui.FramedButton(label, radius=5)
+            button.setIcon(theme.icon(icon_name, window.theme["text"]))
             button.setEnabled(0 <= target < doc["characters"])
             button.clicked.connect(lambda _, start=target: reload(start=start))
             shell.bar.add_control(button)
@@ -340,6 +347,33 @@ def body(window, shell, doc, options, reload):
         tree.sortItems(1, Qt.DescendingOrder)
         tree.setSortingEnabled(True)
         tree.expandToDepth(0)
+        if shell is None:
+            return tree
+        from qv.preview import views
+        total_bytes = sum(int(size) for _, size in doc["rows"])
+        shell.inspector.kv("Total Size", views.human_size(total_bytes))
+        by_cat = {}
+        largest = []
+        for name, raw in doc["rows"]:
+            size = int(raw)
+            cat = views.category_of(name)
+            by_cat[cat] = by_cat.get(cat, 0) + size
+            largest.append((size, name))
+        if by_cat:
+            colours = dict(views.CATEGORIES)
+            shell.inspector.section("Contents")
+            shell.inspector.stack(sorted(
+                [(cat, amount, views.human_size(amount), colours.get(cat, views.CHART_COLOURS[-1]))
+                 for cat, amount in by_cat.items()],
+                key=lambda r: -r[1],
+            ))
+        largest.sort(reverse=True)
+        if largest:
+            shell.inspector.section("Largest Files")
+            shell.inspector.items([
+                (window._file_icon(name), name, views.human_size(size), None)
+                for size, name in largest[:5]
+            ])
         return tree
     if kind == "Notebook":
         outline = QComboBox()
@@ -366,15 +400,18 @@ def body(window, shell, doc, options, reload):
         presets.textActivated.connect(orient)
         shell.bar.add_control(presets)
         from qv.app.window import SETTINGS
+        from qv.desktop import theme
+        from qv.preview import action_ui
         from qv.preview.data_views import model_controls
 
         model_controls(shell,mesh,doc,SETTINGS)
-        toggles = [] if mesh.points else [("Wireframe", "wireframe")]
+        toggles = [] if mesh.points else [("Wireframe", "wireframe", "layers")]
         if any(doc.get("colours", [])):
-            toggles.append(("RGB" if mesh.points else "Materials", "use_materials"))
-        for label, attr in toggles:
-            toggle = QPushButton(label)
+            toggles.append(("RGB" if mesh.points else "Materials", "use_materials", "palette"))
+        for label, attr, icon_name in toggles:
+            toggle = action_ui.FramedButton(label, radius=5)
             toggle.setObjectName("tocBtn")
+            toggle.setIcon(theme.icon(icon_name, window.theme["text"]))
             toggle.setMinimumHeight(26)
             toggle.setCheckable(True)
             toggle.setChecked(getattr(mesh, attr))
@@ -385,8 +422,9 @@ def body(window, shell, doc, options, reload):
 
             toggle.toggled.connect(change)
             shell.bar.add_control(toggle)
-        button = QPushButton("Reset")
+        button = action_ui.FramedButton("Reset", radius=5)
         button.setObjectName("openBtn")
+        button.setIcon(theme.icon("refresh-cw", window.theme["text"]))
         button.clicked.connect(mesh.reset)
         button.clicked.connect(lambda: presets.setCurrentIndex(0))
         shell.bar.add_control(button)
@@ -399,26 +437,35 @@ def body(window, shell, doc, options, reload):
         return _swatches(window, doc)
     if kind == "SQLite":
         tables = QComboBox()
+        tables.setAccessibleName("Table")
         tables.addItems(doc["tables"])
         tables.setCurrentText(doc["table"])
         tables.setMaximumWidth(240)
         tables.currentTextChanged.connect(lambda name: reload(table=name, page=0))
         shell.bar.add_control(tables)
     if "has_next" in doc:
+        from qv.desktop import theme
+        from qv.preview import action_ui
+
         page = options.get("page", 0)
         shell.status.set_parts([f"Page {page+1:,}", "Sorting applies to this page"])
-        for label, delta, enabled in (("Previous", -1, page > 0), ("Next", 1, doc["has_next"])):
-            button = QPushButton(label)
+        for label, icon_name, delta, enabled in (
+            ("Previous", "chevron-left", -1, page > 0),
+            ("Next", "chevron-right", 1, doc["has_next"]),
+        ):
+            button = action_ui.FramedButton(label, radius=5)
             button.setObjectName("databasePager")
+            button.setIcon(theme.icon(icon_name, window.theme["text"]))
             button.setEnabled(bool(enabled))
             button.clicked.connect(lambda _, target=page + delta: reload(page=target))
             shell.bar.add_control(button)
     rows = doc["rows"]
     headers = doc["headers"]
-    from qv.preview import data_views
+    from qv.preview import data_views, facets
 
     table = QTableWidget(len(rows), len(headers))
-    cell = data_views.NumericItem if kind in ("SQLite", "Parquet") else QTableWidgetItem
+    table.setShowGrid(False)
+    cell = data_views.NumericItem if kind in ("SQLite", "Parquet", "OFX", "QFX", "DBF") else QTableWidgetItem
     table.setHorizontalHeaderLabels(headers)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -438,7 +485,11 @@ def body(window, shell, doc, options, reload):
     table.resizeColumnsToContents()
     header.setMaximumSectionSize(10000)
     header.setStretchLastSection(True)
-    if kind == "Patch":
+    if kind == "XLIFF":
+        header.setStretchLastSection(False)
+        for col in (1, 2):
+            header.setSectionResizeMode(col, QHeaderView.Stretch)
+    elif kind == "Patch":
         starts = [i for i, row in enumerate(rows) if not row[0] and not row[2]]
         if len(starts) > 1:
             picker = QComboBox()
@@ -470,7 +521,7 @@ def body(window, shell, doc, options, reload):
             header.setSectionResizeMode(col + 1, QHeaderView.Stretch)
     else:
         header.setMinimumSectionSize(90)
-    if kind != "SQLite":
+    if kind not in ("SQLite", "Parquet"):
         table.resizeRowsToContents()
     header.setSortIndicator(-1, Qt.AscendingOrder)
     table.setSortingEnabled(kind not in ("Patch","Environment"))
@@ -478,35 +529,82 @@ def body(window, shell, doc, options, reload):
         from qv.app.window import SETTINGS
 
         data_views.decorate(table, None, SETTINGS)
-        data_views.table_controls(shell.inspector,table)
+        data_views.table_controls(shell.inspector, table)
+        if kind == "SQLite" and doc.get("table_sizes"):
+            from qv.preview import views
+
+            insp = shell.inspector
+            sizes = doc["table_sizes"]
+            insp.section("Tables", f"{len(sizes)} of {len(doc['tables'])}", hint="Compare rows and open a table")
+            insp.stack([(name, n, views.plural(n, "row"), views.CHART_COLOURS[i])
+                        for i, (name, n) in enumerate(sizes)],
+                       on_select=tables.setCurrentText, selected=doc["table"])
+            insp.section("Index Coverage", hint="Preview columns covered by indexes or primary keys")
+            indexed = doc["indexed"]
+            insp.ratio("Indexed", "Unindexed", len(indexed), len(headers))
+            insp.kv("Indexed", f"{len(indexed)} of {len(headers)}")
+            if rows:
+                insp.kv("Nulls on Page", f"{doc['nulls']:,} of {len(rows) * len(headers):,}")
+            else:
+                empty = "This table is empty." if dict(sizes).get(doc["table"]) == 0 else "No rows on this page."
+                insp.note(empty)
+                label = QLabel(empty, objectName="inspNote")
+                label.setAlignment(Qt.AlignCenter)
+                QVBoxLayout(table.viewport()).addWidget(label)
     if kind == "Gettext":
         from qv.preview.data_views import progress
 
-        shell.inspector._add(progress("Translated",sum(r[1]=="Translated" for r in rows),len(rows)))
+        done = sum(r[1] == "Translated" for r in rows)
+        shell.inspector.section("Translation", f"{done:,} of {len(rows):,}")
+        shell.inspector._add(progress("Translated", done, len(rows)))
+        shell.inspector.kv("Rows", f"{len(rows):,}")
+    if rows and (kind in facets.RECORDS or kind in facets.KINDS):
+        facets.attach(window, shell, kind, table, rows)
+        if kind in facets.RECORDS:
+            facets.selection(window, shell.inspector, kind, table, headers)
     if kind == "BibTeX":
+        from qv.desktop import theme
+        from qv.preview import action_ui
+
         table.setCurrentCell(0, 0)
-        copy = QPushButton("Copy Citation Key")
+        copy = action_ui.FramedButton("Copy Citation Key", radius=5)
+        copy.setIcon(theme.icon("clipboard-copy", window.theme["text"]))
         copy.clicked.connect(lambda: window._copy_text(table.item(table.currentRow(),0).text(), "Key copied"))
         shell.bar.add_control(copy)
     if kind == "Environment":
+        from qv.desktop import theme
+        from qv.preview import action_ui
+
         reveal = options.get("reveal")
-        button = QPushButton("Mask Value" if reveal is not None else "Reveal Value")
+        button = action_ui.FramedButton("Mask Value" if reveal is not None else "Reveal Value", radius=5)
+        button.setObjectName("databasePager")
+        button.setIcon(theme.icon("eye", window.theme["text"]))
         button.setEnabled(bool(rows))
-        button.clicked.connect(lambda: reload(reveal=None if reveal is not None else table.currentRow()))
+        if reveal is None:
+            def can_reveal():
+                row = table.currentRow()
+                return row >= 0 and not table.isRowHidden(row)
+
+            table.currentCellChanged.connect(lambda: button.setEnabled(can_reveal()))
+            button.clicked.connect(lambda: can_reveal() and reload(reveal=table.currentRow()))
+        else:
+            button.clicked.connect(lambda: reload(reveal=None))
         shell.bar.add_control(button)
         if rows:
             table.setCurrentCell(reveal if reveal is not None and reveal < len(rows) else 0, 0)
-        raw = QPushButton("Reveal Source")
+        raw = action_ui.FramedButton("Reveal Source", radius=5)
+        raw.setObjectName("databasePager")
+        raw.setIcon(theme.icon("code-xml", window.theme["text"]))
         raw.clicked.connect(lambda: window.show_text(window.current_path))
         shell.bar.add_control(raw)
     return table
 
 
 def document_view(window, shell, doc, options, reload):
-    from PySide6.QtWidgets import QTabWidget, QPlainTextEdit, QSpinBox
+    from PySide6.QtWidgets import QPlainTextEdit, QSpinBox
     from qv.preview import views
 
-    tabs = QTabWidget()
+    view = None
     if doc.get("html"):
 
         class OfflineText(QTextBrowser):
@@ -524,6 +622,13 @@ def document_view(window, shell, doc, options, reload):
             remaining = 3_000_000
             for width, height, data in doc["images"][:4]:
                 remaining = _insert_image(cursor, width, height, data, remaining)
+    if doc.get("resources") or doc["kind"] == "DBF":
+        from qv.documents.project_view import git_tabs
+
+        tabs = git_tabs(window.theme)
+    else:
+        tabs = views.PreviewTabs(window.theme)
+    if view is not None:
         tabs.addTab(view, "Preview")
     if doc.get("image_b64"):
         from qv.artcraft.ui import _preview_pixmap
@@ -567,17 +672,59 @@ def document_view(window, shell, doc, options, reload):
     if doc.get("schema"):
         schema = {
             "kind": "Schema",
-            "headers": ["Column", "Type / Reference"],
+            "headers": ["Field", "Type", "Bytes"] if doc["kind"] == "DBF" else ["Column", "Type / Reference"],
             "rows": doc["schema"],
         }
-        tabs.addTab(body(window, shell, schema, options, reload), "Schema")
+        fields = body(window, shell, schema, options, reload)
+        tabs.addTab(fields, "Schema")
+        if doc["kind"] == "DBF":
+            from collections import Counter
+            from qv.preview import record_pages
+
+            data = tabs.widget(0)
+            record_pages.attach(window, shell, doc, data, tabs)
+            for column in range(fields.rowCount()):
+                fields.item(column, 0).setData(Qt.UserRole, column)
+
+            def show_type(kind):
+                tabs.setCurrentWidget(fields)
+                for row in range(fields.rowCount()):
+                    if fields.item(row, 1).text() == kind:
+                        fields.setCurrentCell(row, 0)
+                        break
+
+            def show_field(row, _column):
+                tabs.setCurrentWidget(data)
+                if data.currentRow() >= 0:
+                    data.setCurrentCell(data.currentRow(), fields.item(row, 0).data(Qt.UserRole))
+                    data.scrollToItem(data.currentItem())
+
+            fields.cellDoubleClicked.connect(show_field)
+
+            inspector = shell.inspector
+            inspector.section("Schema", hint="Select a type to inspect its fields. Double-click a field to see its data.")
+            counts = Counter(row[1] for row in doc["schema"])
+            inspector.stack([(name, n, str(n), views.CHART_COLOURS[i])
+                             for i, (name, n) in enumerate(counts.most_common())], on_select=show_type)
+    graph = None
     if doc.get("relationships"):
         from qv.preview.data_views import relationships
 
-        tabs.addTab(relationships(doc["relationships"],window.theme), "Relationships")
+        graph = relationships(doc["relationships"], window.theme)
+        tabs.addTab(graph, "Relationships")
+    if doc["kind"] == "SQLite" and doc.get("schema"):
+        from qv.preview.data_views import sqlite_details
+
+        tabs.setStyleSheet(f"QTabWidget {{ background: {window.theme['surface']}; }}")
+        tabs.setAttribute(Qt.WA_StyledBackground)
+        sqlite_details(window, shell.inspector, tabs, doc, graph)
     if doc.get("source"):
+        from qv.documents import template_packages
+
         source = QPlainTextEdit()
         source.setReadOnly(True)
         source.setPlainText(doc["source"][:240000])
         shell.source_tab = tabs.addTab(source, doc.get("source_title", "Source"))
+        if doc["kind"] in template_packages.KINDS.values() and not doc.get("image_b64"):
+            tabs.setCurrentIndex(shell.source_tab)
     return tabs

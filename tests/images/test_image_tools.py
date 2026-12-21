@@ -12,7 +12,7 @@ if not __package__:
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QPushButton
 from PySide6.QtTest import QTest
 
 from qv.images import tools
@@ -122,9 +122,34 @@ class ImageTools(unittest.TestCase):
     def actions(self):
         return dict(tools.actions(self.w, self.path))
 
+    def test_palette_formats_selected_swatch_and_picked_pixel(self):
+        panel = self.shell.inspector
+        tools.palette(panel, self.shell)
+        red = next(b for b in panel.findChildren(QPushButton) if b.accessibleName() == "Copy #FF0000")
+        red.click()
+        for name, value in (("RGB", "rgb(255, 0, 0)"), ("HSL", "hsl(0, 100%, 50%)")):
+            next(b for b in panel.findChildren(QPushButton) if b.text() == name).click()
+            sample = panel.findChild(QPushButton, "colourSample")
+            self.assertEqual(sample.text(), value)
+            sample.click()
+            self.assertEqual(app.clipboard().text(), value)
+        self.view.zoom(800)
+        self.actions()["Copy Colour"]()
+        QTest.mouseClick(self.view.viewport(), Qt.LeftButton, pos=self.view.mapFromScene(0.5, 0.5))
+        self.assertEqual(app.clipboard().text(), "hsl(240, 100%, 50%)")
+        self.assertEqual(sample.text(), app.clipboard().text())
+
     def test_palette_and_picker_copy_hex_values(self):
         tools.palette(self.shell.inspector, self.shell)
-        button = next(b for b in self.shell.inspector.findChildren(tools.QPushButton)
+        whole = next(b for b in self.shell.inspector.findChildren(QPushButton)
+                     if b.text() == "Copy Palette")
+        whole.click()
+        copied = app.clipboard().text()
+        self.assertIn(Path(self.path).name, copied)
+        self.assertIn("## Colours", copied)
+        for colour in self.shell.image_tools.colours:
+            self.assertIn(colour, copied)
+        button = next(b for b in self.shell.inspector.findChildren(QPushButton)
                       if "#ff0000" in b.toolTip().lower())
         button.click()
         self.assertEqual(app.clipboard().text().lower(), "#ff0000")
@@ -133,6 +158,78 @@ class ImageTools(unittest.TestCase):
         QTest.mouseClick(self.view.viewport(), Qt.LeftButton, pos=self.view.mapFromScene(0.5, 0.5))
         self.assertEqual(app.clipboard().text().lower(), "#0000ff")
         self.assertEqual(self.view.dragMode(), self.view.DragMode.ScrollHandDrag)
+
+    def test_palette_picker_magnifies_edge_pixels_and_supports_keys(self):
+        tools.palette(self.shell.inspector, self.shell)
+        pick = next((b for b in self.shell.inspector.findChildren(QPushButton)
+                     if b.accessibleName() == "Pick Colour"), None)
+        self.assertIsNotNone(pick)
+        self.view.zoom(800)
+        pick.click()
+        app.processEvents()
+        viewport = self.view.viewport()
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QMouseEvent
+        pos = QPointF(self.view.mapFromScene(0.5, 0.5))
+        app.sendEvent(viewport, QMouseEvent(QEvent.MouseMove, pos, viewport.mapToGlobal(pos),
+                                            Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+        lens = viewport.findChild(tools.QWidget, "pixelLoupe")
+        self.assertTrue(lens.isVisible())
+        self.assertIn("#0000FF", lens.accessibleDescription())
+        self.assertTrue(viewport.rect().contains(lens.geometry()))
+        QTest.keyClick(self.view, Qt.Key_Right)
+        self.assertIn("#FF0000", lens.accessibleDescription())
+        QTest.keyClick(self.view, Qt.Key_Return)
+        self.assertEqual(app.clipboard().text(), "#FF0000")
+        self.assertFalse(lens.isVisible())
+        pick.click()
+        QTest.keyClick(self.view, Qt.Key_Escape)
+        self.assertFalse(lens.isVisible())
+        self.assertTrue(self.shell.isVisible())
+
+    def test_inspector_histogram_reads_preview_levels_and_toggles_channels(self):
+        from PySide6.QtCore import QEvent, QPointF
+        from PySide6.QtGui import QMouseEvent
+        from PySide6.QtWidgets import QCheckBox, QWidget
+
+        from qv.app import window as q
+
+        with patch.dict(q.SETTINGS, enhanced_previews="on", image_metadata=False):
+            self.w.show_files([self.path])
+            self.w._display_image(self.path, self.view.item.pixmap(), "12×6")
+        shell = self.w._shell
+        shell.side_btn.setChecked(True)
+        app.processEvents()
+        inspector = shell.inspector
+        chart = inspector.findChild(QWidget, "inspectorHistogram")
+        self.assertIsNotNone(chart)
+        inspector.ensureWidgetVisible(chart)
+        app.processEvents()
+        pos = QPointF(chart.width() - 1, 20)
+        app.sendEvent(chart, QMouseEvent(QEvent.MouseMove, pos, chart.mapToGlobal(pos),
+                                         Qt.NoButton, Qt.NoButton, Qt.NoModifier))
+        self.assertIn("252–255", chart.accessibleDescription())
+        self.assertIn("R 71", chart.accessibleDescription())
+        self.assertIn("B 1", chart.accessibleDescription())
+        luma = next(b for b in inspector.findChildren(QCheckBox) if b.accessibleName() == "Luma Channel")
+        self.assertTrue(luma.isChecked())
+        self.assertIn("Luma 0", chart.accessibleDescription())
+        luma.click()
+        self.assertNotIn("Luma", chart.accessibleDescription())
+        self.assertEqual(sum(chart.channels[3]), 72)
+        self.assertEqual(chart.channels[3][13], 71)
+        red = next(b for b in inspector.findChildren(QCheckBox) if b.accessibleName() == "Red Channel")
+        self.assertEqual(red.palette().windowText().color().name(), self.w.theme["text"])
+        red.click()
+        self.assertNotIn("R 71", chart.accessibleDescription())
+        chart.setFocus(Qt.TabFocusReason)
+        QTest.keyClick(chart, Qt.Key_Home)
+        self.assertIn("G 72", chart.accessibleDescription())
+        QTest.keyClick(chart, Qt.Key_Right)
+        self.assertIn("4–7", chart.accessibleDescription())
+        self.assertEqual(self.w.current_path, self.path)
+        shell.activate_mode("Histogram")
+        self.assertEqual(shell.findChild(QWidget, "histogram").channels[0][255], 71)
 
     def test_background_choice_and_filmstrip_navigate(self):
         with patch.object(tools.QInputDialog, "getItem", return_value=("Checkerboard", True)):
@@ -174,11 +271,11 @@ class ImageTools(unittest.TestCase):
 
     def test_failed_export_replaces_progress_with_failure(self):
         self.actions()["Remove Metadata"]()
-        self.assertIn("#1EACF8", self.w.toast.styleSheet())
+        self.assertIn("#febb02", self.w.toast.styleSheet())
         with patch("PySide6.QtWidgets.QMessageBox.warning") as modal:
             self.jobs[-1].done(False, "Could not read this image")
             modal.assert_not_called()
-        self.assertIn("#E63B3B", self.w.toast.styleSheet())
+        self.assertIn("#fc3401", self.w.toast.styleSheet())
         self.assertIn("Could not read", self.w.toast.accessibleName())
 
     def test_abandon_export_if_preview_changed_while_choosing_size(self):
@@ -211,8 +308,8 @@ class ImageTools(unittest.TestCase):
         job.frame(pixels)
         job.done(True, "")
         app.processEvents()
-        point = self.view.mapFromScene(9, 3)
         view = self.view.viewport()
+        point = self.view.mapFromScene(9, 3) * view.devicePixelRatioF()
         self.assertEqual(view.grab().toImage().pixelColor(point), QColor("green"))
         QTest.mousePress(view, Qt.LeftButton, pos=self.view.mapFromScene(6, 3))
         QTest.mouseMove(view, self.view.mapFromScene(11, 3))

@@ -1,27 +1,27 @@
 """Panel and inspector geometry within the full-screen preview overlay."""
 
-from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QVariantAnimation
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, QTimer, QVariantAnimation
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QWidget
 
 from qv.desktop import theme
 
 COLOURS = {
-    "image": "#21776d",
-    "svg": "#21776d",
-    "anim": "#21776d",
-    "video": "#794caf",
-    "audio": "#ae3c68",
-    "pdf": "#b24338",
-    "archive": "#926526",
-    "folder": "#2669ac",
-    "text": "#3267b1",
-    "markdown": "#226ca4",
-    "json": "#2b7855",
-    "csv": "#2b7855",
-    "sheets": "#2b7855",
-    "epub": "#935029",
-    "office": "#395fbf",
+    "image": theme.AMBER,
+    "svg": theme.TURBO,
+    "anim": theme.GOLD,
+    "video": theme.BLAZE,
+    "audio": theme.SCARLET,
+    "pdf": theme.GRENADIER,
+    "archive": theme.ORANGE,
+    "folder": theme.AMBER,
+    "text": theme.TURBO,
+    "markdown": theme.GOLD,
+    "json": theme.ORANGE,
+    "csv": theme.BLAZE,
+    "sheets": theme.AMBER,
+    "epub": theme.TABASCO,
+    "office": theme.ORANGE,
 }
 
 
@@ -51,6 +51,9 @@ def palette(window, values):
     from PySide6.QtWidgets import QApplication
 
     colours = theme.load(window.theme_name, QApplication.palette(), accent, preview=True)
+    if values["format_accents"] == "on" and window.theme_name == "quicklook":
+        for key in ("sel_tree", "sel_table", "sel_text", "slider_handle", "ring"):
+            colours[key] = theme.QUICKLOOK[key]
     if values["high_contrast"] == "on":
         theme.contrast(colours)
     return colours
@@ -111,8 +114,24 @@ class Divider(QFrame):
         self.setCursor(Qt.SplitHCursor)
         self.setFocusPolicy(Qt.TabFocus)
         self.setAccessibleName("Inspector Width")
-        self.setToolTip("Drag to resize or use Left and Right. Double-click to reset.")
+        self.setToolTip("Drag or use Left and Right to resize. Double-click or press Home to reset.")
+        shell.side_resized.connect(self.describe)
         self.start = None
+
+    def describe(self, width):
+        self.setAccessibleDescription(f"{width} pixels. {self.toolTip()}")
+
+    def showEvent(self, event):
+        self.describe(self.shell.side_width)
+        super().showEvent(event)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        ink = "on_active" if self.hasFocus() or self.underMouse() else "text_muted"
+        with QPainter(self) as painter:
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(self.shell.theme[ink]))
+            painter.drawRoundedRect(1, self.height() // 2 - 13, 3, 26, 1.5, 1.5)
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
@@ -130,24 +149,82 @@ class Divider(QFrame):
         if e.type() in (QEvent.ShortcutOverride, QEvent.KeyPress) and e.key() in (
             Qt.Key_Left,
             Qt.Key_Right,
+            Qt.Key_Home,
         ):
             e.accept()
             if e.type() == QEvent.KeyPress:
-                self.shell.set_side_width(
-                    self.shell.side_width + (12 if e.key() == Qt.Key_Left else -12)
-                )
+                width = self.shell.initial_width if e.key() == Qt.Key_Home else (
+                    self.shell.side_width + (12 if e.key() == Qt.Key_Left else -12))
+                self.shell.set_side_width(width)
             return True
         return super().event(e)
+
+
+class BusyIndicator(QWidget):
+    def __init__(self, colours):
+        super().__init__(objectName="busyIndicator")
+        self.setAccessibleName("Loading")
+        self.setFixedSize(18, 18)
+        self.pen = QPen(QColor(colours["ring"]), 2, Qt.SolidLine, Qt.RoundCap)
+        self.angle = 0
+        self.timer = QTimer(self, interval=40)
+        self.timer.timeout.connect(self.advance)
+
+    def showEvent(self, event):
+        self.timer.start()
+
+    def hideEvent(self, event):
+        self.timer.stop()
+
+    def advance(self):
+        self.angle = (self.angle - 16) % 360
+        self.update()
+
+    def paintEvent(self, event):
+        with QPainter(self) as painter:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(self.pen)
+            painter.drawArc(self.rect().adjusted(2, 2, -2, -2), self.angle * 16, 260 * 16)
+
+
+class LoadingRows(QWidget):
+    """Leave fast previews alone and keep the remaining work visible on slow ones."""
+
+    def __init__(self, colours):
+        super().__init__()
+        self.setObjectName("loadingRows")
+        self.colour = QColor(colours["line"])
+        self.setFixedHeight(72)
+        self.hide()
+        timer = QTimer(self, singleShot=True)
+        timer.timeout.connect(self.show)
+        timer.start(180)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(self.colour)
+        for i, width in enumerate((0.82, 0.68, 1.0)):
+            painter.drawRoundedRect(0, i * 24 + 3, 18, 18, 4, 4)
+            painter.drawRoundedRect(26, i * 24 + 7, round((self.width() - 26) * width), 10, 4, 4)
 
 
 class Transition(QWidget):
     """Fade a bounded snapshot over a freshly selected view."""
 
     def __init__(self, parent, old, duration):
+        for fading in parent.findChildren(Transition, options=Qt.FindDirectChildrenOnly):
+            fading.fade.stop()
+            fading.hide()
+            fading.deleteLater()
         super().__init__(parent)
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.setGeometry(old.geometry())
-        self.pix = old.grab()
+        area = old.geometry()
+        if parent.status.isVisible():
+            area = area.united(parent.status.geometry())
+        self.setGeometry(area)
+        self.pix = parent.grab(area)
         self.fade = QVariantAnimation(self)
         self.fade.setDuration(duration)
         self.fade.setStartValue(1.0)

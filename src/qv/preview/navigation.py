@@ -3,17 +3,38 @@
 import json
 import os
 import stat
+from string import Template
 
-from PySide6.QtCore import QEvent, QModelIndex, QPersistentModelIndex, QRect, Qt, QTimer
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap, QTextCursor
+from PySide6.QtCore import (
+    QEvent,
+    QModelIndex,
+    QPersistentModelIndex,
+    QPoint,
+    QRect,
+    Qt,
+    QTimer,
+    Signal,
+)
+from PySide6.QtGui import (
+    QColor,
+    QImage,
+    QKeySequence,
+    QPainter,
+    QPixmap,
+    QShortcut,
+    QTextCursor,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QListWidget,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QStackedWidget,
     QTableWidget,
@@ -23,7 +44,137 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from qv.preview import views
+from qv.desktop import keycaps
+from qv.preview import action_ui, views
+
+
+class BrowsePopup(QScrollArea):
+    def __init__(self, shell, filters, key):
+        super().__init__(shell)
+        self.setWindowFlags(Qt.Popup)
+        self.setObjectName("browsePopup")
+        self.setAccessibleName("Browse")
+        self.setWidgetResizable(True)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.setStyleSheet(Template(keycaps.STYLE + """
+            #browsePopup { background: $surface; border: 1px solid $line; border-radius: 8px; }
+            #browsePopup > QWidget > QWidget { background: $surface; }
+            #browseTitle { color: $text; font-weight: 600; padding: 3px 0 6px; }
+        """).substitute(shell.theme))
+        self.setWidget(filters)
+        filters.layout().setContentsMargins(10, 10, 10, 10)
+        header = QHBoxLayout()
+        self.title = QLabel("Browse", objectName="browseTitle")
+        header.addWidget(self.title, 1)
+        keycaps.add_keys(header, QKeySequence(key))
+        filters.layout().addLayout(header, 0, 0, 1, 2)
+        filters.changed.connect(self.sync)
+        self.button = shell.bar.add_button("", "Browse", checkable=True, first=True)
+        self.button.setIcon(views.control_icon("search", shell.theme["text"]))
+        self.button.clicked.connect(self.toggle)
+        self.shortcut = QShortcut(QKeySequence(key), shell, activated=self.toggle)
+        self.close_key = QShortcut(QKeySequence(key), self, activated=self.hide)
+        self.hint = f"Browse ({key})" if key else "Browse"
+        self.button.setToolTip(self.hint)
+        QShortcut(QKeySequence(Qt.Key_Escape), self, activated=self.hide)
+        filters.name.returnPressed.connect(self.hide)
+
+    def toggle(self):
+        if self.isVisible():
+            self.hide()
+            return
+        shell = self.parentWidget()
+        area = shell.rect().adjusted(6, 0, -6, -6)
+        top = shell.bar.geometry().bottom() + 5
+        hint = self.widget().sizeHint()
+        self.resize(min(area.width(), max(260, hint.width() + 20)),
+                    min(area.bottom() - top, hint.height() + 2))
+        right = self.button.mapTo(shell, self.button.rect().bottomRight()).x()
+        self.move(shell.mapToGlobal(QPoint(max(area.left(), right - self.width()), top)))
+        self.button.setChecked(True)
+        self.show()
+        self.widget().name.setFocus()
+
+    def sync(self):
+        filters = self.widget()
+        count = len(filters.types) + bool(filters.name.text())
+        summary = views.plural(count, "Filter") if count else ""
+        self.title.setText(f"Browse · {summary}" if count else "Browse")
+        self.button.setChecked(self.isVisible() or bool(count))
+        self.button.setAccessibleDescription(summary)
+        self.button.setToolTip(f"{self.hint} · {summary}" if count else self.hint)
+
+    def hideEvent(self, event):
+        self.sync()
+        super().hideEvent(event)
+
+
+class FileFilters(QWidget):
+    """Browse by filename and any combination of the available file types."""
+
+    changed = Signal()
+
+    def __init__(self, window, kinds, apply):
+        super().__init__(window._shell.inspector)
+        self.types = set()
+        self.chips = {}
+        self.name = QLineEdit(placeholderText="Filter by Name", objectName="filterName")
+        self.name.setAccessibleName("Filter by Name")
+        self.name.setClearButtonEnabled(True)
+        self.name.focusInEvent = window._wrap_focus(self.name.focusInEvent, False)
+        self.name.focusOutEvent = window._wrap_focus(self.name.focusOutEvent, True)
+        self.setStyleSheet(Template("""
+            #filterName { background: $surface; color: $text; border: 1px solid $input_border;
+                border-radius: $radius_btn; padding: 4px 8px; }
+            #typeChip { background: $surface; color: $text; border: 1px solid $line;
+                border-radius: 11px; min-height: 22px; font-size: 12px; }
+            #typeChip:hover, #typeChip:focus, #typeChip:checked { background: transparent; border-color: transparent; }
+            #typeChip:disabled { color: $text_muted; }
+            #filterName:focus { border-color: $ring; }
+        """).substitute(window.theme))
+        grid = QGridLayout(self)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(4)
+        grid.addWidget(self.name, 1, 0, 1, 2)
+        self.clear = action_ui.FramedButton("Clear", radius=11, objectName="typeChip")
+        self.clear.setAccessibleName("Clear")
+        self.clear.setEnabled(False)
+        self.clear.clicked.connect(self.reset)
+        self.add_types(kinds)
+        self.apply = apply
+        self.name.textChanged.connect(self.refresh)
+
+    def add_types(self, kinds):
+        grid = self.layout()
+        grid.removeWidget(self.clear)
+        for kind in views.CATEGORY_COLOUR:
+            if kind not in kinds or kind in self.chips:
+                continue
+            chip = action_ui.FramedButton(kind, radius=11, objectName="typeChip", checkable=True)
+            chip.setAccessibleName(kind)
+            chip.clicked.connect(self.refresh)
+            i = len(self.chips)
+            self.chips[kind] = chip
+            grid.addWidget(chip, i // 2 + 2, i % 2)
+        i = len(self.chips)
+        grid.addWidget(self.clear, i // 2 + 2, i % 2, 1, 2 - i % 2)
+
+    def reset(self):
+        for chip in self.chips.values():
+            chip.setChecked(False)
+        if self.name.text():
+            self.name.clear()
+        else:
+            self.refresh()
+
+    def refresh(self):
+        self.types = {k for k, b in self.chips.items() if b.isChecked()}
+        self.clear.setEnabled(bool(self.types or self.name.text()))
+        self.changed.emit()
+        focus = self.window().focusWidget()
+        self.apply()
+        if focus and self.isAncestorOf(focus):
+            focus.setFocus()
 
 
 def search_target(shell):
@@ -104,6 +255,7 @@ class TreeMap(QWidget):
         self.update()
 
     def paintEvent(self, event):
+        from qv.app.window import _guess_mime
         from qv.preview.views import CATEGORY_COLOUR, category_of, human_size
 
         self.tiles = []
@@ -125,11 +277,12 @@ class TreeMap(QWidget):
             label = name or "Other Files"
             size_text = human_size(size)
             self.tiles.append((tile, name, size_text))
-            colour = QColor(CATEGORY_COLOUR[category_of(label)])
-            painter.fillRect(tile, colour.darker(215))
+            colour = QColor(CATEGORY_COLOUR[category_of(label, _guess_mime(label))])
+            painter.fillRect(tile, QColor(self.theme["surface_head"]))
+            painter.fillRect(tile.left(), tile.top(), tile.width(), min(4, tile.height()), colour)
             if tile.width() < 40 or tile.height() < metrics.height() + 4:
                 continue
-            painter.setPen(Qt.white)
+            painter.setPen(QColor(self.theme["text"]))
             text = metrics.elidedText(label, Qt.ElideMiddle, tile.width() - 14)
             if tile.height() > 48 and metrics.horizontalAdvance(size_text) <= tile.width() - 14:
                 text += "\n" + size_text
@@ -176,6 +329,7 @@ class TreeMap(QWidget):
 
 def breadcrumbs(window, shell, path):
     from pathlib import Path
+
     from PySide6.QtWidgets import QMenu
 
     if not path or window._snapshot or window._scratch_path:
@@ -186,11 +340,14 @@ def breadcrumbs(window, shell, path):
     class PathBar(QFrame):
         def event(self, event):
             if event.type() in (QEvent.Resize, QEvent.LayoutRequest, QEvent.Show) and buttons:
-                space = self.width() - 190
+                space = self.width() - 65 - min(180, max(86, self.fontMetrics().horizontalAdvance(origin.name)))
                 if not shell.zoom.isHidden():
                     space -= shell.zoom.sizeHint().width()
-                for button, sep in reversed(buttons):
-                    space -= button.sizeHint().width() + 18
+                widths = [min(b.maximumWidth(), b.sizeHint().width()) + 18 for b, _ in buttons]
+                if len(parents) > len(buttons) or sum(widths) > space:
+                    space -= more.sizeHint().width() + 3
+                for (button, sep), width in zip(reversed(buttons), reversed(widths)):
+                    space -= width
                     button.setVisible(space >= 0)
                     sep.setVisible(space >= 0)
                 more.setVisible(len(parents) > len(buttons) or buttons[0][0].isHidden())
@@ -206,6 +363,7 @@ def breadcrumbs(window, shell, path):
         #pathBar {{ border-top: 1px solid {c['line']}; background: {c['bg_alt']}; }}
         #pathBar > QPushButton {{ background: transparent; color: {c['text_dim']}; padding: 2px 4px; border: none; }}
         #pathBar > QPushButton:hover, #pathBar > QPushButton:focus {{ color: {c['text']}; background: {c['btn_hover']}; }}
+        #pathBar > QPushButton::menu-indicator {{ image: none; width: 0; }}
         #pathBar QLabel {{ color: {c['text']}; }}
     """)
     row = QHBoxLayout(bar)
@@ -220,9 +378,21 @@ def breadcrumbs(window, shell, path):
     if parents:
         more = QPushButton("…")
         more.setAccessibleName("Parent Folders")
+        more.setToolTip("Parent Folders")
         menu = QMenu(more)
-        for folder in parents:
-            menu.addAction(folder_icon, str(folder).replace("&", "&&"), lambda checked=False, p=folder: jump(p))
+        menu.setToolTipsVisible(True)
+
+        def populate():
+            menu.clear()
+            visible = sum(not b.isHidden() for b, _ in buttons)
+            for folder in origin.parents[visible:]:
+                label = menu.fontMetrics().elidedText(str(folder), Qt.ElideLeft, 360)
+                action = menu.addAction(folder_icon, label.replace("&", "&&"))
+                action.setData(str(folder))
+                action.setToolTip(str(folder))
+
+        menu.aboutToShow.connect(populate)
+        menu.triggered.connect(lambda action: jump(action.data()))
         more.setMenu(menu)
         row.addWidget(more)
     for folder in parents[-4:]:
@@ -254,8 +424,7 @@ class FolderPeek(QFrame):
         super().__init__(view if isinstance(view, TreeMap) else view.viewport())
         self.hide()
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
-        self.film = shell is not None and shell.current_mode == "Filmstrip"
-        self.setObjectName("filmPreview" if self.film else "selectionPreview" if shell is not None else "folderPeek")
+        self.setObjectName("selectionPreview" if shell is not None else "folderPeek")
         self.setAccessibleName("File Preview")
         self.view = view
         self.request = request
@@ -287,13 +456,12 @@ class FolderPeek(QFrame):
         layout.addLayout(row)
         self.docked = shell is not None
         if self.docked:
-            if not self.film:
-                self.setFixedHeight(190)
-                self.setFixedWidth(shell.side_width)
-                shell.side_resized.connect(self.setFixedWidth)
-                shell._side_lay.insertWidget(0, self)
-                view.destroyed.connect(self.deleteLater)
-                shell.side_toggled.connect(self.toggle_side)
+            self.setFixedHeight(190)
+            self.setFixedWidth(shell.side_width)
+            shell.side_resized.connect(self.setFixedWidth)
+            shell._side_lay.insertWidget(0, self)
+            view.destroyed.connect(self.deleteLater)
+            shell.side_toggled.connect(self.toggle_side)
             self.delay.setInterval(180)
             def selected(item, _previous):
                 self.reset()
@@ -320,13 +488,7 @@ class FolderPeek(QFrame):
         self.path = None
         self.delay.stop()
         self.request.cancel()
-        if self.film:
-            self.content.clear()
-            self.name.setText("")
-            self.size_label.clear()
-            self.show()
-        else:
-            self.hide()
+        self.hide()
 
     def eventFilter(self, obj, event):
         kind = event.type()
@@ -373,7 +535,7 @@ class FolderPeek(QFrame):
         self.size_label.setText(views.human_size(info.st_size))
         self.content.setAlignment(Qt.AlignCenter)
         self.content.setPixmap(window._file_icon(name).pixmap(64, 64))
-        self.setVisible(self.film or not self.docked or window._shell.side_btn.isChecked())
+        self.setVisible(not self.docked or window._shell.side_btn.isChecked())
         self.raise_()
         self.load(window, path, name)
 

@@ -273,10 +273,10 @@ class Navigation(unittest.TestCase):
         edit = w._code_view
         cursor = edit.textCursor()
         cursor.setPosition(2)
-        for label in ("Source", "Formatted"):
-            next(b for b in w._shell.findChildren(QAbstractButton) if b.text() == label).click()
-            self.assertEqual(cursor.charFormat().foreground().color().name() == "#abcdef", label == "Formatted")
-            self.assertEqual(edit.toPlainText(), "Name=Example")
+        self.assertFalse(w._shell.available_modes)
+        w._toggle_source_if_any()
+        self.assertEqual(cursor.charFormat().foreground().color().name(), "#abcdef")
+        self.assertEqual(edit.toPlainText(), "Name=Example")
         w.show_files([self.file("kwinrulesrc", "")])
         self.assertEqual(w.current_kind, "text")
         self.assertEqual(w._render_job.request["op"], "text")
@@ -382,7 +382,7 @@ class Navigation(unittest.TestCase):
             labels = [item.text() for item in w._shell.status.findChildren(q.QLabel)]
             self.assertIn("Pygments", labels)
 
-    def test_late_colours_preserve_selection_scroll_and_plain_source(self):
+    def test_late_colours_preserve_selection_and_scroll(self):
         import json
         w = self.w
         w.show_files([self.file("long.py")])
@@ -401,7 +401,7 @@ class Navigation(unittest.TestCase):
         self.assertIs(w._code_view, edit)
         self.assertEqual(edit.textCursor().selectedText(), "def")
         self.assertEqual(edit.verticalScrollBar().value(), 35)
-        self.assertNotEqual(cursor.charFormat().foreground().color().name(), "#12ab34")
+        self.assertEqual(cursor.charFormat().foreground().color().name(), "#12ab34")
         w._toggle_source_if_any()
         self.assertEqual(cursor.charFormat().foreground().color().name(), "#12ab34")
 
@@ -517,6 +517,49 @@ class Navigation(unittest.TestCase):
         tree = self.archive_listing("a.txt", "inner.zip")
         self.assertEqual(tree.currentItem().text(0), "inner.zip")
         self.assertFalse(w.titlebar.back_btn.isVisible())
+
+    def test_archive_compares_packed_expanded_and_count(self):
+        self.w.show_files([self.file("bundle.zip")])
+        doc = dict(entries=[["a.png", 90, False, 10], ["b.txt", 10, False, 9]])
+        self.w._render_job.frame(json.dumps(doc).encode())
+        panel = self.w._shell.inspector
+        for label, amount in (("Expanded", "100 bytes"), ("Count", "2 items"), ("Packed", "19 bytes")):
+            next(b for b in panel.findChildren(q.QPushButton) if b.text() == label).click()
+            app.sendPostedEvents(None, q.QEvent.DeferredDelete)
+            ring = panel.findChild(q.QLabel, "contentsRing")
+            self.assertIn(amount, ring.accessibleDescription())
+
+    @patch("shutil.which", return_value="/usr/bin/ark")
+    def test_archive_ranking_selects_the_member_and_extract_opens_a_picker(self, _which):
+        path = self.file("bundle.zip")
+        self.w.show_files([path])
+        doc = dict(entries=[["folder/a.txt", 10, False, 9], ["folder/b.png", 90, False, 10]])
+        self.w._render_job.frame(json.dumps(doc).encode())
+        shell = self.w._shell
+        ranked = next(button for button in shell.inspector.findChildren(q.QPushButton)
+                      if button.accessibleName() == "folder/b.png")
+        ranked.click()
+        self.assertEqual(shell.body().currentItem().data(0, q.Qt.UserRole), "folder/b.png")
+        with patch.object(self.w, "_launch") as launch:
+            next(button for button in shell.bar.findChildren(q.QPushButton) if button.text() == "Extract…").click()
+            launch.assert_called_once_with(["ark", "--dialog", "%f"], path)
+
+    def test_compression_uses_the_whole_archive_only_when_complete(self):
+        for flags in ({}, {"truncated": True}, {"count_exact": False}):
+            with self.subTest(flags=flags):
+                path = self.file(f"archive{len(str(flags))}.zip", "x" * 40)
+                self.w.show_files([path])
+                doc = dict(entries=[["notes.txt", 100, False, 32]], **flags)
+                self.w._render_job.frame(json.dumps(doc).encode())
+                ring = self.w._shell.inspector.findChild(q.QWidget, "compressionRing")
+                if flags:
+                    self.assertIsNone(ring)
+                    self.assertFalse(any("% saved" in label.text()
+                                         for label in self.w._shell.findChildren(q.QLabel)))
+                else:
+                    self.assertIsNotNone(ring)
+                    self.assertIn("60.0% saved", ring.accessibleName())
+                    self.assertFalse(ring.grab().isNull())
 
     def test_archive_modes_retain_selected_member_and_clear_old_search(self):
         w = self.w
@@ -721,6 +764,33 @@ class Navigation(unittest.TestCase):
             self.assertEqual(w.current_path, target)
         self.assertFalse(w.titlebar.back_btn.isVisible())
 
+    def test_folder_switcher_excludes_opt_in_views(self):
+        self.w.show_files([str(self.root)])
+        self.assertEqual(self.w._shell.available_modes,
+                         ("Grid", "List", "Tree", "Sunburst", "Icicle", "Filmstrip"))
+
+    def test_disabled_remembered_view_uses_enabled_default_and_keeps_zoom(self):
+        path = str(self.root)
+        with patch.object(q.config, "CONFIG_DIR", path), patch.dict(
+                q.SETTINGS, folder_remember="on", folder_mode="tree", folder_view_grid="off"):
+            q.gallery.layout(path, q.SETTINGS, ("Masonry", 150))
+            self.w.show_files([path])
+            self.assertEqual(self.w._shell.current_mode, "Tree")
+            self.assertEqual(self.w._folder_zoom, 150)
+
+    def test_auto_respects_disabled_list_and_grid(self):
+        self.w._folder_mode = "Auto"
+        with patch.dict(q.SETTINGS, folder_view_grid="off", folder_view_list="off"):
+            self.w.show_files([str(self.root)])
+            self.assertEqual(self.w._shell.current_mode, "Tree")
+
+    def test_all_folder_views_disabled_still_opens_grid(self):
+        with patch.dict(q.SETTINGS, {"folder_view_" + mode.lower(): "off" for mode in q.gallery.MODES}):
+            self.w.show_files([str(self.root)])
+            self.assertEqual(self.w._shell.available_modes, ("Grid",))
+            self.assertEqual(self.w._shell.current_mode, "Grid")
+
+    @patch.dict("qv.app.window.SETTINGS", folder_view_treemap="on")
     def test_switching_folder_modes_keeps_selected_file(self):
         self.file("a.txt")
         selected = self.file("b.txt")

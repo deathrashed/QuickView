@@ -281,9 +281,15 @@ class InlineEditor(QWidget):
     def confirm_close(self):
         if not self.dirty:
             return True
-        choice = QMessageBox.question(
-            self, "Unsaved Changes", "Save your changes before leaving the editor?",
-            QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Cancel)
+        prompt = QMessageBox(QMessageBox.Question, "Unsaved Changes",
+                             "Save your changes before leaving the editor?",
+                             QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, self)
+        prompt.setDefaultButton(QMessageBox.Cancel)
+        discard = prompt.button(QMessageBox.Discard)
+        discard.setProperty("variant", "destructive")
+        discard.style().polish(discard)
+        choice = prompt.exec()
+        prompt.deleteLater()
         return choice == QMessageBox.Discard or (choice == QMessageBox.Save and self._save())
 
     def cancel(self):

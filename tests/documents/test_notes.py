@@ -22,6 +22,23 @@ class Notes(unittest.TestCase):
             source.flush()
             return renderers.markdown_html(source.fileno(), "Example.md", **kwargs)
 
+    def test_rendered_checklists_include_loose_tasks_and_exclude_code(self):
+        doc = self.render(
+            "- [X] **Finished**\n\n- [ ] Pending\n\n~~~text\n- [x] Sample\n~~~"
+        )
+        self.assertEqual(doc["notes"]["tasks"], [1, 2])
+        self.assertIn('id="qv-done-1"', doc["html"])
+        self.assertIn('id="qv-open-1"', doc["html"])
+
+    def test_rendered_blocks_ignore_fence_literals_and_group_languages(self):
+        fence = "```"
+        doc = self.render(
+            f"Inline {fence}example{fence}\n\n"
+            f"{fence}python\n1\n{fence}\n\n~~~sh\n2\n~~~\n\n{fence}Python\n3\n{fence}"
+        )
+        self.assertEqual(doc["stats"]["code_blocks"], 3)
+        self.assertEqual(doc["stats"]["code_languages"], {"python": [0, 2], "sh": [1]})
+
     def test_metadata_and_wiki_links_respect_code(self):
         doc = self.render("""---
 title: A Note
@@ -233,6 +250,78 @@ class NoteViews(unittest.TestCase):
         self.addCleanup(self.w.deleteLater)
         self.addCleanup(self.w.dismiss)
 
+    def test_source_round_trip_keeps_selection_and_preview_visible_between_frames(self):
+        from PySide6.QtTest import QTest
+
+        w = self.w
+        for suffix, mode, frame in (
+            ("md", "Formatted", b'{"html":"<h1>Intro</h1>"}'),
+            ("json", "Tree", b'{"valid":true,"tree":["object",null,null,0,[]]}'),
+            ("csv", "Table", b'{"names":["name"],"rows":[["Intro"]]}'),
+        ):
+            with self.subTest(suffix=suffix):
+                path = self.root / f"Example.{suffix}"
+                path.write_text("Intro")
+                paths = [str(self.root / name) for name in ("a.txt", path.name, "b.txt")]
+                w.show_files(paths, 1)
+                w._render_job.frame(frame)
+                QTest.qWait(20)
+                panel = w.panel.geometry()
+                self.assertEqual(w._shell.current_mode, mode)
+                for target, reply in (("Source", b'{"text":"Intro"}'), (mode, frame)):
+                    shell = w._shell
+                    shell._modes[target].click()
+                    self.q.QApplication.processEvents()
+                    self.assertIs(w.content.currentWidget(), shell)
+                    self.assertTrue(shell.isVisible())
+                    w._render_job.frame(reply)
+                    QTest.qWait(20)
+                    self.assertEqual(w._shell.current_mode, target)
+                    self.assertEqual(w.panel.geometry(), panel)
+                    self.assertEqual((w.selection, w.sel_index, w.current_path), (paths, 1, str(path)))
+
+    def test_slow_source_switch_gives_way_to_loading_and_ignores_late_results(self):
+        from PySide6.QtTest import QTest
+
+        path = self.root / "Example.md"
+        path.write_text("Intro")
+        other = self.root / "Other.txt"
+        other.write_text("Other")
+        w = self.w
+        w.show_files([str(path)])
+        w._render_job.frame(b'{"html":"Intro"}')
+        w._shell.activate_mode("Source")
+        slow = w._render_job
+        QTest.qWait(260)
+        self.assertTrue(any(label.isVisible() and label.text() == "Loading preview…"
+                            for label in w.panel.findChildren(self.q.QLabel)))
+        w.show_files([str(other)])
+        w._render_job.frame(b'{"text":"Other"}')
+        slow.frame(b'{"text":"Intro"}')
+        self.assertEqual(w.current_path, str(other))
+        self.assertEqual(w._code_view.toPlainText(), "Other")
+
+    def test_source_toggle_leaves_inline_editing_alone(self):
+        path = self.root / "Example.md"
+        path.write_text("Intro")
+        self.w.show_files([str(path)])
+        self.w._render_job.frame(b'{"html":"Intro"}')
+        shell = self.w._shell
+        with patch.object(self.w, "_editor", object()):
+            self.w.toggle_mode()
+        self.assertIs(self.w.content.currentWidget(), shell)
+        self.assertNotIn("markdown", self.w._source_kinds)
+
+    def test_source_shortcut_preserves_manually_enabled_reading_mode(self):
+        path = self.root / "Example.md"
+        path.write_text("Intro")
+        self.w.show_files([str(path)])
+        self.w._render_job.frame(b'{"html":"Intro"}')
+        self.w.toggle_focus()
+        self.w._toggle_source_if_any()
+        self.w._render_job.frame(b'{"text":"Intro"}')
+        self.assertTrue(self.w._shell.bar.isHidden())
+
     def test_canvas_zoom_to_source(self):
         from PySide6.QtWidgets import QGraphicsView, QSlider
 
@@ -262,6 +351,16 @@ class NoteViews(unittest.TestCase):
         with patch.dict(self.q.SETTINGS, notes_links="on"):
             self.w.show_file(str(self.root / "README.md"))
             self.assertEqual(self.w._render_job.request["second_path"], str(self.root))
+
+    def test_markdown_navigation_precedes_generic_file_actions(self):
+        from PySide6.QtWidgets import QPushButton
+        path = self.root / "README.md"
+        path.write_text("# Project\n\n```py\nprint(1)\n```\n")
+        self.w.show_files([str(path)])
+        with path.open("rb") as source:
+            self.w._render_job.frame(json.dumps(renderers.markdown_html(source.fileno(), path.name)).encode())
+        sections = [b.accessibleName() for b in self.w._shell.inspector.findChildren(QPushButton, "inspHead")]
+        self.assertLess(sections.index("Code Languages"), sections.index("Actions"))
 
     def test_formatted_preview_loads_local_artwork_without_enabling_backlinks(self):
         from PySide6.QtCore import QEventLoop, QTimer
@@ -320,6 +419,34 @@ class NoteViews(unittest.TestCase):
         self.assertIn("Mermaid", labels)
         self.assertNotIn("Words", labels)
 
+    def test_task_progress_jumps_from_outline_and_wraps_without_counting_code(self):
+        from PySide6.QtWidgets import QProgressBar, QPushButton, QWidget
+
+        from qv.documents import notes_ui
+
+        path = self.root / "Tasks.md"
+        path.write_text("# Plan\n- [ ] First\n- [x] Done\n- [ ] Second\n\n```sh\n- [x] Example\n```")
+        self.w.current_path = str(path)
+        self.w.current_kind = "markdown"
+        with path.open("rb") as source:
+            doc = renderers.markdown_html(source.fileno(), path.name)
+        jumps = []
+        view = QWidget()
+        notes_ui.show_note(self.w, str(path), view, doc, jumps.append)
+        shell = self.w._shell
+        shell.activate_mode("Outline")
+        progress = shell.inspector.findChild(QProgressBar, "dataProgress")
+        self.assertIsNotNone(progress)
+        self.assertEqual((progress.value(), progress.maximum()), (1, 3))
+        for name in ("Next Open Task", "Next Open Task", "Next Open Task", "Next Completed Task"):
+            next(b for b in shell.inspector.findChildren(QPushButton) if b.accessibleName() == name).click()
+            self.assertIs(shell.body().currentWidget(), view)
+            self.assertIn(f'id="{jumps[-1]}"', doc["html"])
+        self.assertEqual(jumps[0], jumps[2])
+        self.assertEqual(len(set(jumps)), 3)
+        self.assertIn('<details class="code-block" open>', doc["html"])
+        self.assertIn("quickview-copy:", doc["html"])
+
     def test_outline_graph_source_switch(self):
         from PySide6.QtWidgets import QGraphicsView, QTreeWidget, QWidget
 
@@ -345,6 +472,54 @@ class NoteViews(unittest.TestCase):
         self.assertIs(shell.body().currentWidget(), view)
         shell.activate_mode("Source")
         self.assertEqual(self.w._render_job.request["op"], "text")
+        self.w._render_job.frame(b'{"text":"# Intro\\n[[Guide]]"}')
+        self.assertIs(self.w._shell, shell)
+        source = shell.body().currentWidget()
+        self.assertEqual(source.toPlainText(), "# Intro\n[[Guide]]")
+        source.selectAll()
+        self.w._toggle_source_if_any()
+        self.assertIs(shell.body().currentWidget(), view)
+        self.assertFalse(self.w._showing_source)
+        shell.activate_mode("Source")
+        self.assertIs(shell.body().currentWidget(), source)
+        self.assertTrue(source.textCursor().hasSelection())
+        shell.activate_mode("Outline")
+        self.assertIs(shell.body().currentWidget(), outline)
+        self.assertFalse(self.w._showing_source)
+
+    def test_switching_back_before_source_arrives_does_not_replace_markdown(self):
+        path = self.root / "Example.md"
+        path.write_text("# Intro")
+        self.w.show_files([str(path)])
+        self.w._render_job.frame(b'{"html":"<h1>Intro</h1>"}')
+        shell = self.w._shell
+        self.w._toggle_source_if_any()
+        pending = self.w._render_job
+        self.assertTrue(shell.isEnabled())
+        shell.activate_mode("Formatted")
+        pending.frame(b'{"text":"# Intro"}')
+        self.assertIs(self.w._shell, shell)
+        self.assertEqual(shell.current_mode, "Formatted")
+        self.assertFalse(self.w._showing_source)
+
+    def test_plain_source_fallback_keeps_the_rendered_page(self):
+        from PySide6.QtTest import QTest
+
+        path = self.root / "Example.md"
+        path.write_text("# Fallback")
+        self.w.show_files([str(path)])
+        self.w._render_job.frame(b'{"html":"<h1>Fallback</h1>"}')
+        shell = self.w._shell
+        shell.activate_mode("Source")
+        self.w._render_job.done(False, "Unavailable")
+        for _ in range(50):
+            QTest.qWait(10)
+            if self.w._code_view is not None:
+                break
+        self.assertEqual(self.w._code_view.toPlainText(), "# Fallback")
+        self.assertIs(self.w._shell, shell)
+        shell.activate_mode("Formatted")
+        self.assertEqual(shell.body().currentIndex(), 0)
 
     def test_real_mdhtml_worker(self):
         from PySide6.QtCore import QEventLoop, QTimer

@@ -40,7 +40,7 @@ class ScratchpadTests(unittest.TestCase):
         self.addCleanup(window.close)
         self.assertIsInstance(window, QuickView)
         self.assertIsInstance(window._editor, InlineEditor)
-        self.assertIn('#feb802', window.panel.styleSheet().lower())
+        self.assertIn('#febb02', window.panel.styleSheet().lower())
         QTest.qWait(1000)
         self.assertFalse(self.draft.exists(), 'Highlighting an untouched note must not create a draft')
         window._editor.editor.insertPlainText('preview this note')

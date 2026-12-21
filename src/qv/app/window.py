@@ -57,7 +57,7 @@ from qv.desktop import config
 from qv.artcraft import craft
 from qv.artcraft import ui as craft_ui
 from qv.ipc import protocol as ipc
-from qv.desktop import theme
+from qv.desktop import keycaps, theme
 from qv.preview import views
 from qv.preview.controls import MatchOverlay, SeekSlider, TitleBar
 from qv.preview import navigation, developer, gallery
@@ -65,7 +65,7 @@ from qv.preview import plugins
 from qv.preview import session
 from qv.preview import engines
 from qv.documents import extra_formats
-from qv.documents import readers
+from qv.documents import binary_headers, readers, template_packages
 from qv.preview import file_tools, archive_options
 from qv.images import tools as image_tools
 from qv.media import tools as media_tools
@@ -90,7 +90,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (
-    QAbstractItemView, QApplication, QFileIconProvider, QFrame, QHBoxLayout,
+    QAbstractItemView, QApplication, QCheckBox, QFileIconProvider, QFrame, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton,
     QScrollArea, QSizePolicy, QSlider, QStackedLayout, QStyle,
     QTableWidget, QTableWidgetItem,
@@ -109,6 +109,7 @@ ARCHIVE_MIMES = (
     "application/vnd.debian.binary-package", "application/x-cd-image",
 )
 ARCHIVE_EXTENSIONS = {".zipx", ".zip", ".rar", ".7z", ".tar", ".tgz", ".txz", ".tbz2",
+                      ".xpi", ".oex", ".crx", ".safarixtz", ".wacz", ".cpio", ".a", ".ar", ".z", ".cab",
                       ".tbz", ".gz", ".bz2", ".xz", ".jar", ".war", ".apk", ".aab", ".ipa"}
 # OOXML and ODF documents: zip containers full of XML. Shown as pages —
 # laid out by LibreOffice in the jail when the system has it, and otherwise
@@ -125,9 +126,10 @@ OFFICE_MIMES = (
     "application/vnd.oasis.opendocument.presentation",
 )
 # Legacy binary readers run only when an external reader is enabled.
-LEGACY_READERS = {".doc": "catdoc", ".xls": "xls2csv", ".ppt": "catppt",
+LEGACY_READERS = {".doc": "catdoc", ".xls": "xls2csv", ".xlt": "xls2csv", ".ppt": "catppt",
                   ".pot": "catppt", ".pps": "catppt"}
-SLIDE_EXTENSIONS = {".ppt", ".pptx", ".ppsx", ".pot", ".pps", ".deckcraft", ".odp"}
+SLIDE_EXTENSIONS = {".ppt", ".pptx", ".ppsx", ".pot", ".pps", ".deckcraft", ".odp",
+                    ".pptm", ".ppsm", ".potx", ".potm"}
 SUITE_ONLY_MIMES = (
     "application/msword",
     "application/vnd.ms-excel",
@@ -156,7 +158,7 @@ SPREADSHEET_MIMES = (
     "application/vnd.ms-excel.sheet.macroEnabled.12",
     "application/vnd.oasis.opendocument.spreadsheet",
 )
-SPREADSHEET_EXTENSIONS = {".xlsx", ".xlsm", ".ods", ".xlsb"}
+SPREADSHEET_EXTENSIONS = {".xlsx", ".xlsm", ".xltx", ".xltm", ".ods", ".xlsb"}
 # Legacy workbooks require a converter or a text-only reader.
 LEGACY_SPREADSHEET_MIMES = ("application/vnd.ms-excel",)
 
@@ -164,7 +166,7 @@ LEGACY_SPREADSHEET_MIMES = ("application/vnd.ms-excel",)
 # pipeline can lay out — see renderers.epub_pages. What it gets on top of a
 # document is a table of contents, and the sidebar that lists it.
 EPUB_MIMES = ("application/epub+zip",)
-EPUB_EXTENSIONS = {".epub"}
+EPUB_EXTENSIONS = {".epub", ".ibooks"}
 # The chapter sidebar, in pixels. The panel grows by this much when the
 # sidebar opens rather than squeezing the pages, which are already rendered
 # at a fixed width and would only start scrolling sideways.
@@ -287,11 +289,12 @@ PANEL_STYLE = Template("""
         #openBtn::menu-indicator { image: none; width: 0; }
         #tocBtn {
             background-color: $btn; color: $text_soft;
-            border: none; border-radius: $radius_btn;
+            border: 1px solid transparent; border-radius: $radius_btn;
             font-size: 12px; font-weight: bold;
         }
+        #tocBtn[flat="true"] { background-color: transparent; }
         #tocBtn:hover { background-color: $btn_hover; }
-        #tocBtn:checked { background-color: $sel_tree; color: $sel_text; }
+        #tocBtn:checked, #tocBtn:pressed { background-color: $sel_tree; color: $sel_text; }
         #closeBtn:focus, #openBtn:focus, #tocBtn:focus { border: 1px solid $text_dim; }
         /* The speed menu is a popup window, so it takes the desktop
            theme rather than the panel unless it is styled here. */
@@ -308,12 +311,13 @@ PANEL_STYLE = Template("""
         }
         QTabWidget::pane { border: none; border-top: 1px solid $line; }
         QTabBar::tab {
-            background: $bg_alt; color: $tab_text; padding: 6px 14px;
-            border: none; border-right: 1px solid $line;
+            background: $bg_alt; color: $tab_text; padding: 6px 14px 4px;
+            border: none; border-bottom: 2px solid transparent;
         }
         QTabBar::tab:hover { background: $surface; color: $text; }
-        QTabBar::tab:selected { background: $tab_sel; color: $tab_sel_text; }
-        QTabBar::tab:focus { border-bottom: 2px solid $text_dim; }
+        QTabBar::tab:selected { background: $tab_sel; color: $tab_sel_text; border-bottom-color: $ring; }
+        QTabBar::tab:disabled { color: $text_muted; }
+        QTabBar::tab:focus { border-bottom-color: $text_dim; }
         QSpinBox { background: $btn; color: $text; border: 1px solid $line; padding: 4px; }
         QTextBrowser { background: $bg; color: $text; border: none; padding: 10px; }
         QPlainTextEdit {
@@ -329,16 +333,23 @@ PANEL_STYLE = Template("""
         }
         QDialog QPushButton:hover, QDialog QComboBox:hover { background: $btn_hover; }
         QDialog QPushButton:focus, QDialog QLineEdit:focus, QDialog QComboBox:focus { border-color: $text_dim; }
-        QDialog QPushButton#saveCopies:enabled { background: $sel_tree; color: $sel_text; }
+        QDialog QPushButton#saveCopies:enabled { background: $active; color: $on_active; }
         QDialog QPushButton:disabled { color: $text_faint; }
         QDialog QListWidget::item { padding: 5px 9px; }
-""" + theme.SCROLLBARS.template + """
+""" + keycaps.STYLE + theme.DESTRUCTIVE + theme.SCROLLBARS.template + """
         QHeaderView { background-color: $bg; border: none; }
         QHeaderView::section {
             background-color: $bg; color: $text_faint; border: none;
             border-bottom: 1px solid $line; padding: 5px 8px;
             font-size: 11px; font-weight: 600;
         }
+        QHeaderView::section:hover { background: $surface; color: $text; }
+        QHeaderView::up-arrow { image: url("@sort@/chevron-up.svg"); width: 14px; height: 14px; }
+        QHeaderView::down-arrow { image: url("@sort@/chevron-down.svg"); width: 14px; height: 14px; }
+        QTableCornerButton::section { background: $bg; border: none; border-bottom: 1px solid $line; }
+        QTableView[showGrid="false"]::item { border: none; border-bottom: 1px solid $line; }
+        QTableView::item:hover:!selected { background: $tree_hover; color: $text; }
+        QTableView::item:selected { background: $sel_table; color: $sel_text; }
         QTreeView, QListView, QTableView {
             background-color: $bg; color: $tree_text; border: none;
             outline: none; font-size: 12px;
@@ -357,11 +368,17 @@ PANEL_STYLE = Template("""
         QSlider::groove:horizontal {
             height: 4px; background: $slider_groove; border-radius: 2px;
         }
+        QSlider::sub-page:horizontal { background: $ring; border-radius: 2px; }
         QSlider::handle:horizontal {
-            width: 12px; margin: -4px 0; border-radius: 6px;
-            background: $slider_handle;
+            width: 10px; margin: -4px 0; border-radius: 6px;
+            background: $slider_handle; border: 1px solid $bg;
         }
-    """)
+        QSlider::handle:horizontal:hover, QSlider::handle:horizontal:focus {
+            background: $active; border-color: $on_active;
+        }
+        QSlider::sub-page:horizontal:disabled { background: $slider_groove; }
+        QSlider::handle:horizontal:disabled { background: $scroll_handle; border-color: $bg; }
+    """.replace("@sort@", (theme.ARTWORK / "qtshadcn").as_posix()))
 
 
 def image_from_raw(data: bytes, header: dict) -> QImage:
@@ -513,8 +530,10 @@ class FolderScanner(QObject):
         start = time.monotonic()
         total = files = folders = seen = 0
         by_cat = {}
+        nested_types = {}
         extensions = {}
-        largest, newest, oldest = [], [], []
+        ranked = ([], [], [])
+        source_ranked = ([], [], [])
         now = time.time()
         ages = [0, 0, 0, 0]
         empty = allocated = 0
@@ -578,28 +597,31 @@ class FolderScanner(QObject):
                     cat = views.category_of(entry.name)
                     if cat == "Other":
                         cat = views.category_of(entry.name, _guess_mime(entry.name))
+                    if top:
+                        nested_types.setdefault(top, set()).add(cat)
                     size, count = by_cat.get(cat, (0, 0))
                     by_cat[cat] = (size + st.st_size, count + 1)
-                    item = (st.st_size, entry.path)
-                    if len(largest) < 5:
-                        heapq.heappush(largest, item)
-                    else:
-                        heapq.heappushpop(largest, item)
-                    item = (st.st_mtime, entry.path)
-                    if len(newest) < 5:
-                        heapq.heappush(newest, item)
-                    else:
-                        heapq.heappushpop(newest, item)
-                    (heapq.heappush if len(oldest) < 5 else heapq.heappushpop)(oldest, (-st.st_mtime, entry.path))
+                    for heaps in ((ranked,) if group else (ranked, source_ranked)):
+                        for heap, value in zip(heaps, (st.st_size, st.st_mtime, -st.st_mtime)):
+                            push = heapq.heappush if len(heap) < 5 else heapq.heappushpop
+                            push(heap, (value, entry.path))
         if self.cancelled:
             return
+
+        def rankings(heaps):
+            largest, newest, oldest = heaps
+            return {
+                "largest": sorted(largest, reverse=True),
+                "newest": sorted(newest, reverse=True),
+                "oldest": sorted((-ts, p) for ts, p in oldest),
+            }
+
         self.done.emit({
             "path": self._path, "total": total, "files": files,
+            "nested_types": nested_types,
             "folders": folders, "complete": complete, "by_cat": by_cat, "sizes": sizes, "levels": levels,
             "extensions": extensions, "project": project,
-            "largest": sorted(largest, reverse=True),
-            "newest": sorted(newest, reverse=True),
-            "oldest": sorted((-ts, p) for ts, p in oldest),
+            **rankings(ranked), "source_rankings": rankings(source_ranked),
             "allocated": allocated, "empty": empty, "ages": ages,
         })
 
@@ -609,15 +631,8 @@ _MIME_BY_EXT = QMimeDatabase()
 
 def _siblings(path):
     """One order for local arrows, image prefetch and the filmstrip."""
-    folder, current = os.path.split(path)
-    hidden = SETTINGS["show_hidden"] == "on"
-    try:
-        with os.scandir(folder or ".") as scan:
-            entries = sorted((e for e in scan if hidden or e.name == current or not e.name.startswith(".")),
-                             key=lambda e: e.name.casefold())
-    except OSError:
-        return [], None
-    return entries, next((i for i, e in enumerate(entries) if e.name == current), None)
+    from qv.desktop.dolphin_follow import siblings
+    return siblings(path, SETTINGS["show_hidden"] == "on")
 
 
 def _guess_mime(name: str) -> str:
@@ -1040,7 +1055,7 @@ class QuickView(QWidget):
     def _activate_button_or_preview(self, key=Qt.Key_Return):
         # Automatic and mouse focus must keep the normal preview shortcuts.
         button = self.focusWidget()
-        if self.testAttribute(Qt.WA_KeyboardFocusChange) and isinstance(button, QPushButton):
+        if self.testAttribute(Qt.WA_KeyboardFocusChange) and isinstance(button, (QPushButton, QCheckBox)):
             button.click()
         elif key == Qt.Key_Space:
             self.dismiss("space")
@@ -1182,6 +1197,9 @@ class QuickView(QWidget):
         self.dismiss("window closed")
 
     def _check_focus(self):
+        if self._pending_arrows is not None:
+            self._blur_timer.start()
+            return
         active = QApplication.activeWindow()
         if (self.isVisible() and not self.isActiveWindow() and not self._pinned
                 and not self._editor and active not in self._windows and not (active and active is self._primary)
@@ -1459,11 +1477,15 @@ class QuickView(QWidget):
         self._toc_body = None
         self._archive_tree = None
         self._archive_data = None
+        if preview := getattr(self._folder_view, "preview", None) or getattr(self._shell, "file_preview", None):
+            preview.stop()
         self._folder_view = None
         if server := getattr(getattr(self, "_code_view", None), "server", None):
             server.stop()
         self._code_view = None
         if self._shell:
+            if browse := getattr(self._shell, "browse", None):
+                browse.hide()
             image_tools.clear(self._shell)
             pdf_jobs = getattr(self._shell, "pdf_jobs", None)
             while pdf_jobs:
@@ -1494,6 +1516,8 @@ class QuickView(QWidget):
 
     def open_externally(self):
         view = self._folder_view
+        if (preview := getattr(view, "preview", None)) and preview.tree_has_focus():
+            view = preview.tree
         if view is not None and view.isVisible():
             item = view.currentItem()
             if isinstance(view, QTreeWidget) and view.rootIsDecorated() and (
@@ -1557,7 +1581,10 @@ class QuickView(QWidget):
             self._open_sibling(entries[((index or 0) + delta) % len(entries)].path)
 
     def _open_sibling(self, target):
-        if self._folder_back and self._folder_back[-1] == os.path.dirname(target):
+        if self._dolphin and os.path.dirname(target) == os.path.dirname(self.current_path):
+            name = os.path.basename(target)
+            self._dolphin.write((json.dumps(name) + "\n").encode())
+        elif self._folder_back and self._folder_back[-1] == os.path.dirname(target):
             self._open_folder_child(target)
         else:
             self.show_files([target])
@@ -1575,8 +1602,12 @@ class QuickView(QWidget):
             self.raise_()
             return
 
-        self.show_files(paths)
-        if len(paths) != 1 or SETTINGS["follow_dolphin"] != "on" or not self._has_dolphin:
+        from qv.desktop import integrations
+        settings = getattr(self, "_pending_settings", None) or SETTINGS
+        follow = len(paths) == 1 and self._has_dolphin and settings["follow_dolphin"] == "on"
+        origin = integrations.dolphin_windows(origin=paths[0]) if follow else None
+        self.show_files(paths, activate=not (origin and settings["dolphin_navigation"] == "dolphin"))
+        if not follow or SETTINGS["follow_dolphin"] != "on":
             return
         proc = self._dolphin = QProcess(self)
         self._pending_arrows = []
@@ -1589,13 +1620,16 @@ class QuickView(QWidget):
 
         def update():
             while self._dolphin is proc and proc.canReadLine():
-                active, name = json.loads(bytes(proc.readLine()))
+                active, name, *mode = json.loads(bytes(proc.readLine()))
                 if self._dolphin_active and not active:
                     self._blur_timer.start()
                 self._dolphin_active = active
-                self._follow_selection(name)
-                if self._pending_arrows is not None:
-                    replay()
+                if not proc.canReadLine():
+                    self._follow_selection(name)
+                    if self._pending_arrows is not None:
+                        if mode == ["local"] and SETTINGS["dolphin_navigation"] == "dolphin":
+                            self.activateWindow()
+                        replay()
 
         def finished():
             if self._dolphin is proc:
@@ -1609,8 +1643,14 @@ class QuickView(QWidget):
         proc.finished.connect(proc.deleteLater)
         proc.readyReadStandardOutput.connect(update)
         proc.finished.connect(finished)
-        proc.start(sys.executable, ["-I", DOLPHIN_HELPER, self.current_path])
-        QTimer.singleShot(1200, proc, lambda: proc.kill() if self._pending_arrows is not None else None)
+        proc.start(sys.executable, ["-I", DOLPHIN_HELPER, self.current_path,
+                                    SETTINGS["dolphin_navigation"], SETTINGS["show_hidden"], *(origin or ())])
+
+        def timeout():
+            if self._dolphin is proc and self._pending_arrows is not None:
+                proc.kill()
+
+        QTimer.singleShot(1800, proc, timeout)
 
     def _stop_follow(self):
         if self._dolphin is not None:
@@ -1630,7 +1670,7 @@ class QuickView(QWidget):
         self._lock_panel_size = True
         self.show_file(path, activate=False)
 
-    def show_files(self, paths, index: int = 0):
+    def show_files(self, paths, index: int = 0, *, activate=True):
         if self._editor:
             self.raise_()
             return
@@ -1640,9 +1680,11 @@ class QuickView(QWidget):
         self._folder_select = None
         self.selection = [os.path.abspath(p) for p in paths]
         self.sel_index = max(0, min(index, len(self.selection) - 1))
-        self.show_file(self.selection[self.sel_index], compare=len(self.selection) == 2)
+        self.setAttribute(Qt.WA_ShowWithoutActivating, not activate)
+        self.show_file(self.selection[self.sel_index], compare=len(self.selection) == 2, activate=activate)
 
-    def show_file(self, path: str, *, activate=True, failed_reader=None, compare=False, apply_view_rule=True):
+    def show_file(self, path: str, *, activate=True, failed_reader=None, compare=False, apply_view_rule=True,
+                  reveal_har=False):
         if self._editor:
             return
         path = os.path.abspath(path)
@@ -1691,8 +1733,9 @@ class QuickView(QWidget):
                 kind = "compare"
         self.current_kind = kind
         self._preferred_view = config.association(path, SETTINGS, "view_rules") if apply_view_rule else None
-        self._focus_mode = SETTINGS["reading_mode"] == "on" and kind in (
-            "pdf", "epub", "markdown", "office", "text", "html")
+        if apply_view_rule:
+            self._focus_mode = SETTINGS["reading_mode"] == "on" and kind in (
+                "pdf", "epub", "markdown", "office", "text", "html")
         if SETTINGS["format_accents"] == "on":
             self._resolve_theme()
             self._style_panel()
@@ -1714,19 +1757,33 @@ class QuickView(QWidget):
         # QUICKVIEW_STRICT_SANDBOX=1 drops it to the source view (see
         # classify) for anyone who would rather not rely on that.
         self._showing_source = kind in self._source_kinds
-        if self._preferred_view and kind in self.RENDERED_MODES:
+        if kind == "json" and path.lower().endswith(".har"):
+            # Never inherit a source preference for captures containing credentials.
+            self._showing_source = reveal_har
+            self._preferred_view = None
+        elif self._preferred_view and kind in self.RENDERED_MODES:
             default = self._preferred_view.casefold()
             if default in ("source", self.RENDERED_MODES[kind].casefold()):
                 self._showing_source = default == "source"
                 self._preferred_view = None
         if kind == "protected":
-            self.show_message("Preview hidden by Protected Files in Settings → File Rules.")
+            self.show_message("Contents hidden because this .key file may contain a private key."
+                              if mime else "Preview hidden by Protected Files in Settings → File Rules.")
         elif kind == "compare":
             comparison.show(self, pair_kind)
         elif self._showing_source:
             self.show_text(path)
         elif kind == "missing":
             self.show_message(f"File not found:\n{path}")
+        elif kind == "link":
+            shell = self._make_shell(self._file_icon(path))
+            shell.bar.set_stats([("Type", "Symbolic Link")])
+            message = QLabel("Preview the target to inspect its contents." if os.path.isfile(path)
+                             else "Unsupported Target" if os.path.exists(path)
+                             else "Target Missing\nThe link cannot be resolved.")
+            message.setAlignment(Qt.AlignCenter)
+            shell.set_body(message)
+            self._path_actions(shell.inspector, path)
         elif kind == "extra" and extra_formats.is_environment(name):
             extra_formats.show(self, path)
         elif (not failed_reader and kind != "folder" and os.path.isfile(path)
@@ -1793,6 +1850,14 @@ class QuickView(QWidget):
         One place for the routing, so the options menu offers the actions
         of the view that is actually showing.
         """
+        if os.path.islink(path):
+            target = os.path.realpath(path)
+            if config.sensitive(path, SETTINGS) or config.sensitive(target, SETTINGS):
+                return "protected", ""
+            if (not (os.path.isfile(path) or os.path.isdir(path))
+                    or extra_formats.is_environment(os.path.basename(target))
+                    or target.lower().endswith((".har", ".pub", ".key"))):
+                return "link", "inode/symlink"
         if not os.path.exists(path):
             return "missing", ""
         if os.path.isdir(path):
@@ -1805,6 +1870,9 @@ class QuickView(QWidget):
         mime_type = self.mime_db.mimeTypeForFile(path)
         mime = mime_type.name()
         ext = os.path.splitext(path)[1].lower()
+        # A .key can be a private key. Only ZIP packages can be Keynote documents.
+        if ext == ".key" and not self._file_prefix(path).startswith(b"PK\x03\x04"):
+            return "protected", mime
         if extra_formats.is_environment(os.path.basename(path)):
             return "extra", mime
         if reader := config.association(path, SETTINGS, "reader_rules"):
@@ -1828,7 +1896,7 @@ class QuickView(QWidget):
                 return "canvas", mime
             if ext in (".mermaid", ".mmd"):
                 return ("markdown" if allow_webengine else "text"), mime
-        if (ext in (".eml", ".mbox", ".ics", ".vcf", ".vcard") and
+        if (ext in (".eml", ".emlx", ".mbox", ".mbx", ".ics", ".vcs", ".vcf", ".vcard") and
                 SETTINGS.get("enhanced_previews", "on") == "on"):
             return "mail", mime
         if (ext in extra_formats.DISK_IMAGES or path.lower().endswith(".tar.lz4")
@@ -1838,7 +1906,14 @@ class QuickView(QWidget):
             return "image", mime
         if (extra_formats.detect(path, mime) and
                 (ext not in readers.KINDS or SETTINGS["extra_readers"] == SETTINGS["enhanced_previews"] == "on")):
-            return "extra", mime
+            if binary_headers.KINDS.get(ext) == "ELF":
+                if self._file_prefix(path).startswith(b"\x7fELF"):
+                    return "extra", mime
+            elif ext in (".loc", ".trk"):
+                if b"<gpx" in self._file_prefix(path, 4096):
+                    return "extra", mime
+            else:
+                return "extra", mime
         if ext in (".plist", ".entitlements", ".stringsdict"):
             return "plist", mime
         if ext in (".gguf", ".safetensors", ".npy", ".npz"):
@@ -1867,18 +1942,18 @@ class QuickView(QWidget):
             return "epub", mime
         if mime in SPREADSHEET_MIMES or ext in SPREADSHEET_EXTENSIONS:
             return "sheets", mime
-        if mime in LEGACY_SPREADSHEET_MIMES or ext == ".xls":
+        if mime in LEGACY_SPREADSHEET_MIMES or ext in (".xls", ".xlt"):
             return ("sheets" if self._office_reader_available(path) else "other"), mime
         if mime in SUITE_ONLY_MIMES or ext in LEGACY_READERS or ext == ".rtf":
             return ("office" if self._office_reader_available(path) else "other"), mime
         if (mime in OFFICE_MIMES or ext in SLIDE_EXTENSIONS
-                or ext in (".docx", ".docm", ".dotx", ".odt")):
+                or ext in (".docx", ".docm", ".dotx", ".dotm", ".odt")):
             return "office", mime
         if mime in ARCHIVE_MIMES or ext in ARCHIVE_EXTENSIONS or ext == ".skill":
             return "archive", mime
         if mime in MARKDOWN_MIMES or ext in MARKDOWN_EXTENSIONS:
             return "markdown", mime
-        if ext in (".yaml", ".yml", ".xml", ".csproj", ".opml") or ext in JSON_EXTENSIONS or (
+        if ext in (".yaml", ".yml", ".toml", ".xml", ".csproj", ".opml") or ext in JSON_EXTENSIONS or (
                 (mime == "application/json" or mime.endswith("+json"))):
             return "json", mime
         if ext in DELIMITED_EXTENSIONS or mime in DELIMITED_MIMES:
@@ -1886,7 +1961,21 @@ class QuickView(QWidget):
         if (mime.startswith("text/") or mime_type.inherits("text/plain")
                 or mime == "application/x-zerosize" or ext in TEXT_EXTENSIONS):
             return "text", mime
+        from qv.preview import build_inspector
+        if build_inspector.kind_of(os.path.basename(path)):
+            return "text", mime
         return "other", mime
+
+    @staticmethod
+    def _file_prefix(path, size=4):
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
+            try:
+                return os.read(fd, size) if stat.S_ISREG(os.fstat(fd).st_mode) else b""
+            finally:
+                os.close(fd)
+        except OSError:
+            return b""
 
     def is_pdf(self, path: str) -> bool:
         """Does this file start with %PDF?
@@ -1898,17 +1987,31 @@ class QuickView(QWidget):
         rather than a parse, so it does not put a decoder back in the daemon;
         QPdfDocument still runs in the jail like every other one.
         """
-        try:
-            with open(path, "rb") as fh:
-                return fh.read(4) == b"%PDF"
-        except OSError:
-            return False
+        return self._file_prefix(path) == b"%PDF"
 
     def show_message(self, text: str):
         label = QLabel(text)
         label.setAlignment(Qt.AlignCenter)
         label.setWordWrap(True)
         self.content.addWidget(label)
+        self.set_panel_size(520, 320)
+
+    def _show_loading(self):
+        card = QWidget(objectName="previewLoading")
+        layout = QVBoxLayout(card)
+        layout.addStretch()
+        rows = preview_layout.LoadingRows(self.theme)
+        rows.setFixedWidth(260)
+        layout.addWidget(rows, alignment=Qt.AlignHCenter)
+        status = QHBoxLayout()
+        status.addStretch()
+        if SETTINGS["reduced_motion"] != "on":
+            status.addWidget(preview_layout.BusyIndicator(self.theme))
+        status.addWidget(QLabel("Loading preview…"))
+        status.addStretch()
+        layout.addLayout(status)
+        layout.addStretch()
+        self.content.addWidget(card)
         self.set_panel_size(520, 320)
 
     def image_fit_box(self) -> tuple:
@@ -1950,6 +2053,7 @@ class QuickView(QWidget):
         # freeze the event loop — keys, the close button and the daemon socket
         # stay live while the worker works.
         self.show_message("Loading preview…")
+        self.set_panel_size(1060, 720)
 
         def fallback():
             self.clear_content()
@@ -2025,6 +2129,8 @@ class QuickView(QWidget):
     def _display_image(self, path: str, pix: QPixmap, dims: str):
         self.clear_content()
         modes = ("Image", "Source") if self.current_kind == "svg" else ()
+        if modes and SETTINGS["image_metadata"] and SETTINGS.get("enhanced_previews", "on") == "on":
+            modes = ("Image", "Layers", "Source")
         tools = (self.current_kind in ("image", "svg")
                  and os.path.splitext(path)[1].lower() not in EMBEDDED_PREVIEWS)
         if tools and self.current_kind == "image" and SETTINGS.get("enhanced_previews", "on") == "on":
@@ -2041,6 +2147,9 @@ class QuickView(QWidget):
             image_tools.attach(self, shell, view, path)
             if "Histogram" in modes:
                 image_tools.photo_modes(shell, view)
+            if "Layers" in modes:
+                from qv.images import vector
+                vector.attach(shell, view)
         if SETTINGS["image_zoom"]:
             slider = shell.zoom.findChild(QSlider)
             QTimer.singleShot(0, shell, lambda: slider.setValue(SETTINGS["image_zoom"]))
@@ -2060,8 +2169,8 @@ class QuickView(QWidget):
         if "Source" not in modes and not self._lock_panel_size:
             side_w = views.SIDE_WIDTH if self._side_open else 0
             self.set_panel_size(
-                max(pix.width() + 48 + side_w, 720),
-                max(pix.height() + 118, 500),
+                max(pix.width() + 48 + side_w, 1060),
+                max(pix.height() + 118, 720),
             )
         self.set_title(f"{os.path.basename(path)}  —  {dims}")
         if self.current_kind in ("image", "svg") and SETTINGS["image_metadata"]:
@@ -2162,6 +2271,11 @@ class QuickView(QWidget):
                 if meta.get(k):
                     insp.kv(label, meta[k])
 
+        if hasattr(shell, "svg_layers") and "layers" in meta:
+            from qv.images import vector
+            vector.populate(shell, meta)
+        elif not embedded and fmt.upper() in ("JPEG", "JPG", "PNG", "TIFF", "WEBP"):
+            image_tools.print_size(self, insp, w, h)
         insp.section("File")
         if st is not None:
             insp.kv("Size", views.human_size(st.st_size))
@@ -2173,6 +2287,8 @@ class QuickView(QWidget):
         if tools := getattr(shell, "image_tools", None):
             tools.set_photo_label(meta, dims)
         image_tools.palette(insp, shell)
+        if tools and "Histogram" in shell.available_modes:
+            image_tools.InspectorHistogram(insp, tools.view)
         self._path_actions(insp, path)
 
     def _probe_image_meta(self, path: str, shell, dims: str, st):
@@ -2186,6 +2302,7 @@ class QuickView(QWidget):
 
         self._probe_request.start(path, {
             "op": "imgmeta", "name": os.path.basename(path),
+            "vector": hasattr(shell, "svg_layers"),
             "photo_insights": self.current_kind == "image"
             and SETTINGS.get("enhanced_previews", "on") == "on"
             and SETTINGS.get("photo_insights", "on") == "on",
@@ -2484,7 +2601,13 @@ class QuickView(QWidget):
             else:
                 shell.set_body(holder)
             shell.bar.set_stats([("Pages", str(total)), ("Format", "PDF")])
-            self._path_actions(shell.inspector, path)
+            insp = shell.inspector
+            insp.section("Document")
+            insp.kv("Pages", f"{total:,}")
+            insp.kv("Format", "PDF")
+            if self._toc_entries:
+                insp.kv("Bookmarks", f"{len(self._toc_entries):,}")
+            self._path_actions(insp, path)
         else:
             self.content.addWidget(holder)
         self._page_scroll = scroll
@@ -2571,13 +2694,16 @@ class QuickView(QWidget):
     # with its counts; this only lays it out. Source is the code view.
 
     def _code_colours(self) -> dict:
-        """String/number/keyword/key colours from the configured style."""
+        """Use Fire for the dark data tree and the configured syntax style elsewhere."""
         cached = getattr(self, "_code_colours_cache", None)
         if cached is not None:
             return cached
-        colours = {"string": "#e6a26b", "number": "#e8c66b",
-                   "boolean": "#c792ea", "null": "#c792ea",
+        colours = {"string": theme.TURBO, "number": theme.AMBER,
+                   "boolean": theme.ORANGE, "null": theme.SCARLET,
                    "key": self.theme["text_bright"]}
+        if self.theme_name == "quicklook" and SETTINGS["high_contrast"] == "off":
+            self._code_colours_cache = colours
+            return colours
         try:
             from pygments.styles import get_style_by_name
             from pygments.token import Keyword, Name, Number, String
@@ -2599,9 +2725,23 @@ class QuickView(QWidget):
         return colours
 
     def show_json(self, path: str):
-        self.show_message("Loading preview…")
+        self._show_loading()
         self._size_for_text()
         state = {"shown": False}
+        suffix = os.path.splitext(path)[1].lower()
+
+        def fallback(warning):
+            self._clear_widgets()
+            if suffix != ".har":
+                self.show_text(path, warning=warning)
+                return
+            shell = self._make_shell(self._file_icon(path), ("Tree", "Source"), "Tree")
+            shell.mode_changed.connect(lambda mode: self._set_mode(path, mode))
+            label = QLabel("Cannot preview this HAR file. Source may contain sensitive data.")
+            label.setAlignment(Qt.AlignCenter)
+            label.setWordWrap(True)
+            shell.set_body(label)
+            self._path_actions(shell.inspector, path)
 
         def on_frame(payload: bytes):
             try:
@@ -2615,21 +2755,19 @@ class QuickView(QWidget):
                 where = ""
                 if doc.get("line"):
                     where = f" at line {doc['line']}, column {doc.get('column')}"
-                self._clear_widgets()
-                suffix = os.path.splitext(path)[1].lower()
-                fmt = "YAML" if suffix in (".yaml", ".yml") else (
+                fmt = "TOML" if suffix == ".toml" else "YAML" if suffix in (".yaml", ".yml") else (
                     "XML" if suffix in (".xml", ".opml", ".csproj") else "JSON")
-                self.show_text(path, warning=(f"Not valid {fmt}{where}: {doc.get('error', '')}",
-                                              "Showing source"))
+                fallback((f"Not valid {fmt}{where}: {doc.get('error', '')}", "Showing source"))
                 return
+            if suffix == ".har":
+                doc["sensitive_source"] = True
             self._clear_widgets()
             self._show_json_tree(path, doc)
 
         def on_done(ok: bool, error: str):
             if not state["shown"]:
                 log.debug("json tree unavailable (%s): %s", error[:200], path)
-                self._clear_widgets()
-                self.show_text(path, warning=("This file is too large or unusual for the tree view.", ""))
+                fallback(("This file is too large or unusual for the tree view.", ""))
 
         self.render_request.start(
             path, {"op": "json", "name": os.path.basename(path),
@@ -2693,6 +2831,10 @@ class QuickView(QWidget):
                 return "true" if value else "false"
             return str(value)
 
+        matches = {}
+        sibling_values = {}
+        keys = []
+
         def add(parent, node, path_parts, level):
             t, key, value, count, children = (node + [None] * 5)[:5]
             if t not in self.JSON_TYPE_LABEL:
@@ -2700,6 +2842,8 @@ class QuickView(QWidget):
             label = "root" if key is None else (
                 f"{key}" if isinstance(key, int) else str(key))
             item = QTreeWidgetItem(parent)
+            if isinstance(key, str):
+                keys.append((key.casefold(), item))
             item.setText(0, f"{label}:" if key is not None else label)
             item.setFont(0, bold)
             item.setForeground(0, levels[level % len(levels)] if levels else
@@ -2725,6 +2869,8 @@ class QuickView(QWidget):
                 item.setText(1, text if len(text) < 300 else text[:300] + "…")
                 item.setForeground(1, QColor(colours.get(t, self.theme["text"])))
             item.setFont(1, mono)
+            matches.setdefault(self.JSON_TYPE_LABEL[t], []).append(item)
+            matches.setdefault(f"Level {level}" if level < 3 else "Level 3+", []).append(item)
             item.setText(2, self.JSON_TYPE_LABEL[t])
             item.setForeground(2, faint)
             item.setTextAlignment(2, Qt.AlignRight | Qt.AlignVCenter)
@@ -2732,6 +2878,8 @@ class QuickView(QWidget):
             item.setData(0, Qt.UserRole, (t, here, level, count, value))
             for child in children or []:
                 if isinstance(child, list):
+                    if len(child) > 2 and child[0] == "number" and type(child[2]) in (int, float):
+                        sibling_values.setdefault(id(item), []).append((item.childCount(), child[2]))
                     add(item, child, here, level + 1)
             return item
 
@@ -2760,7 +2908,8 @@ class QuickView(QWidget):
                 selector.currentIndexChanged.connect(choose)
                 shell.bar.add_control(selector)
         from qv.preview.visuals import json_tabs
-        shell.set_body(json_tabs(tree,doc,self.theme))
+        tabs = json_tabs(tree, doc, self.theme, shell.inspector)
+        shell.set_body(tabs)
         from qv.preview import data_views
         data_views.split_source(shell, doc, SETTINGS)
         self._json_tree = tree
@@ -2769,7 +2918,81 @@ class QuickView(QWidget):
         by_type = doc.get("by_type") or {}
         by_level = doc.get("by_level") or {}
 
+        from PySide6.QtWidgets import QTabWidget
+
+        from qv.desktop.settings_ui import SearchCombo
+
+        if top_item is None:
+            self._path_actions(insp, path)
+            return
+        insp.section("Overview")
+        insp.kv("Top-Level Keys" if root[0] == "object" else "Top-Level Items",
+                doc.get("top", top_item.childCount()))
+        if "depth" in doc:
+            insp.kv("Depth", doc["depth"])
+        overview = SearchCombo(objectName="overview")
+        overview.setAccessibleName("Jump to Top-Level Item")
+        overview.setSizeAdjustPolicy(SearchCombo.AdjustToMinimumContentsLengthWithIcon)
+        overview.addItem("$  ·  Root")
+        overview.addItems([top_item.child(i).text(0)[:-1] for i in range(top_item.childCount())])
+        insp._add(overview)
+
+        def reveal(item):
+            if doc.get("documents", 0) > 1:
+                selector.setCurrentIndex(0)
+            if isinstance(tabs, QTabWidget):
+                tabs.setCurrentWidget(tree)
+            tree.setCurrentItem(item)
+            item.setExpanded(True)
+            tree.scrollToItem(item)
+            tree.setFocus()
+
+        overview.activated.connect(lambda index: reveal(top_item.child(index - 1) if index else top_item))
+
+        if keys and not doc.get("sensitive_source"):
+            search = insp._add(QLineEdit(objectName="keySearch", placeholderText="Find Key"))
+            search.setAccessibleName("Find Key")
+            search.setClearButtonEnabled(True)
+
+            def find_key(step):
+                query = search.text().casefold()
+                if not query:
+                    return
+                found = [item for key, item in keys if query in key]
+                if not found:
+                    self.notify("No matching key in the loaded tree")
+                    return
+                current = tree.currentItem()
+                index = found.index(current) + step if current in found else (0 if step > 0 else -1)
+                reveal(found[index % len(found)])
+                search.setFocus()
+
+            search.returnPressed.connect(lambda: find_key(1))
+            navigation = insp.file_actions([("Previous Key", lambda: find_key(-1)),
+                                            ("Next Key", lambda: find_key(1))])
+            for button in navigation.values():
+                button.setEnabled(False)
+                search.textChanged.connect(lambda query, b=button: b.setEnabled(bool(query)))
+
+        def next_node(label):
+            nodes = matches.get(label)
+            if not nodes:
+                metrics[label].setChecked(False)
+                self.notify("No matching nodes in the loaded tree")
+                return
+            current = tree.currentItem()
+            index = nodes.index(current) + 1 if current in nodes else 0
+            target = nodes[index % len(nodes)]
+            if target is current:
+                metrics[label].setChecked(True)
+            reveal(target)
+
         def select(item):
+            if doc.get("sensitive_source") and tabs.currentWidget() is not tree:
+                overview.setCurrentIndex(0)
+                shell.status.set_parts(["Waterfall"])
+                insp.note("Select the Tree tab to inspect raw request data.")
+                return
             data = item.data(0, Qt.UserRole) if item is not None else None
             if not data:
                 return
@@ -2779,9 +3002,14 @@ class QuickView(QWidget):
                     f".{p}" if str(p).isidentifier() else
                     "[" + json.dumps(p, ensure_ascii=False) + "]")
                 for p in parts)
-            insp.clear()
-            insp.section("Selection")
-            insp.field(selector, lambda: self._copy_text(selector, "Copied"))
+            ancestors = [item]
+            while ancestors[-1].parent() is not None:
+                ancestors.append(ancestors[-1].parent())
+            ancestors.reverse()
+            overview.setCurrentIndex(top_item.indexOfChild(ancestors[1]) + 1 if parts else 0)
+            labels = ["$"] + [f"[{p}]" if isinstance(p, int) else str(p) or '""' for p in parts]
+            insp.node_path(labels, selector, lambda i: reveal(ancestors[i]),
+                           lambda: self._copy_text(selector, "Copied"))
             insp.kv("Type", self.JSON_TYPE_LABEL.get(t, t))
             if t in ("object", "array"):
                 insp.kv("Keys" if t == "object" else "Items", f"{count:,}")
@@ -2791,27 +3019,57 @@ class QuickView(QWidget):
             insp.kv("Level", level)
             parent = item.parent()
             if parent is not None:
-                insp.kv("Siblings", f"{parent.childCount() - 1:,}")
-            insp.section("Value Types")
-            insp.bars([(self.JSON_TYPE_LABEL[k], by_type[k])
-                       for k in ("object", "array", "string", "number",
-                                 "boolean", "null") if k in by_type])
-            insp.section("Node Levels")
-            levels = {}
-            for lv, n in by_level.items():
-                try:
-                    lv = int(lv)
-                except ValueError:
-                    continue
-                name = f"Level {lv}" if lv < 3 else "Level 3+"
-                levels[name] = levels.get(name, 0) + n
-            insp.bars([(k, levels[k]) for k in sorted(levels)])
-            self._path_actions(insp, path)
+                size = parent.data(0, Qt.UserRole)[3] or parent.childCount()
+                insp.kv("Siblings", f"{size - 1:,}")
+                if t == "number" and size == parent.childCount():
+                    from statistics import mean
+
+                    index = parent.indexOfChild(item)
+                    numbers = [n for i, n in sibling_values.get(id(parent), ()) if i != index]
+                    if numbers:
+                        insp.note(f"min {min(numbers):.5g} · avg {mean(numbers):.5g} · max {max(numbers):.5g}")
+            actions = []
+            if parts and isinstance(parts[-1], str):
+                actions.append(("Copy Key", lambda: self._copy_text(parts[-1], "Key copied")))
+            if t == "object" and item.childCount():
+                label = "Copy Keys" if count == item.childCount() else "Copy Shown Keys"
+                actions.append((label, lambda: self._copy_text(
+                    "\n".join(item.child(i).text(0)[:-1] for i in range(item.childCount())), "Keys copied")))
+            elif t not in ("object", "array"):
+                text = value if t == "string" else scalar_text(t, value)
+                label = "Copy Excerpt" if t == "string" and text.endswith("…") else "Copy Value"
+                actions.append((label, lambda: self._copy_text(text, "Copied")))
+            insp.file_actions(actions)
+            for name, button in metrics.items():
+                button.setChecked(name in (self.JSON_TYPE_LABEL[t], f"Level {level}" if level < 3 else "Level 3+"))
             crumbs = " › ".join(["$"] + [str(p) for p in parts])
             shell.status.set_parts([html.escape(crumbs)], [doc.get("format") or "Valid JSON"])
 
-        tree.currentItemChanged.connect(lambda cur, _prev: select(cur))
-        select(tree.currentItem())
+        refresh = insp.dynamic_section("Selection", select)
+        insp.section("Value Types", hint="Select a type to jump to the next matching node")
+        metrics = insp.value_types(
+            [(label, by_type[k]) for k, label in self.JSON_TYPE_LABEL.items() if by_type.get(k)],
+            on_select=next_node)
+        insp.section("Node Levels", hint="Select a depth to jump to the next matching node")
+        levels = {}
+        for lv, n in by_level.items():
+            try:
+                lv = int(lv)
+            except ValueError:
+                continue
+            name = f"Level {lv}" if lv < 3 else "Level 3+"
+            levels[name] = levels.get(name, 0) + n
+        metrics.update(insp.bars(sorted(levels.items()), on_select=next_node, categories=True))
+        for button in metrics.values():
+            button.setCheckable(True)
+        total = sum(by_type.values())
+        details = [("Null Ratio", f"{by_type.get('null', 0) / total:.1%}")] if total else []
+        self._path_actions(insp, path, details=details)
+
+        tree.currentItemChanged.connect(lambda cur, _prev: refresh(cur))
+        if doc.get("sensitive_source"):
+            tabs.currentChanged.connect(lambda _: refresh(tree.currentItem()))
+        refresh(tree.currentItem())
         tree.setFocus()
 
     # ----------------------------------------------------------------- csv
@@ -2819,7 +3077,7 @@ class QuickView(QWidget):
     # column's statistics (renderers.delimited_table); the header draws them.
 
     def show_csv(self, path: str):
-        self.show_message("Loading preview…")
+        self._show_loading()
         self._size_for_text()
         state = {"shown": False}
 
@@ -2849,8 +3107,9 @@ class QuickView(QWidget):
         names = [str(n) for n in doc.get("names") or []]
         rows = doc.get("rows") or []
         columns = [c if isinstance(c, dict) else {} for c in doc.get("columns") or []]
-        shell = self._make_shell(self._file_icon(path), ("Table", "Source"),
-                                 "Table")
+        numeric = [c.get("type") in ("Integer", "Decimal") for c in columns[:len(names)]]
+        modes = ("Table", "Chart", "Source") if rows and any(numeric) else ("Table", "Source")
+        shell = self._make_shell(self._file_icon(path), modes, "Table")
         shell.mode_changed.connect(lambda m: self._set_mode(path, m))
         try:
             size = views.human_size(os.path.getsize(path))
@@ -2885,10 +3144,7 @@ class QuickView(QWidget):
             f"QTableWidget {{ background-color: {self.theme['bg']};"
             f" color: {self.theme['text_dim']}; border: none;"
             f" gridline-color: {self.theme['line']}; }}"
-            f"QTableWidget::item {{ padding: 0 8px;"
-            f" border-bottom: 1px solid {self.theme['line']}; }}"
-            f"QTableWidget::item:selected {{ background-color:"
-            f" {self.theme['sel_table']}; color: {self.theme['sel_text']}; }}"
+            f"QTableWidget::item {{ padding: 0 8px; }}"
             f"QHeaderView::section:vertical {{ color: {self.theme['text_muted']};"
             f" background-color: {self.theme['bg']}; border: none;"
             f" border-bottom: 1px solid {self.theme['line']};"
@@ -2896,7 +3152,6 @@ class QuickView(QWidget):
             f"QTableCornerButton::section {{ background-color: {self.theme['bg']};"
             f" border: none; border-right: 1px solid {self.theme['line']};"
             f" border-bottom: 1px solid {self.theme['line']}; }}")
-        numeric = [c.get("type") in ("Integer", "Decimal") for c in columns]
         for r, row in enumerate(rows):
             if not isinstance(row, list):
                 continue
@@ -2913,6 +3168,8 @@ class QuickView(QWidget):
         data_views.decorate(table, columns, SETTINGS)
         shell.set_body(table)
         data_views.split_source(shell, doc, SETTINGS)
+        if "Chart" in modes:
+            data_views.add_chart(shell, table, numeric)
 
         insp = shell.inspector
 
@@ -2924,6 +3181,9 @@ class QuickView(QWidget):
             insp.section("Column", f"{col + 1} of {len(names)}")
             insp.big(names[col], header.summary(col))
             data_views.table_controls(insp, table, col)
+            if st.get("empty") and st.get("filled"):
+                filled, empty = st["filled"], st["empty"]
+                insp.ratio("Filled", "Empty", filled, filled + empty)
             insp.kv("Filled", f"{st.get('filled', 0):,}")
             if st.get("empty"):
                 insp.kv("Empty", f"{st['empty']:,}", self.theme["warn"])
@@ -2939,9 +3199,7 @@ class QuickView(QWidget):
             elif st.get("top"):
                 insp.kv("Length", f"{st.get('min_len', 0)} to "
                         f"{st.get('max_len', 0)} characters")
-                insp.section("Most Common")
-                insp.bars([(str(v), int(n)) for v, n in st["top"]
-                           if isinstance(n, int)])
+            data_views.column_distribution(insp, table, col, st)
             insp.section("File")
             insp.kv("Delimiter", doc.get("delimiter"))
             insp.kv("Header row", "Yes" if doc.get("header") else "No")
@@ -2949,7 +3207,11 @@ class QuickView(QWidget):
             self._path_actions(insp, path)
 
         def moved(row, col, _pr=None, _pc=None):
-            describe(col)
+            if col != _pc:
+                if col >= 0 and table.isColumnHidden(col):
+                    table.showColumn(col)
+                    table.frozen.pin(table.frozen.count)
+                describe(col)
             means = []
             st = columns[col] if 0 <= col < len(columns) else {}
             if "mean" in st:
@@ -2969,7 +3231,7 @@ class QuickView(QWidget):
         table.setFocus()
 
     def _show_markdown_html(self, path: str):
-        self.show_message("Loading preview…")
+        self._show_loading()
         self._size_for_text()
         state = {"shown": False}
 
@@ -2997,6 +3259,46 @@ class QuickView(QWidget):
                 and path not in self._member_of and not os.path.islink(path)):
             request["second_path"] = os.path.dirname(path)
         self.render_request.start(path, request, on_frame, on_done)
+
+    def _markdown_stack(self, shell, path, view):
+        stack = shell.markdown_stack = QStackedWidget()
+        stack.addWidget(view)
+        shell.set_body(stack)
+        loading = QLabel("Loading preview…", alignment=Qt.AlignCenter)
+        stack.addWidget(loading)
+        delay = QTimer(stack, singleShot=True, interval=180)
+        delay.timeout.connect(lambda: stack.setCurrentWidget(loading))
+
+        def switch(mode):
+            if self._shell is not shell or self._editor:
+                return
+            source = mode == "Source"
+            if source == self._showing_source:
+                return
+            if self._find_op == "local":
+                self.close_find()
+            self._showing_source = source
+            if source:
+                self._source_kinds.add("markdown")
+                if self._code_view is None:
+                    delay.start()
+                    self.show_text(path, stack=stack)
+                    return
+                stack.setCurrentWidget(self._code_view)
+            else:
+                self._source_kinds.discard("markdown")
+                if self._code_view is None:
+                    self.render_request.cancel()
+                    self._active_reader = None
+                delay.stop()
+                stack.setCurrentWidget(view)
+            if self._code_view is not None:
+                self._wrap_btn.setVisible(source)
+                shell.status.setVisible(source)
+
+        stack.currentChanged.connect(delay.stop)
+        shell.mode_changed.connect(switch)
+        return stack
 
     def _build_markdown_web(self, path: str, doc: dict):
         import base64
@@ -3105,11 +3407,25 @@ class QuickView(QWidget):
                 )
             notes_ui.show_note(self, path, view, doc, scroll)
             shell = self._shell
+            if os.path.splitext(path)[1].lower() in MARKDOWN_EXTENSIONS:
+                def code_block(index):
+                    page.runJavaScript(f"""
+                        (() => {{
+                            const blocks = document.querySelectorAll('details.code-block');
+                            const block = blocks[{index} % blocks.length];
+                            if (block) {{
+                                block.open = true;
+                                block.scrollIntoView({{block:'start'}});
+                            }}
+                        }})()
+                    """, world)
+
+                developer.markdown_controls(self, shell, doc, code_block)
+            self._path_actions(shell.inspector, path)
             return
 
         shell = self._make_shell(self._file_icon(path), ("Formatted", "Source"), "Formatted")
-        shell.mode_changed.connect(lambda m: self._set_mode(path, m))
-        shell.set_body(view)
+        self._markdown_stack(shell, path, view)
 
         stats = doc.get("stats") or {}
         words = stats.get("words")
@@ -3495,7 +3811,7 @@ class QuickView(QWidget):
 
     def open_find(self):
         if self._shell and isinstance(self._shell.body(), navigation.TreeMap):
-            self._shell.activate_mode("List")
+            self._show_folder_listing()
         if self._find_bar is None:
             if self._search_target() is None:
                 return
@@ -3525,17 +3841,21 @@ class QuickView(QWidget):
         self._find_label.setText("")
 
     def _build_find_bar(self) -> QWidget:
+        from qv.preview import action_ui
+
         bar = QWidget()
         row = QHBoxLayout(bar)
         row.setContentsMargins(14, 8, 14, 0)
-        row.setSpacing(8)
+        row.setSpacing(6)
         self._find_input = QLineEdit()
+        self._find_input.setClearButtonEnabled(True)
         self._find_input.setPlaceholderText("Find in document…")
         self._find_input.setAccessibleName("Find in Document")
         self._find_input.setStyleSheet(
             "QLineEdit {{ background:{surface_alt}; color:{text};"
             " border:1px solid {input_border}; border-radius:{radius_btn};"
-            " padding:5px 8px; }}".format(**self.theme)
+            " padding:5px 8px; }}"
+            "QLineEdit:focus {{ border-color:{ring}; }}".format(**self.theme)
         )
         # The nav shortcuts are single keys and outrank this field's own key
         # events, so they are off precisely while it holds focus.
@@ -3551,21 +3871,23 @@ class QuickView(QWidget):
         )
         self._find_label = QLabel("")
         self._find_label.setStyleSheet(f"color:{self.theme['text_faint']};")
-        prev_btn = QPushButton()
-        next_btn = QPushButton("›")
-        close_btn = QPushButton()
-        for b, name, fn in (
-            (prev_btn, "Previous Match", lambda: self._find_step(-1)),
-            (next_btn, "Next Match", lambda: self._find_step(+1)),
-            (close_btn, "Close Find", self.close_find),
+        prev_btn = action_ui.FramedButton(radius=4)
+        next_btn = action_ui.FramedButton(radius=4)
+        close_btn = action_ui.FramedButton(radius=4)
+        for b, name, icon_name, fn in (
+            (prev_btn, "Previous Match", "chevron-left", lambda: self._find_step(-1)),
+            (next_btn, "Next Match", "chevron-right", lambda: self._find_step(+1)),
+            (close_btn, "Close Find", "x", self.close_find),
         ):
             b.setAccessibleName(name)
             b.setToolTip(name)
-            b.setFixedWidth(28)
+            b.setIcon(theme.icon(icon_name, self.theme["text"]))
+            b.setIconSize(QSize(14, 14))
+            b.setFixedSize(26, 26)
             b.setStyleSheet(
                 "QPushButton {{ background:{surface_alt}; color:{text};"
                 " border:1px solid {input_border};"
-                " border-radius:{radius_btn}; padding:4px; }}"
+                " border-radius:{radius_btn}; padding:0; }}"
                 "QPushButton:hover {{ background:{input_hover}; }}"
                 .format(**self.theme)
             )
@@ -3818,7 +4140,7 @@ class QuickView(QWidget):
         """
         if lay is None:
             self._clear_widgets()
-            self.show_message("Loading preview…")
+            self._show_loading()
             self._pdf_labels = []
         # got: frames received, which is what fixes a page's number;
         # shown: pages actually on screen. They differ when a page fails to
@@ -3928,28 +4250,11 @@ class QuickView(QWidget):
             max_h = int(avail.height() * 0.65)
         else:
             surface = None
-            art = media_tools.AlbumArt(self._file_icon(path).pixmap(144, 144), SETTINGS["artwork_blur"])
-            art.setObjectName("albumArt")
+            audio_box, art, audio_title, audio_sub = media_tools.audio_cover(
+                self._file_icon(path).pixmap(144, 144), SETTINGS["artwork_blur"], self.theme)
             art.setVisible(SETTINGS.get("media_artwork", "on") == "on")
-            audio_title = QLabel()
-            audio_title.setAlignment(Qt.AlignCenter)
-            audio_title.setStyleSheet(
-                f"color: {self.theme['text_bright']}; font-size: 15px; font-weight: 600;")
-            audio_sub = QLabel("")
-            audio_sub.setAlignment(Qt.AlignCenter)
-            audio_sub.setStyleSheet(
-                f"color: {self.theme['text_faint']}; font-size: 12px;")
-            for label in (audio_title, audio_sub):
-                label.setTextFormat(Qt.PlainText)
-                label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
             audio_title.setText(os.path.basename(path))
-            audio_box = QWidget()
-            abox = QVBoxLayout(audio_box)
-            abox.setContentsMargins(24, 24, 24, 12)
-            abox.setSpacing(8)
-            abox.addWidget(art, 1)
-            abox.addWidget(audio_title)
-            abox.addWidget(audio_sub)
+            abox = audio_box.layout()
             lay.addWidget(audio_box, 1)
             # Audio still needs a frame budget for cover art the decoder may
             # emit; keep it small.
@@ -3963,6 +4268,7 @@ class QuickView(QWidget):
         play_btn, loop_btn, mute_btn = QPushButton(), QPushButton(), QPushButton()
         for button in (play_btn, loop_btn, mute_btn):
             button.setObjectName("tocBtn")
+            button.setFlat(True)
             button.setFixedSize(36, MEDIA_BUTTON_H)
             button.setIconSize(QSize(18, 18))
         loop_btn.setCheckable(True)
@@ -4018,9 +4324,18 @@ class QuickView(QWidget):
         if insights:
             modes += (cue_mode,)
         shell = self._make_shell(self._file_icon(path), modes, "Play")
+        analysis = None
         if "Storyboard" in modes or "Spectrogram" in modes:
-            stack.addWidget(media_tools.Analysis(path, command, slider, video, shell,
-                                                SETTINGS["storyboard_columns"], SETTINGS["storyboard_interval"]))
+            analysis = media_tools.Analysis(path, command, slider, video, shell,
+                                            SETTINGS["storyboard_columns"], SETTINGS["storyboard_interval"])
+            stack.addWidget(analysis)
+        if insights and not video:
+            shell.audio_cues = media_tools.CuePoints(slider, self.theme)
+            shell.audio_cues.attach(shell.inspector)
+            for view in (timeline, analysis):
+                if view:
+                    view.cues = shell.audio_cues
+                    shell.audio_cues.changed.connect(view.update)
         if insights:
             shell.cues = media_inspector.Cues(self)
             shell.set_mode_visible(cue_mode, False)
@@ -4034,7 +4349,7 @@ class QuickView(QWidget):
             size = None
         shell.bar.set_stats([("Size", size)])
         if not video:
-            self.set_panel_size(860, 570)
+            self.set_panel_size(1060, 720)
 
         def fmt(ms):
             s = max(int(ms), 0) // 1000
@@ -4081,8 +4396,17 @@ class QuickView(QWidget):
                 subtitle.setText(text)
                 subtitle.setVisible(bool(text))
 
+        clip_end = None
+
         def on_position(msg):
+            nonlocal clip_end
             p = msg.get("position", 0)
+            if clip_end is not None and p >= clip_end:
+                p = clip_end
+                clip_end = None
+                self.media.send({"t": "pause"})
+                state["playing"] = False
+                show_play_state(False)
             if slider.isSliderDown():
                 # Mid-drag: the player is still reporting where it was, and
                 # writing that back would drag the handle out from under the
@@ -4099,9 +4423,14 @@ class QuickView(QWidget):
             time_lbl.setText(f"{fmt(p)} / {fmt(state['duration'])}")
             if timeline is not None and not video:
                 timeline.update()
+            if analysis is not None and not video:
+                analysis.update()
 
         def on_eof(_msg=None):
-            if state["loop"]:
+            nonlocal clip_end
+            if clip_end is not None:
+                clip_end = None
+            elif state["loop"]:
                 self.media.send({"t": "seek", "position": 0})
                 self.media.send({"t": "play"})
                 state["playing"] = True
@@ -4127,6 +4456,8 @@ class QuickView(QWidget):
         )
 
         def toggle():
+            nonlocal clip_end
+            clip_end = None
             state["playing"] = not state["playing"]
             self.media.send({"t": "play" if state["playing"] else "pause"})
             show_play_state(state["playing"])
@@ -4162,8 +4493,27 @@ class QuickView(QWidget):
         mute_btn.clicked.connect(toggle_mute)
 
         def seek(p):
+            nonlocal clip_end
+            clip_end = None
             on_position({"position": p})
             self.media.send({"t": "seek", "position": p})
+
+        def play_clip(start, end):
+            nonlocal clip_end
+            seek(start)
+            clip_end = end
+            self.media.send({"t": "play"})
+            state["playing"] = True
+            show_play_state(True)
+
+        if command and not video:
+            clip = media_tools.ClipRange(self, path, command, slider, controls, lay, play_clip)
+            if hasattr(shell, "audio_cues"):
+                shell.audio_cues.clip = clip
+            if timeline:
+                timeline.clip = clip
+                for field in (clip.start, clip.end):
+                    field.timeChanged.connect(lambda: timeline.update())
 
         slider.valueChanged.connect(seek)
         self._media_controls = {
@@ -4381,6 +4731,8 @@ class QuickView(QWidget):
                         continue
                     if info.get(key):
                         insp.kv(label, info[key])
+            if hasattr(shell, "audio_cues"):
+                shell.audio_cues.attach(insp)
             if data:
                 n, st = data
                 stream_type = st["type"].title()
@@ -4418,6 +4770,8 @@ class QuickView(QWidget):
                         pass
                 if st.get("bit_rate") and str(st["bit_rate"]).isdigit():
                     insp.kv("Bit Rate", f"{int(st['bit_rate']) // 1000:,} kb/s")
+                if st["type"] == "audio":
+                    media_inspector.audio_details(self, insp, st, chapters)
             insp.section("Container")
             insp.kv("Format", info.get("format") or "—")
             if duration:
@@ -4439,7 +4793,8 @@ class QuickView(QWidget):
                     for i, c in enumerate(chapters[:60])])
             if attachments and not cover_only:
                 insp.section("Attachments", str(len(attachments)))
-                insp.items([(None, a.get("filename") or a.get("codec") or "cover",
+                insp.items([(self._file_icon(a.get("filename") or "file"),
+                             a.get("filename") or a.get("codec") or "cover",
                              a.get("mimetype") or "", None)
                             for a in attachments[:20]])
             self._path_actions(insp, path)
@@ -4480,15 +4835,18 @@ class QuickView(QWidget):
             return "Formatted"
         return self.RENDERED_MODES.get(self.current_kind)
 
-    def show_text(self, path: str, *, warning=None, log_page=None, language=None):
+    def show_text(self, path: str, *, warning=None, log_page=None, language=None, stack=None):
+        from qv.preview import build_inspector, launch
+
+        build_identity = None
+        if build_inspector.kind_of(os.path.basename(path)) == "Makefile":
+            build_identity = launch._identity(self, path)
         # Falling back to source must not change the preference for the next file.
         self._showing_source = True
-        self.show_message("Loading preview…")
-        # Size the window now, not when the text lands. show_message() sizes
-        # the panel for a short message, and a window that is mapped small
-        # and resized a moment later can keep the small size on Wayland —
-        # which is what made the first open of a text file look cramped.
-        self._size_for_text()
+        if stack is None:
+            # Size before mapping. Wayland can retain the loading card's smaller size.
+            self._show_loading()
+            self._size_for_text()
         state = {"shown": False}
 
         def on_frame(payload: bytes):
@@ -4517,11 +4875,12 @@ class QuickView(QWidget):
             except (ValueError, TypeError, KeyError):
                 log.warning("text worker sent a malformed payload: %s", path)
                 return
-            self._clear_widgets()
+            if stack is None:
+                self._clear_widgets()
             if request.get("language"):
                 doc["match"] = f"Open As ({scope})"
             recolour = self._show_text_widget(text, spans, styles, path=path, info=doc,
-                                              warning=warning)
+                                              warning=warning, source_stack=stack, build_identity=build_identity)
             if doc.get("engine") == "pending":
                 state["recolour"] = recolour
             state["shown"] = True
@@ -4537,7 +4896,7 @@ class QuickView(QWidget):
                     self._clear_widgets()
                     self.show_message("Could not read the binary header.")
                 else:
-                    self.show_text_direct(path, warning=warning)
+                    self.show_text_direct(path, warning=warning, stack=stack)
 
         request = self._text_request(path)
         if self.current_kind == "text":
@@ -4569,7 +4928,7 @@ class QuickView(QWidget):
                                             QColor(self.theme["bg"]).lightness() < 128)
         return request
 
-    def show_text_direct(self, path: str, *, warning=None):
+    def show_text_direct(self, path: str, *, warning=None, stack=None):
         """The unhighlighted fallback: read the bytes here, off the event
         loop. No parser is involved (plain bytes, capped at 1 MiB), but a
         file on a stalled NFS or FUSE mount would freeze the window and the
@@ -4584,9 +4943,11 @@ class QuickView(QWidget):
                 self.show_message(error)
                 return
             truncated = len(data) > TEXT_PREVIEW_LIMIT
-            text = data[:TEXT_PREVIEW_LIMIT].decode("utf-8", errors="replace")
-            self._clear_widgets()
-            self._show_text_widget(text, path=path, warning=warning,
+            encoding = "utf-16" if data.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+            text = data[:TEXT_PREVIEW_LIMIT].decode(encoding, errors="replace")
+            if stack is None:
+                self._clear_widgets()
+            self._show_text_widget(text, path=path, warning=warning, source_stack=stack,
                                    info={"truncated": truncated})
 
         # Every in-flight reader is held, not just the newest: previewing a
@@ -4603,7 +4964,7 @@ class QuickView(QWidget):
         self.set_panel_size(int(avail.width() * 0.5), int(avail.height() * 0.75))
 
     def _show_text_widget(self, text: str, spans=(), styles=(), path=None,
-                          info=None, warning=None):
+                          info=None, warning=None, source_stack=None, build_identity=None):
         if path is None:
             # Text that is not a file of its own (an office document's
             # extracted words): the plain view, no stats to show.
@@ -4616,28 +4977,53 @@ class QuickView(QWidget):
             self.content.addWidget(edit)
             self._size_for_text()
             return
+        from qv.documents import source_info
         info = info or {}
+        private_key = info.get("private_key") is True or source_info.has_private_key(text)
+        if private_key or str(path).lower().endswith(".pub"):
+            key = {} if private_key else source_info.public_key(text)
+            if key and not info.get("truncated"):
+                return developer.public_key_card(self, path, key)
+            elif private_key:
+                text = "Private key contents hidden."
+            else:
+                text = "Unrecognised SSH public key.\nFile contents hidden."
+            info = {}
+            spans = styles = ()
         stats = info.get("stats") or {}
         rendered = self._rendered_mode()
         cues = info.get("cues") or []
         formatted = not rendered and bool(cues or info.get("lexer") or (spans and styles))
-        modes = (rendered or "Formatted", "Source") if rendered or formatted else ()
+        modes = (rendered or "Formatted", "Source") if rendered or cues else ()
         self._showing_source = not formatted
-        from qv.documents import source_info
         folds = source_info.validate(info, text.count("\n") + 1)
+        report = None
+        if (self.current_kind == "text" and not private_key and not cues and source_stack is None
+                and SETTINGS["code_insights"] == SETTINGS["enhanced_previews"] == "on"):
+            from qv.preview import build_inspector
+            if build_inspector.kind_of(os.path.basename(path)):
+                report = build_inspector.analyze(os.path.basename(path), text)
+        has_report = bool(report and report["outline"])
         structure = formatted and not cues and any(
             info[k] for k in ("symbols", "imports", "tasks", "colours"))
         root = None
         if structure:
             modes += ("Structure",)
+        if has_report:
+            report_mode = "Overview" if structure else "Structure"
+            modes += (report_mode,)
         if (formatted and not cues and self.current_kind == "text"
                 and SETTINGS["project_preview"] == SETTINGS["enhanced_previews"] == "on"):
             from qv.documents import project_view
             root = project_view.root_for(path)
             if root:
                 modes += ("Changes",)
-        shell = self._make_shell(self._file_icon(path), modes, "Formatted" if formatted else "Source")
-        if rendered:
+        source_mode = "Formatted" if formatted else "Source"
+        if structure or root or has_report:
+            modes = (source_mode, *modes)
+        shell = self._shell if source_stack is not None else self._make_shell(
+            self._file_icon(path), modes, "Formatted" if formatted else "Source")
+        if rendered and source_stack is None:
             shell.mode_changed.connect(lambda m: self._set_mode(path, m))
         rules = developer.profiles(SETTINGS.get("code_profiles"))
         lexer = info.get("lexer")
@@ -4653,7 +5039,9 @@ class QuickView(QWidget):
             edit.setLineWrapMode(QPlainTextEdit.NoWrap)
         if spans and styles:
             self._paint_spans(edit, spans, styles)
-        if cues:
+        if source_stack is not None:
+            source_stack.addWidget(edit)
+        elif cues:
             stack = QStackedWidget()
             table = QTreeWidget()
             table.setHeaderLabels(["Start", "End", "Dialogue"])
@@ -4670,7 +5058,7 @@ class QuickView(QWidget):
             stack.addWidget(cue_panel)
             stack.addWidget(edit)
             shell.set_body(stack)
-        elif structure or root:
+        elif structure or root or has_report:
             stack = QStackedWidget()
             stack.addWidget(edit)
             shell.set_body(stack)
@@ -4690,10 +5078,11 @@ class QuickView(QWidget):
             shell.set_body(edit)
         self._code_view = edit
         edit.language = info.get("lexer")
+        edit.private_key = private_key
         edit.truncated = bool(info.get("truncated"))
         edit.match_rule = info.get("match")
         edit.setContextMenuPolicy(Qt.NoContextMenu)
-        if self.current_kind == "text":
+        if self.current_kind == "text" and not private_key:
             from qv.preview.launch import script
             script(self, shell, path, text)
         wrap = shell.bar.add_button("", "Wrap Long Lines", checkable=True, first=True)
@@ -4701,11 +5090,24 @@ class QuickView(QWidget):
         wrap.setChecked(self._word_wrap)
         wrap.toggled.connect(lambda on: on != self._word_wrap and self._toggle_wrap())
         self._wrap_btn = wrap
-        if formatted:
+        if source_stack is not None:
+            source_stack.setCurrentWidget(edit)
+
+            def position():
+                cursor = edit.textCursor()
+                shell.status.set_parts(
+                    [f"Line <b>{cursor.blockNumber() + 1:,}</b>, column {cursor.positionInBlock() + 1}"],
+                    ["Truncated" if edit.truncated else ""],
+                )
+
+            edit.cursorPositionChanged.connect(position)
+            position()
+            return lambda engine, ranges, palette: self._paint_spans(edit, ranges, palette)
+        if formatted or has_report:
             wrap.setVisible(not cues)
 
             def change_style(mode):
-                if structure or root:
+                if structure or root or has_report:
                     if root:
                         shell.bar._icon.setPixmap(project_view.git_icon().pixmap(22)
                                                   if mode == "Changes" else self._file_icon(path).pixmap(18))
@@ -4722,6 +5124,9 @@ class QuickView(QWidget):
                                 ("Previous Change", lambda: jump_change(-1)),
                                 ("Next Change", lambda: jump_change(1)),
                             ], None)
+                    if has_report and mode == report_mode and mode not in panels:
+                        from qv.preview import structure_pages
+                        panels[mode] = stack.addWidget(structure_pages.page(self, shell, report, go_to_symbol))
                     stack.setCurrentIndex(panels.get(mode, 0))
                     wrap.setVisible(stack.currentWidget() is edit)
                     shell.status.setVisible(stack.currentWidget() is edit)
@@ -4733,12 +5138,6 @@ class QuickView(QWidget):
                     timeline.setVisible(not self._showing_source)
                     wrap.setVisible(self._showing_source)
                     shell.status.setVisible(self._showing_source)
-                elif self._showing_source:
-                    cursor = QTextCursor(edit.document())
-                    cursor.select(QTextCursor.Document)
-                    cursor.setCharFormat(QTextCharFormat())
-                else:
-                    self._paint_spans(edit, spans, styles)
                 where()
 
             shell.mode_changed.connect(change_style)
@@ -4749,9 +5148,12 @@ class QuickView(QWidget):
             st = None
         language = info.get("lexer") or self.mime_db.mimeTypeForFile(
             path).comment()
+        reading = info.get("reading")
+        if isinstance(reading, dict):
+            language = "Git Ignore" if "Rules" in reading else "Licence" if "Licence" in reading else "Plain Text"
         lines = stats.get("lines", text.count("\n") + 1)
         shell.bar.set_stats([
-            ("Language", language),
+            ("Format" if reading else "Language", language),
             ("Cues", len(cues) or None),
             ("Lines", f"{lines:,}"),
             ("Encoding", stats.get("encoding")),
@@ -4773,16 +5175,72 @@ class QuickView(QWidget):
                 "shown. Open the file to see the rest.", "info")
 
         def go_to_symbol(line):
-            if (structure or root) and stack.currentWidget() is not edit:
-                shell.activate_mode("Formatted")
+            if (structure or root or has_report) and stack.currentWidget() is not edit:
+                shell.activate_mode(source_mode)
+                edit.setFocus()
             edit.go_to_line(line)
 
         insp = shell.inspector
+        developer.reading_controls(self, shell, edit, info, go_to_symbol)
+        build_kind = None
+        if report:
+            shell.build_identity = build_identity or ()
+            build_kind = build_inspector.attach(self, shell, path, text, go_to_symbol, report=report)
         if info.get("log_page"):
             from qv.preview.developer import log_controls
             log_controls(self, shell, edit, path, info["log_page"])
         outline = info["outline"]
-        if outline:
+        facts = info.get("facts")
+        if isinstance(facts, dict) and facts:
+            insp.section("Script")
+            insp.kv("Lines", f"{lines:,}")
+            targets = info.get("fact_lines")
+            for key in ("Classes", "Functions", "Imports", "Entry Point", "Interpreter"):
+                if type(facts.get(key)) not in (int, str):
+                    continue
+                value = str(facts[key])[:256]
+                line = targets.get(key) if isinstance(targets, dict) else None
+                if type(line) is int and 1 <= line <= edit.blockCount():
+                    insp.items([(None, key, value, lambda n=line: go_to_symbol(n))])
+                else:
+                    insp.kv(key, value)
+            if "Interpreter" in facts and st:
+                insp.kv("Executable", "Yes" if os.access(path, os.X_OK) else "No")
+            functions = [(line, name.partition("(")[0]) for kind, name, line, _ in outline
+                         if kind in ("F", "f")]
+            if functions and not build_kind and len(functions) == facts.get("Functions"):
+                def next_function():
+                    current = edit.textCursor().blockNumber() + 1
+                    go_to_symbol(next((n for n, _ in functions if n > current), functions[0][0]))
+
+                names = "\n".join(name for _, name in functions)
+                insp.file_actions([("Next Function", next_function),
+                                   ("Copy Functions", lambda: self._copy_text(names, "Names copied"))])
+        if structure:
+            def open_group(group):
+                shell.activate_mode("Structure")
+                group.setExpanded(True)
+                tree.setCurrentItem(group.child(0))
+                tree.scrollToItem(group)
+                tree.setFocus()
+
+            insp.section("Structure", hint="Browse a group, then press Enter to jump to a line")
+            icons = {"Symbols": "blocks", "Imports": "package", "Tasks": "circle-check", "Colours": "palette"}
+            for i in range(tree.topLevelItemCount()):
+                group = tree.topLevelItem(i)
+                title = group.text(0)
+                icon = theme.icon(icons[title], self.theme["text_soft"])
+                group.setIcon(0, icon)
+                insp.items([(icon, title, f"{group.childCount():,}", lambda g=group: open_group(g))])
+        elif not facts and (info["symbols"] or info["imports"] or info["tasks"]):
+            insp.section("Code")
+            for key in ("symbols", "imports", "tasks"):
+                if info[key]:
+                    insp.kv(key.title(), len(info[key]))
+        if info["colours"] and str(path).lower().endswith(".css"):
+            palette = "\n".join(dict.fromkeys(row[1] for row in info["colours"]))
+            insp.file_actions([("Copy Colours", lambda: self._copy_text(palette, "Colours copied"))])
+        if outline and not info.get("reading") and not build_kind:
             levels = sorted({o[3] for o in outline if isinstance(o[3], int)})
             sections = all(row[0] == "§" for row in outline)
             insp.section("Sections" if sections else "Outline",
@@ -4905,9 +5363,15 @@ class QuickView(QWidget):
 
     def toggle_mode(self):
         path = self.current_path
-        if not path:
+        if not path or self._editor:
             return
-        if self.current_kind == "office":
+        if hasattr(self._shell, "markdown_stack"):
+            self._shell.activate_mode("Formatted" if self._showing_source else "Source")
+            return
+        reveal_har = False
+        if self.current_kind == "json" and path.lower().endswith(".har"):
+            reveal_har = not self._showing_source
+        elif self.current_kind == "office":
             self._office_text = not self._office_text
             cached = self._office_doc
             if cached and cached[0] == path:
@@ -4918,7 +5382,20 @@ class QuickView(QWidget):
         else:
             self._source_kinds.add(self.current_kind)
         self._lock_panel_size = True
-        self.show_file(path, apply_view_rule=False)
+        previous = self._shell
+        if previous:
+            self.content.removeWidget(previous)
+        self.show_file(path, activate=False, apply_view_rule=False, reveal_har=reveal_har)
+        if not previous:
+            return
+        card = self.content.currentWidget()
+        if not card or card.objectName() != "previewLoading":
+            previous.deleteLater()
+            return
+        previous.setEnabled(False)
+        self.content.addWidget(previous)
+        self.content.setCurrentWidget(previous)
+        QTimer.singleShot(180, previous, previous.deleteLater)
 
     def _ensure_web_profile(self):
         from PySide6.QtWebEngineCore import (
@@ -5001,7 +5478,7 @@ class QuickView(QWidget):
         if is_dir:
             return QIcon.fromTheme("folder", self.style().standardIcon(QStyle.SP_DirIcon))
         mime = self.mime_db.mimeTypeForFile(name, QMimeDatabase.MatchExtension)
-        icon = QIcon.fromTheme(mime.iconName())
+        icon = theme.file_icon(name, mime.name()) or QIcon.fromTheme(mime.iconName())
         if icon.isNull():
             icon = QIcon.fromTheme(mime.genericIconName())
         if icon.isNull():
@@ -5061,20 +5538,22 @@ class QuickView(QWidget):
 
         if SETTINGS["folder_remember"] == "on":
             self._folder_mode, self._folder_zoom = gallery.layout(path, SETTINGS)
+        modes = tuple(m for m in gallery.MODES if SETTINGS["folder_view_" + m.lower()] == "on") or ("Grid",)
+        if self._folder_mode != "Auto" and self._folder_mode not in modes:
+            default = SETTINGS["folder_mode"].title()
+            self._folder_mode = default if default == "Auto" or default in modes else modes[0]
         mode = self._folder_mode
-        photos = [i for i, (name, directory, *_) in enumerate(listed)
+        photos = [name for name, directory, *_ in listed
                   if not directory and _guess_mime(name).startswith("image/")
                   and not config.sensitive(name, SETTINGS)]
         if mode == "Auto":
             files = sum(not entry[1] for entry in listed)
             mode = "Grid" if len(photos) * 2 > files else "List"
-        shell = self._make_shell(self._file_icon(path, True), gallery.MODES, mode)
+            if mode not in modes:
+                mode = modes[0]
+        shell = self._make_shell(self._file_icon(path, True), modes, mode)
         if extra_formats._repository_root(path):
-            from qv.documents.project_view import git_icon
-            git = shell.bar.add_button("Git", "Repository")
-            git.setIcon(git_icon())
-            git.setFixedWidth(58)
-            git.clicked.connect(lambda: extra_formats._show_repository(self, path))
+            extra_formats.repository_toggle(self, shell, path)
         stats = [("Items", f"{len(entries):,}"), ("Folders", f"{folders:,}"),
                  ("Size", "…"), ("Kinds", top_kinds or "—"),
                  ("Modified", modified)]
@@ -5092,6 +5571,23 @@ class QuickView(QWidget):
         gallery.controls(self, shell, SETTINGS, photos)
 
         self._folder_entries = (path, listed, stats, status_left)
+
+        def filter_folder():
+            if self._shell is shell:
+                mode = shell.current_mode
+                if mode in ("Treemap", *gallery.LEVEL_VIEWS):
+                    self._show_folder_listing()
+                else:
+                    self._set_folder_mode(path, mode)
+
+        shell.file_types = {name: views.category_of(name, _guess_mime(name), directory)
+                            for name, directory, *_ in listed}
+        shell.nested_types = {}
+        shell.filters = navigation.FileFilters(self, set(shell.file_types.values()), filter_folder)
+        if listed:
+            self._add_browse(shell.filters)
+        else:
+            shell.filters.hide()
         self._build_folder_body(path)
         self._folder_inspector(path, None)
 
@@ -5099,6 +5595,18 @@ class QuickView(QWidget):
         scanner.done.connect(self._folder_scanned)
         self._folder_scan = scanner
         QThreadPool.globalInstance().start(scanner.run)
+
+    def _show_folder_listing(self):
+        modes = self._shell.available_modes
+        for mode in ("List", *modes):
+            if mode in modes and mode not in ("Treemap", *gallery.LEVEL_VIEWS):
+                self._shell.activate_mode(mode)
+                return
+        self.notify("Enable a folder listing in Settings to search files.")
+
+    def _add_browse(self, filters):
+        key = config.secondary_key(SETTINGS, "Ctrl+B") if self.isWindow() else ""
+        self._shell.browse = navigation.BrowsePopup(self._shell, filters, key)
 
     def _set_folder_mode(self, path: str, mode: str):
         self._folder_mode = mode
@@ -5109,6 +5617,8 @@ class QuickView(QWidget):
             self._build_folder_body(path)
 
     def _build_folder_body(self, path: str):
+        if preview := getattr(self._folder_view, "preview", None) or getattr(self._shell, "file_preview", None):
+            preview.stop()
         _p, listed, _stats, _left = self._folder_entries
         shell = self._shell
         if self._thumb_job is not None:
@@ -5120,11 +5630,13 @@ class QuickView(QWidget):
             legend = shell._side
             shell.set_side(shell.inspector)
             legend.deleteLater()
-        chart = shell.current_mode in ("Treemap", "Sunburst")
+        hierarchical = shell.current_mode in gallery.LEVEL_VIEWS
+        chart = hierarchical or shell.current_mode == "Treemap"
         shell.zoom.setVisible(not chart)
-        if shell.current_mode == "Sunburst":
+        if hierarchical:
             from qv.preview.sunburst import Sunburst
-            view = Sunburst(lambda name: self._open_folder_child(os.path.join(path, name)), self.theme)
+            view = Sunburst(lambda name: self._open_folder_child(os.path.join(path, name)),
+                            self.theme, icicle=shell.current_mode == "Icicle")
             shell.set_side(view.legend)
             if self._folder_sizes is not None:
                 view.set_sizes(self._folder_sizes, self._folder_levels)
@@ -5133,12 +5645,19 @@ class QuickView(QWidget):
             if self._folder_sizes is not None:
                 view.set_sizes(self._folder_sizes)
         else:
+            query = shell.filters.name.text().casefold()
+            types = shell.filters.types
+            if query or types:
+                listed = [entry for entry in listed if query in entry[0].casefold()
+                          and (not types or shell.file_types[entry[0]] in types
+                               or not types.isdisjoint(shell.nested_types.get(entry[0], ())))]
             view = self._folder_items(path, listed)
         if shell.current_mode == "Filmstrip":
             body = QWidget()
             layout = QVBoxLayout(body)
             layout.setContentsMargins(0, 0, 0, 0)
-            preview = navigation.FolderPeek(view, PreviewRequest(self), SETTINGS["media_artwork"] == "on", shell)
+            from qv.preview.filmstrip import FilmPreview
+            preview = view.preview = FilmPreview(self, view)
             layout.addWidget(preview, 1)
             layout.addWidget(view)
             shell.set_body(body)
@@ -5146,7 +5665,7 @@ class QuickView(QWidget):
             shell.set_body(view)
             if not chart and SETTINGS["folder_preview"] == "on":
                 navigation.FolderPeek(view, PreviewRequest(self), SETTINGS["media_artwork"] == "on", shell)
-            elif shell.current_mode != "Sunburst" and SETTINGS["hover_previews"] == "on":
+            elif not hierarchical and SETTINGS["hover_previews"] == "on":
                 navigation.FolderPeek(view, PreviewRequest(self), SETTINGS["media_artwork"] == "on")
         if chart:
             self._folder_view = None
@@ -5161,7 +5680,7 @@ class QuickView(QWidget):
         self._zoom_folder(self._folder_zoom)
         view.setFocus()
 
-    def _folder_items(self, path, listed):
+    def _folder_items(self, path, listed, *, nested_tree=False):
         # Resolve theme icons and translated labels once per MIME type in this view.
         types = {}
 
@@ -5171,14 +5690,21 @@ class QuickView(QWidget):
                 return self._file_icon("script.sh"), language + " Script", False
             mime = None if is_dir else self.mime_db.mimeTypeForFile(name, QMimeDatabase.MatchExtension)
             key = "inode/directory" if is_dir else mime.name()
-            if key not in types:
-                types[key] = (self._file_icon(name, is_dir), "Folder" if is_dir else mime.comment(),
+            cache_key = (key, None if is_dir else theme.file_icon(name, key))
+            if cache_key not in types:
+                types[cache_key] = (self._file_icon(name, is_dir), "Folder" if is_dir else mime.comment(),
                               key.startswith("image/"))
-            return types[key]
+            return types[cache_key]
 
-        back, self._folder_select = self._folder_select, None
-        if self._shell.current_mode in ("List", "Tree"):
-            is_tree = self._shell.current_mode == "Tree"
+        def repository(folder):
+            return (SETTINGS["project_preview"] == "on" and not config.sensitive(folder, SETTINGS)
+                    and not os.path.islink(folder) and extra_formats._repository_root(folder))
+
+        back = None
+        if not nested_tree:
+            back, self._folder_select = self._folder_select, None
+        if nested_tree or self._shell.current_mode in ("List", "Tree"):
+            is_tree = nested_tree or self._shell.current_mode == "Tree"
             view = QTreeWidget()
             view.setColumnCount(4)
             view.setHeaderLabels(["Name", "Size", "Kind", "Modified"])
@@ -5204,6 +5730,10 @@ class QuickView(QWidget):
                     item.setData(3, views.SORT_ROLE, mtime or 0)
                     item.setIcon(0, icon)
                     full = os.path.join(base_path, name)
+                    if is_dir and repository(full):
+                        from qv.documents.project_view import git_icon
+                        item.setIcon(2, git_icon())
+                        item.setText(2, "Git Repository")
                     item.setData(0, Qt.UserRole, full)
                     if name.startswith(".") and SETTINGS["dim_hidden"] == "on":
                         item.setForeground(0, QColor(self.theme["text_faint"]))
@@ -5229,6 +5759,10 @@ class QuickView(QWidget):
                         sub_entries, _ = self._list_folder(subpath, nested=True)
                     except OSError:
                         return
+                    selected = self._shell.filters.types if hasattr(self._shell, "filters") else ()
+                    if selected:
+                        sub_entries = [entry for entry in sub_entries if entry[1]
+                                       or views.category_of(entry[0], _guess_mime(entry[0])) in selected]
                     add_entries(item, subpath, sub_entries)
 
                 view.itemExpanded.connect(expand_dir)
@@ -5266,6 +5800,9 @@ class QuickView(QWidget):
                 elif view.labels == "modified" and mtime:
                     details = friendly_time(mtime)
                 view.describe(item, name, details, is_dir)
+                if is_dir and repository(item.data(Qt.UserRole)):
+                    item.setData(gallery.BADGE, "Git")
+                    item.setData(Qt.AccessibleDescriptionRole, "Git Repository")
                 view.addItem(item)
                 if item.data(Qt.UserRole) == back:
                     view.setCurrentItem(item)
@@ -5282,6 +5819,8 @@ class QuickView(QWidget):
         self._folder_zoom = percent
         view = self._folder_view
         if isinstance(view, QListWidget):
+            if view.strip:
+                percent = self._shell.strip_zoom
             side = round(112 * percent / 100)
             view.zoom(side)
             # Load each thumbnail batch at most twice, even during a drag.
@@ -5401,7 +5940,7 @@ class QuickView(QWidget):
         self._folder_scan = None
         self._folder_sizes = result.get("sizes", {})
         self._folder_levels = result.get("levels", {})
-        if self._shell.current_mode == "Sunburst":
+        if self._shell.current_mode in gallery.LEVEL_VIEWS:
             self._shell.body().set_sizes(self._folder_sizes, self._folder_levels)
         elif isinstance(self._shell.body(), navigation.TreeMap):
             self._shell.body().set_sizes(self._folder_sizes)
@@ -5416,7 +5955,11 @@ class QuickView(QWidget):
             right.insert(0, f"{views.plural(result['files'], 'file')} in "
                          f"{views.plural(result['folders'], 'folder')}")
         self._shell.status.set_parts(left, right)
+        self._shell.nested_types = result.get("nested_types", {})
+        self._shell.filters.add_types(result["by_cat"])
         self._folder_inspector(path, result)
+        if self._shell.filters.types and self._shell.nested_types and self._folder_view:
+            self._shell.filters.refresh()
 
     def _folder_inspector(self, path: str, scan):
         insp = self._shell.inspector
@@ -5426,22 +5969,14 @@ class QuickView(QWidget):
             insp.section("Contents", "counting…")
             by_cat = {}
             for name, is_dir, size, _m in listed:
-                cat = views.category_of(name, _guess_mime(name), is_dir)
+                cat = self._shell.file_types[name]
                 s, n = by_cat.get(cat, (0, 0))
                 by_cat[cat] = (s + (size or 0), n + 1)
         else:
-            insp.section("Contents", hint="File categories by size")
+            insp.section("Contents", hint="Compare categories by size or count and filter the listing")
             by_cat = scan["by_cat"]
-        rows = []
-        for cat, colour in views.CATEGORIES:
-            if cat in by_cat:
-                size, count = by_cat[cat]
-                shown = (views.human_size(size) if size
-                         else views.plural(count, "item"))
-                rows.append((f"{cat}  ·  {count:,}", size or count, shown, colour))
-        rows.sort(key=lambda r: -r[1])
-        if rows:
-            insp.stack(rows)
+        if by_cat:
+            insp.contents(by_cat, self._shell.filters.chips, ("Size", "Count"))
         else:
             insp.note("This folder is empty.")
 
@@ -5449,15 +5984,26 @@ class QuickView(QWidget):
             # A file deeper down opens with back pointing at its own folder.
             return lambda: self._open_folder_child(full)
 
+        if scan is None:
+            insp._add(preview_layout.LoadingRows(self.theme))
         if scan and scan.get("project"):
             insp.section("Project Storage", hint="Storage grouped by directory name")
             insp.items([(None, group, views.human_size(size), None)
                         for group, size in sorted(scan["project"].items(), key=lambda row: -row[1])])
         if scan and scan.get("extensions"):
-            insp.section("File Types", hint="File extensions by size")
-            types = sorted(scan["extensions"].items(), key=lambda pair: -pair[1][0])
-            insp.items([(None, suffix, f"{count:,}  ·  {views.human_size(size)}", None)
-                        for suffix, (size, count) in types[:8]])
+            insp.section("File Types", hint="Top extensions by size or count")
+
+            def extensions(metric):
+                col = int(metric == "Count")
+                types = sorted(scan["extensions"].items(), key=lambda pair: -pair[1][col])[:8]
+                peak = types[0][1][col] or 1
+                for suffix, (size, count) in types:
+                    row, meter = insp.meter_row(suffix, f"{count:,} · {views.human_size(size)}",
+                                                (size, count)[col] / peak, colour=self.theme["text_muted"])
+                    insp._add(row)
+                    meter.setAccessibleName(f"{suffix} · {metric} · {(size, count)[col] / peak:.1%} of largest")
+
+            insp.breakdown("Rank File Types", ("Size", "Count"), extensions)
         if scan and scan["largest"]:
             insp.section("Breakdown")
             if scan.get("files"):
@@ -5465,39 +6011,49 @@ class QuickView(QWidget):
                 insp.kv("Empty Files", f"{scan.get('empty', 0):,}")
             if scan.get("ages"):
                 insp.note("Last Modified")
-                bands = (("Last 24 Hours", "#5ec4b6"), ("1–7 Days", "#7b8cf0"),
-                         ("7–30 Days", "#b48ead"), ("Over 30 Days", "#8fa1b3"))
+                bands = (("Last 24 Hours", theme.SCARLET), ("1–7 Days", theme.BLAZE),
+                         ("7–30 Days", theme.ORANGE), ("Over 30 Days", self.theme["text_muted"]))
                 insp.stack([(name, count, f"{count:,}", colour)
                             for (name, colour), count in zip(bands, scan["ages"])])
-            for label in ("Largest", "Newest", "Oldest"):
-                entries = scan.get(label.lower(), [])
-                if not entries:
-                    continue
-                rows = []
-                for value, p in entries:
-                    meter = None
-                    if label == "Largest":
-                        shown = views.human_size(value)
-                        if entries[0][0]:
-                            category = views.category_of(p, _guess_mime(p))
-                            meter = value / entries[0][0], views.CATEGORY_COLOUR[category]
-                    else:
-                        shown = friendly_time(value)
-                    rows.append(((self._file_icon(p), os.path.relpath(p, path), shown, opener(p)), meter))
-                insp.ranking(label, rows)
-        self._path_actions(insp, path, scan)
+
+            def ranks(scope):
+                data = scan["source_rankings"] if scope == "Project Files" else scan
+                for label in ("Largest", "Newest", "Oldest"):
+                    entries = data.get(label.lower(), [])
+                    if not entries:
+                        continue
+                    rows = []
+                    for value, p in entries:
+                        meter = None
+                        if label == "Largest":
+                            shown = views.human_size(value)
+                            if entries[0][0]:
+                                meter = value / entries[0][0], self.theme["text_muted"]
+                        else:
+                            shown = friendly_time(value)
+                        rows.append(((self._file_icon(p), os.path.relpath(p, path), shown, opener(p)), meter))
+                    insp.ranking(label, rows)
+
+            if scan.get("project") and scan.get("source_rankings", {}).get("largest"):
+                insp.breakdown("Ranked Files", ("Project Files", "All Files"), ranks)
+            else:
+                ranks("All Files")
         from qv.preview import launch
-        launch.projects(self, self._shell, path)
+        clone, install = launch.project_actions(self, self._shell, path)
+        self._path_actions(insp, path, scan, clone=clone)
+        if install:
+            target, command = install
+            launch.install_controls(self, self._shell, target, command, command)
 
     # ------------------------------------------------------------ archives
-    # A listing, not an extraction: the worker reads headers only, so an
-    # archive that expands to terabytes costs nothing. zip and tar go through
+    # The worker lists headers and small manifests for recognised packages.
+    # ZIP and tar go through
     # the standard library; rar, 7z and the rest through bsdtar/7z/unrar,
     # which read the archive from /dev/fd — the jail has the descriptor and
     # no filesystem to find a path in.
 
     def show_archive(self, path: str, mime: str, password=None):
-        self.show_message("Loading preview…")
+        self._show_loading()
         state = {"shown": False}
 
         def on_frame(payload: bytes):
@@ -5513,11 +6069,11 @@ class QuickView(QWidget):
 
         def on_done(ok: bool, error: str):
             if not state["shown"]:
+                self._clear_widgets()
                 if notice := archive_options.volume_notice(path):
                     self.show_message(notice)
                     return
                 log.debug("no listing for %s (%s)", path, error[:200])
-                self._clear_widgets()
                 self.show_fallback(path, mime)
 
         self.render_request.start(
@@ -5569,7 +6125,7 @@ class QuickView(QWidget):
         }
 
         mime = self.mime_db.mimeTypeForFile(path)
-        icon = QIcon.fromTheme(mime.iconName())
+        icon = theme.file_icon(path, mime.name()) or QIcon.fromTheme(mime.iconName())
         if icon.isNull():
             icon = QIcon.fromTheme("package-x-generic", self._file_icon(path))
         shell = self._make_shell(icon, () if listing.get("locked") else ("Tree", "Flat List"),
@@ -5594,14 +6150,14 @@ class QuickView(QWidget):
                 f"{os.path.basename(name)} expands to {views.human_size(size)} "
                 f"from {views.human_size(packed)} ({size / packed:,.0f} : 1). "
                 "Files like this can fill a disk when extracted. "
-                "Quick View reads only the file you select.",
+                "Quick View does not extract the archive automatically.",
                 "warn", f"{len(unusual) - 1} more" if len(unusual) > 1 else "")
         elif total and archive_size and total / archive_size >= self.ARCHIVE_RATIO_WARN \
                 and total >= 100 * self.ARCHIVE_RATIO_MIN_SIZE:
             shell.banner.show_message(
                 f"This archive expands to {views.human_size(total)} from "
                 f"{views.human_size(archive_size)} "
-                f"({total / archive_size:,.0f} : 1). Quick View reads only the file you select.",
+                f"({total / archive_size:,.0f} : 1). Quick View does not extract the archive automatically.",
                 "warn")
         shell.mode_changed.connect(self._set_archive_mode)
 
@@ -5613,10 +6169,12 @@ class QuickView(QWidget):
         if listing.get("truncated"):
             left.append(f"first {len(rows):,} listed")
         right = [f"<b>{views.human_size(total)}</b> expanded"] if known_size else []
+        saved = None
         if archive_size and total:
-            saved = max(0.0, 1 - archive_size / total) * 100
             right.append(f"{views.human_size(archive_size)} packed")
-            right.append(f"<b>{saved:.1f}%</b> saved")
+            if exact and not listing.get("truncated") and all(r[1] is not None for r in files):
+                saved = max(0.0, 1 - archive_size / total) * 100
+                right.append(f"<b>{saved:.1f}%</b> saved")
         shell.status.set_parts(left, right)
 
         insp = shell.inspector
@@ -5628,32 +6186,83 @@ class QuickView(QWidget):
             unlock.clicked.connect(lambda: archive_options.unlock_listing(self, path, mime.name()))
             return
         kinds = {r[0]: views.category_of(r[0], _guess_mime(r[0])) for r in files}
-        archive_options.controls(self, listing, kinds)
+        if files and shutil.which("ark") and "Extract To…" not in SETTINGS["disabled_actions"].split("|"):
+            extract = shell.bar.add_button("Extract…", "Extract To…")
+            extract.setIcon(theme.icon("archive", self.theme["text"]))
+            extract.setFixedWidth(extract.fontMetrics().horizontalAdvance(extract.text()) + 45)
+            extract.clicked.connect(lambda: self._launch(["ark", "--dialog", "%f"], path))
+        filters = archive_options.controls(self, listing, kinds)
+        self._add_browse(filters)
+
+        def select_member(member):
+            if filters.types or filters.name.text():
+                filters.reset()
+            for item in self._iter_tree(self._archive_tree):
+                if item.data(0, Qt.UserRole) == member:
+                    self._archive_tree.setCurrentItem(item)
+                    self._archive_tree.scrollToItem(item)
+                    self._archive_tree.setFocus()
+                    return item
+
+        if manifest := listing.get("manifest"):
+            insp.section(manifest["title"])
+            for key, value in manifest["facts"][:6]:
+                insp.kv(key, value)
+            if manifest["member"] in kinds:
+                insp.file_actions([
+                    ("Select Manifest", lambda: select_member(manifest["member"])),
+                    ("Preview Manifest", lambda: self._open_member(select_member(manifest["member"]))),
+                ])
         insp.section("Expanded Size")
         sub = f"from {views.human_size(archive_size)} packed"
-        if archive_size and total and total > archive_size:
-            sub += f", {(1 - archive_size / total) * 100:.1f}% saved"
-        insp.big(views.human_size(total) if known_size else "Unknown", sub)
-        by_cat = {}
-        for name, size, _d, packed, _e in files:
-            cat = kinds[name]
-            amount = (packed if has_packed and packed is not None else size) or 0
-            a, n = by_cat.get(cat, (0, 0))
-            by_cat[cat] = (a + amount, n + 1)
-        if by_cat and known_size:
-            insp.section("Contents", hint="File categories by packed size" if has_packed else "File categories by size")
-            insp.stack(sorted(
-                [(f"{cat}  ·  {by_cat[cat][1]:,}", by_cat[cat][0] or by_cat[cat][1],
-                  views.human_size(by_cat[cat][0]), colour)
-                 for cat, colour in views.CATEGORIES if cat in by_cat],
-                key=lambda r: -r[1]))
+        if saved is not None:
+            sub += f", {saved:.1f}% saved"
+        insp.big(views.human_size(total) if known_size else "Unknown", sub, saved=saved)
+        if files:
+            metrics = ["Count"]
+            if all(row[1] is not None for row in files):
+                metrics.insert(0, "Expanded")
+            if has_packed and all(row[3] is not None for row in files):
+                metrics.insert(0, "Packed")
+            by_cat = {}
+            for name, size, _d, packed, _e in files:
+                amounts = by_cat.setdefault(kinds[name], [0] * len(metrics))
+                for i, metric in enumerate(metrics):
+                    amounts[i] += {"Packed": packed, "Expanded": size, "Count": 1}[metric]
+            insp.section("Contents", "listed" if listing.get("truncated") else "",
+                         hint="Compare categories and filter the listing")
+            insp.contents(by_cat, filters.chips, metrics)
+
+            def selection(item):
+                if item is None:
+                    insp.note("No matching entries.")
+                    return
+                member = item.data(0, Qt.UserRole)
+                insp.kv("Path" if member else "Folder", member or item.text(0))
+                if item.text(1):
+                    insp.kv("Expanded", item.text(1))
+                if item.text(2):
+                    insp.kv("Packed", item.text(2))
+                if member:
+                    insp.kv("Type", kinds[member])
+                    if member in self._archive_data["encrypted"]:
+                        insp.kv("Encrypted", "Yes", self.theme["warn"])
+                    insp.file_actions([
+                        ("Copy Entry Path", lambda: self._copy_text(member, "Path copied")),
+                        ("Preview Entry", lambda: self._open_member(item)),
+                    ])
+                else:
+                    insp.kv("Items", f"{item.childCount():,}")
+
+            self._archive_data["selection_changed"] = insp.dynamic_section("Selected Entry", selection)
         largest = sorted((row for row in files if row[1]), key=lambda row: -row[1])[:5]
         if largest:
             insp.section("Largest Files", "listed" if listing.get("truncated") else "expanded")
             ranked = []
             for name, size, _, packed, _enc in largest:
                 ratio = f"  ·  {size / packed:.1f}×" if has_packed and packed else ""
-                ranked.append((None, name, views.human_size(size) + ratio, None))
+                ranked.append((self._file_icon(name), name, views.human_size(size) + ratio,
+                               lambda member=name: select_member(member)))
             insp.items(ranked)
         insp.section("Archive")
         if total and archive_size:
@@ -5671,8 +6280,8 @@ class QuickView(QWidget):
             insp.kv("Comment", listing["comment"].strip())
         insp.kv("Read with", listing.get("tool") or "—")
         insp.card("Double-click or press Enter on a file to preview it. "
-                  "Only that file is read, into a private temporary copy; "
-                  "nothing is extracted next to the archive.")
+                  "It opens in a private temporary copy. "
+                  "Nothing is extracted next to the archive.")
         self._path_actions(insp, path)
         self._build_archive_body()
 
@@ -5821,6 +6430,9 @@ class QuickView(QWidget):
                     tree.setCurrentItem(item)
                     tree.scrollToItem(item)
                     break
+        if refresh := data.get("selection_changed"):
+            tree.currentItemChanged.connect(lambda item, _: refresh(item))
+            refresh(tree.currentItem())
         tree.setFocus()
 
     @staticmethod
@@ -5838,6 +6450,7 @@ class QuickView(QWidget):
     # (current_kind), so it never offers an action the view cannot do.
 
     def contextMenuEvent(self, event):
+        from qv.preview import action_ui
         if self._editor:
             return super().contextMenuEvent(event)
         pos = event.globalPos()
@@ -5855,6 +6468,9 @@ class QuickView(QWidget):
                     menu.addSeparator()
                     menu.addAction("Copy File", lambda: self._copy_file(path))
                     menu.addAction("Copy Path", lambda: self._copy_path(path))
+                    if self._can_create_symlink(path):
+                        menu.addAction("Create Symlink…", lambda: file_tools.create_symlink(self, path))
+                    action_ui.decorate(menu, self.theme)
                     menu.exec(pos)
                     menu.deleteLater()
                     return
@@ -5975,6 +6591,9 @@ class QuickView(QWidget):
         add("Preview Details", self._show_preview_details)
         add("Scratchpad", self.open_scratchpad).setShortcut(self._keys["scratchpad_key"].key())
         add("Quick View Settings…", self.open_settings)
+        from qv.preview import action_ui
+        action_ui.decorate(menu, self.theme)
+        keycaps.decorate_menu(menu)
         btn = self.titlebar.menu_btn
         if not isinstance(pos, QPoint):
             pos = btn.mapToGlobal(QPoint(btn.width() - menu.sizeHint().width(), btn.height() + 4))
@@ -5988,6 +6607,7 @@ class QuickView(QWidget):
 
     def _open_with_menu(self, parent, path):
         menu = QMenu("Open With", parent)
+        menu.setIcon(theme.icon("app-window", self.theme["text"]))
 
         def populate():
             if not menu.isEmpty():
@@ -6001,14 +6621,31 @@ class QuickView(QWidget):
         menu.aboutToShow.connect(populate)
         return menu
 
-    def _path_actions(self, insp, path, scan=None):
+    def _path_actions(self, insp, path, scan=None, *, details=(), clone=None):
         from qv.preview import properties
-        properties.show(self, insp, path, scan)
-        insp.section("Actions")
-        actions = [("Open With", None)]
-        for group in self._file_actions(path):
-            actions.extend(group)
-        insp.file_actions(file_tools.sidebar(actions, SETTINGS), lambda parent: self._open_with_menu(parent, path))
+        properties.show(self, insp, path, scan, details=details)
+        groups = [[("Open With", None)], *self._file_actions(path)]
+        if clone:
+            groups.append([("Clone Repository…", clone)])
+        if self.current_kind == "folder" and SETTINGS["action_order"] == "default":
+            by_label = dict(item for group in groups[2:] for item in group)
+            if "Copy Listing" in by_label:
+                pairs = [("Copy Listing", "Copy File"), ("Create Archive", "Find Duplicates")]
+                if "Repository" in by_label:
+                    pairs.insert(0, ("Repository", "Clone Repository…"))
+                paired = [[(name, by_label.pop(name)) for name in pair if name in by_label] for pair in pairs]
+                remaining = [[item for item in group if item[0] in by_label] for group in groups[2:]]
+                groups = [*groups[:2], *paired, *remaining]
+        actions = file_tools.sidebar([item for group in groups for item in group], SETTINGS)
+        insp.section("Actions", hint="Use Tab to focus an action and Enter to run it.")
+        sections = {label: i for i, group in enumerate(groups) for label, _ in group}
+        insp.file_actions(actions, lambda parent: self._open_with_menu(parent, path),
+                          groups=sections if SETTINGS["action_order"] == "default" else None)
+
+    def _can_create_symlink(self, path):
+        return (not self._snapshot and not self._scratch_path and path not in self._member_of
+                and not os.path.islink(path) and (os.path.isfile(path) or os.path.isdir(path))
+                and not config.sensitive(path, SETTINGS))
 
     def _file_actions(self, path):
         kind = self.current_kind
@@ -6022,7 +6659,7 @@ class QuickView(QWidget):
                     for name in self.selection)):
             from qv.preview.quick_actions import batch_images
             add("Batch Convert", lambda: batch_images(self))
-        if len(self.selection) == 2 and kind != "compare" and SETTINGS.get("smart_compare", "on") == "on":
+        if len(self.selection) == 2 and kind not in ("compare", "link", "protected") and SETTINGS.get("smart_compare", "on") == "on":
             from qv.preview import comparison
             if comparison.kind_for(self):
                 add("Compare", lambda: self.show_file(path, compare=True))
@@ -6041,6 +6678,8 @@ class QuickView(QWidget):
         ext = os.path.splitext(path)[1].lower()
         text_file = kind in ("text", "markdown", "html", "json", "csv", "svg") or (
             kind == "extra" and ext in (".tex", ".rst", ".crash", ".ips", ".diff", ".patch", ".gpx", ".kml", ".tcx"))
+        if (kind == "text" and ext == ".pub") or getattr(self._code_view, "private_key", False):
+            text_file = False
         if text_file and not is_member:
             if not os.path.islink(path) and os.path.isfile(path) and os.access(path, os.W_OK):
                 add("Edit Inline", self._edit_inline)
@@ -6054,7 +6693,8 @@ class QuickView(QWidget):
                 self.current_kind = "extra"
                 extra_formats.show(self, path)
             add("Package Details", details)
-        if (kind in ("image", "extra") and ext in DESIGN_PACKAGES | {".textpack", ".kmz"}):
+        if kind in ("image", "extra") and (ext in DESIGN_PACKAGES | {".textpack", ".kmz", ".xlz"}
+                or ext in template_packages.KINDS and ext not in template_packages.FLAT):
             def browse():
                 self.clear_content()
                 self.current_kind = "archive"
@@ -6081,18 +6721,21 @@ class QuickView(QWidget):
             groups.append(media_tools.actions(self, path))
         if kind in ("folder", "extra"):
             groups.append(extra_formats.actions(self, path))
-        if not is_member and kind not in ("missing", "folder"):
+        if not is_member and kind not in ("missing", "folder", "link", "protected"):
             groups.append(craft_ui.actions(self, path, SETTINGS))
-        groups.append(file_tools.actions(self, path))
+        if kind not in ("link", "protected"):
+            groups.append(file_tools.actions(self, path))
         groups.append([])
 
         if text_file:
             add("Copy Contents", lambda: self._copy_contents(path))
         if not image:
             add("Copy File", lambda: self._copy_file(path))
+        if kind not in ("protected", "missing", "link") and self._can_create_symlink(path):
+            add("Create Symlink…", lambda: file_tools.create_symlink(self, path))
         groups.append([])
 
-        if (kind == "text" and self._code_view and os.path.basename(path).lower() != ".env"
+        if (kind == "text" and text_file and self._code_view and os.path.basename(path).lower() != ".env"
                 and not os.path.basename(path).lower().startswith(".env.")):
             add("Open As", lambda: developer.choose_language(self))
             if (SETTINGS["privacy_mode"] != "on" and not getattr(self._code_view, "truncated", True)
@@ -6122,6 +6765,8 @@ class QuickView(QWidget):
         subprocess.Popen([os.path.join(CHECKOUT, "bin", "quickview"), "--settings"])
 
     def _toggle_source_if_any(self):
+        if preview := getattr(self._folder_view, "preview", None) or getattr(self._shell, "file_preview", None):
+            return preview._toggle_source_if_any()
         if self.current_kind == "extra" and self._shell and hasattr(self._shell, "source_tab"):
             tabs = self._shell.body()
             tabs.setCurrentIndex(0 if tabs.currentIndex() == self._shell.source_tab else self._shell.source_tab)
@@ -6528,17 +7173,17 @@ class QuickView(QWidget):
         # should invalidate those fallback pages and converted spreadsheets.
         return craft.cache_key(path, SETTINGS) + ("-lo" if office_suite() else "-qt")
 
-    def _office_shell(self, path, holder, total, table=False):
+    def _office_shell(self, path, holder, total, table=False, sheets=None):
         ext = os.path.splitext(path)[1].lower()
         engine = craft.renderer(path, SETTINGS)
-        sheet = self.current_kind == "sheets"
+        sheet = self.current_kind == "sheets" or table
         deck = ext in SLIDE_EXTENSIONS
         if sheet:
             primary = "Table" if table else "Formatted"
             modes = ["Table"]
             if not table or engine == "gridcraft" or (engine == "libreoffice" and office_suite()):
                 modes.append("Formatted")
-            if ext in (".xlsx", ".xlsm") or (engine == "gridcraft" and ext in (".xls", ".xlsb")):
+            if ext in (".xlsx", ".xlsm", ".xltx", ".xltm") or (engine == "gridcraft" and ext in (".xls", ".xlt", ".xlsb")):
                 modes.extend(["Formulas", "Charts"])
         elif deck:
             primary = "Slides"
@@ -6555,7 +7200,32 @@ class QuickView(QWidget):
         shell = self._make_shell(self._file_icon(path), modes if len(modes) > 1 else (), primary)
         shell.bar.set_stats([("Sheets" if table else "Slides" if deck else "Pages", str(total)),
                              ("Format", ext[1:].upper())])
-        self._path_actions(shell.inspector, path)
+        insp = shell.inspector
+        insp.section("Workbook" if sheet else "Presentation" if deck else "Document")
+        insp.kv("Format", ext[1:].upper())
+        insp.kv("Sheets" if table else "Slides" if deck else "Pages", f"{total:,}")
+        if sheets:
+            tabs = holder.findChild(QTabWidget)
+            insp.section("Sheets", str(len(sheets)))
+
+            def choose_sheet(index):
+                if shell.current_mode != primary:
+                    shell.activate_mode(primary)
+                tabs.setCurrentIndex(index)
+                buttons[index].setChecked(True)
+
+            buttons = insp.items([
+                (None, s.get("name") or f"Sheet {i + 1}",
+                 f"{len(s['rows']):,} × {s.get('cols', 0)}",
+                 (lambda idx=i: choose_sheet(idx)) if tabs else None)
+                for i, s in enumerate(sheets[:40])
+            ])
+            if tabs:
+                for i, button in enumerate(buttons):
+                    button.setCheckable(True)
+                    button.setChecked(i == tabs.currentIndex())
+                    tabs.currentChanged.connect(lambda index, b=button, n=i: b.setChecked(index == n))
+        self._path_actions(insp, path)
         if not shell.available_modes:
             shell.set_body(holder)
             return
@@ -6756,6 +7426,7 @@ class QuickView(QWidget):
         }
         QTabBar::tab:selected {
             background-color: $tab_sel; color: $tab_sel_text;
+            border-bottom: 2px solid $ring; padding-bottom: 3px;
         }
         QTabBar::tab:hover:!selected { background-color: $line; }
     """)
@@ -6767,7 +7438,7 @@ class QuickView(QWidget):
         # grid is kept on disk like a rendered page; a current one parses
         # in milliseconds and is not worth the space.
         key = None
-        if mime in LEGACY_SPREADSHEET_MIMES or path.lower().endswith((".xls", ".xlsb")):
+        if mime in LEGACY_SPREADSHEET_MIMES or path.lower().endswith((".xls", ".xlt", ".xlsb")):
             try:
                 key = cache_key(path, os.stat(path), 0, 0, "sheets-" + self._office_cache_key(path))
             except OSError:
@@ -6848,7 +7519,7 @@ class QuickView(QWidget):
             widths.append(width)
             lay.addWidget(table, 1)
         else:
-            tabs = QTabWidget()
+            tabs = views.PreviewTabs(self.theme)
             # Tabs at the bottom, as a spreadsheet draws them.
             tabs.setTabPosition(QTabWidget.South)
             tabs.setDocumentMode(True)
@@ -6870,7 +7541,7 @@ class QuickView(QWidget):
         lay.addWidget(status)
 
         if path:
-            self._office_shell(path, wrap, len(sheets), table=True)
+            self._office_shell(path, wrap, len(sheets), table=True, sheets=sheets)
             return
         self.content.addWidget(wrap)
         rows = max(len(sheet["rows"]) for sheet in sheets)
@@ -6973,6 +7644,24 @@ class QuickView(QWidget):
             letters = chr(65 + rest) + letters
         return letters
 
+    @staticmethod
+    def _hex_text(data):
+        lines = []
+        for offset in range(0, len(data), 16):
+            chunk = data[offset:offset + 16]
+            chars = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
+            lines.append(f"{offset:08x}  {chunk.hex(' '):47}   {chars}")
+        return "\n".join(lines)
+
+    def _byte_sample(self, shell, data):
+        insp = shell.inspector
+        insp.section("Byte Sample", human_size(len(data)), hint="Statistics for the displayed bytes")
+        printable = sum(32 <= b < 127 or b in (9, 10, 13) for b in data)
+        insp.ratio("ASCII Text", "Other", printable, len(data))
+        insp.kv("Distinct Bytes", f"{len(set(data))} of 256")
+        insp.kv("Zero Bytes", f"{data.count(0):,}")
+        insp.file_actions([("Copy Hex", lambda: self._copy_text(data.hex(" "), "Sample copied"))])
+
     def show_fallback(self, path: str, mime: str):
         self._outcome.record("properties")
         from qv.preview.properties import sample
@@ -7000,15 +7689,11 @@ class QuickView(QWidget):
                 if mode == "Text":
                     body.setPlainText(data.decode("utf-8", "replace").replace("\0", "·"))
                 else:
-                    lines = []
-                    for offset in range(0, len(data), 16):
-                        chunk = data[offset:offset + 16]
-                        chars = "".join(chr(b) if 32 <= b < 127 else "." for b in chunk)
-                        lines.append(f"{offset:08x}  {chunk.hex(' '):47}   {chars}")
-                    body.setPlainText("\n".join(lines))
+                    body.setPlainText(self._hex_text(data))
             shell.mode_changed.connect(display)
             display(modes[0])
             shell.status.set_parts([f"Showing {len(data):,} of {info.size():,} bytes"])
+            self._byte_sample(shell, data)
         else:
             body = QLabel("Empty File" if data == b"" else "Contents unavailable")
             body.setAlignment(Qt.AlignCenter)

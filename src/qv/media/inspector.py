@@ -9,6 +9,36 @@ from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel, QPushButton,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from qv.desktop import theme
+from qv.preview import action_ui
+
+
+def audio_details(window, insp, stream, chapters):
+    parts = []
+    if stream.get("codec"):
+        parts.append(window._short_codec(stream["codec"]))
+    if details := window._track_details(stream):
+        parts.append(details.replace("  ·  ", " · "))
+    bits = str(stream.get("bits"))
+    if bits.isdecimal() and 0 < int(bits) <= 64:
+        insp.kv("Bit Depth", bits)
+        parts.append(f"{bits}-bit")
+    rate = str(stream.get("bit_rate"))
+    if rate.isdecimal() and int(rate) >= 1000:
+        parts.append(f"{int(rate) // 1000:,} kb/s")
+    actions = []
+    if parts:
+        actions.append(("Copy Stream", lambda: window._copy_text(" · ".join(parts), "Stream copied")))
+    lines = []
+    for index, chapter in enumerate(chapters, 1):
+        start = chapter.get("start")
+        if type(start) in (int, float) and 0 <= start < 2_147_483:
+            title = chapter.get("title") or f"Chapter {index}"
+            lines.append(f"{window._clock(start)} {title}")
+    if lines:
+        actions.append(("Copy Chapters", lambda: window._copy_text("\n".join(lines), "Chapters copied")))
+    insp.file_actions(actions)
+
 
 def _lyrics(value):
     lines = value[:65536].splitlines()[:3000]
@@ -57,11 +87,6 @@ def _picker(shell, title, name, labels):
     box.setMaximumWidth(200)
     box.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     box.addItems(labels)
-    box.setStyleSheet(
-        "QComboBox { background: %(btn)s; color: %(text)s; border: 1px solid %(line)s; "
-        "border-radius: 5px; padding: 4px; }"
-        "QComboBox QAbstractItemView { background: %(bg_alt)s; color: %(text)s; "
-        "selection-background-color: %(accent)s; selection-color: %(accent_text)s; }" % shell.theme)
     return box
 
 
@@ -252,8 +277,9 @@ def configure(window, shell, tree, controls, info, video, tracks, attachments, s
 
 def _scene_controls(window, shell, controls, video_view, video, row, layout):
     if controls["command"] and video_view and video:
-        detect = QPushButton("Scenes")
+        detect = action_ui.FramedButton("Scenes", radius=6)
         detect.setObjectName("openBtn")
+        detect.setIcon(theme.icon("scan-search", shell.theme["text"]))
         detect.setToolTip("Find scene changes in the first two minutes")
         row.addWidget(detect)
         scenes = _picker(shell, "Scene Changes", "scenePicker", [])
@@ -284,8 +310,9 @@ def _scene_controls(window, shell, controls, video_view, video, row, layout):
 
 def _loudness_controls(window, shell, controls, tracks, audio_index, row, layout, panel):
     if controls["command"] and any(st["type"] == "audio" for st in tracks):
-        button = QPushButton("Loudness")
+        button = action_ui.FramedButton("Loudness", radius=6)
         button.setObjectName("openBtn")
+        button.setIcon(theme.icon("activity", shell.theme["text"]))
         button.setToolTip("Measure the first two minutes of the selected audio stream")
         row.addWidget(button)
         result = QLabel()

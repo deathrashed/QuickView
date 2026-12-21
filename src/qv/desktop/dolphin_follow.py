@@ -1,10 +1,11 @@
 """Follow one local Dolphin view. AT-SPI calls stay off QuickView's GUI thread."""
 import json
 import os
-from pathlib import Path
 import re
 import select
 import sys
+import time
+from pathlib import Path
 from urllib.parse import unquote
 
 
@@ -44,7 +45,7 @@ def matches_folder(view, folder):
     return uri.startswith("/") and os.path.normpath(unquote(uri)) == folder
 
 
-def find_view(atspi, folder, filename):
+def find_view(atspi, folder, filename, origin=()):
     def lists(node, depth=0):
         if not node or depth > 14 or not node.get_state_set().contains(atspi.StateType.SHOWING):
             return
@@ -52,37 +53,56 @@ def find_view(atspi, folder, filename):
         if role == atspi.Role.LIST:
             if matches_folder(node, folder):
                 child = selection(node)
-                if child and child.get_name() == filename:
-                    yield node
+                if child:
+                    yield node, child.get_name()
             return
         if role not in (atspi.Role.MENU_BAR, atspi.Role.TOOL_BAR, atspi.Role.TREE, atspi.Role.TABLE):
             for child in node:
                 yield from lists(child, depth + 1)
 
-    candidates = []
+    candidates, moved = [], []
     for app in atspi.get_desktop(0):
         if not app or (app.get_name() or "").lower() != "dolphin":
             continue
         for frame in app:
             if frame and frame.get_role() == atspi.Role.FRAME:
-                for view in lists(frame):
+                target = window_target(frame) if origin else None
+                if target and target != origin:
+                    continue
+                for view, selected in lists(frame):
+                    if selected != filename:
+                        # Arrows can reach Dolphin while Space starts the preview.
+                        if target:
+                            moved.append((frame, view))
+                        continue
                     if frame.get_state_set().contains(atspi.StateType.ACTIVE):
                         return frame, view
                     candidates.append((frame, view))
-    return candidates[0] if len(candidates) == 1 else None
+    matches = candidates or moved
+    return matches[0] if len(matches) == 1 else None
 
 
-def reveal(frame, path):
+def window_target(frame):
+    if not hasattr(frame, "get_accessible_id"):
+        return None
+    window = re.fullmatch(r"(?:.*\.)?Dolphin#([1-9][0-9]*)", frame.get_accessible_id() or "")
+    if window:
+        return f"org.kde.dolphin-{frame.get_process_id()}", f"/dolphin/Dolphin_{window[1]}"
+
+
+INTERFACE = "org.kde.dolphin.MainWindow"
+
+
+def reveal(frame, path, *, origin=None):
     """Let Dolphin set its keyboard cursor and scroll the selection into view."""
     from gi.repository import Gio, GLib
 
     try:
-        window = re.fullmatch(r"(?:.*\.)?Dolphin#([1-9][0-9]*)", frame.get_accessible_id() or "")
+        window = origin or window_target(frame)
         if not window:
             return False
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
-        target = (f"org.kde.dolphin-{frame.get_process_id()}", f"/dolphin/Dolphin_{window[1]}",
-                  "org.kde.dolphin.MainWindow")
+        target = (*window, INTERFACE)
         options = (None, Gio.DBusCallFlags.NO_AUTO_START, 350, None)
         uri = Path(path).as_uri()
         # openFiles could create a tab if the item disappeared from the view.
@@ -112,11 +132,11 @@ def move(atspi, frame, view, item, direction, folder):
     path = os.path.join(folder, name)
     if not os.path.exists(path) or reveal(frame, path):
         return
-    if view.select_child(target) and not view.deselect_child(index):
-        view.deselect_child(target)
+    if view.select_child(target) and view.is_child_selected(index):
+        view.deselect_child(index)
 
 
-def keep_above():
+def keep_above(focus_pid=0):
     """KWin ignores Qt's stay-on-top hint on Wayland. Set it on just this surface."""
     from gi.repository import Gio, GLib
 
@@ -128,8 +148,15 @@ def keep_above():
         bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         with os.fdopen(os.memfd_create("quickview"), "wb") as script:
             script.write(f"""
-                for (const w of workspace.windowList())
-                    if (w.pid === {os.getppid()} && w.caption === "Quick View") w.keepAbove = true;
+                const windows = workspace.stackingOrder;
+                const preview = windows.find(w => w.pid === {os.getppid()} && w.caption === "Quick View");
+                if (preview) {{
+                    preview.keepAbove = true;
+                    if ({focus_pid} && preview.active) {{
+                        const source = Array.from(windows).reverse().find(w => w.pid === {focus_pid} && w.normalWindow);
+                        if (source) workspace.activeWindow = source;
+                    }}
+                }}
             """.encode())
             script.flush()
             source = f"/proc/{os.getpid()}/fd/{script.fileno()}"
@@ -144,21 +171,87 @@ def keep_above():
         pass  # Selection following also works without KWin scripting.
 
 
-def main(path):
+def siblings(path, hidden):
+    folder, current = os.path.split(path)
     try:
-        if not desktop_accessibility():
-            return
-    except ValueError:
-        return
-    from gi.repository import Atspi as A
+        with os.scandir(folder or ".") as scan:
+            entries = sorted((e for e in scan if hidden or e.name == current or not e.name.startswith(".")),
+                             key=lambda e: e.name.casefold())
+    except OSError:
+        return [], None
+    return entries, next((i for i, e in enumerate(entries) if e.name == current), None)
 
-    A.set_timeout(350, 700)
+
+def requested_file(command, folder):
+    name = json.loads(command)
+    if name and name not in (".", "..") and "/" not in name and "\0" not in name:
+        return os.path.join(folder, name)
+
+
+def follow_local(origin, path, hidden):
+    """Only acknowledge files Dolphin can reveal in the originating window."""
+    from gi.repository import Gio, GLib
+
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+    folder = os.path.dirname(path)
+    last = None
+    while True:
+        try:
+            active, = bus.call_sync(*origin, INTERFACE, "isActiveWindow", None, None,
+                                    Gio.DBusCallFlags.NO_AUTO_START, 350, None)
+        except GLib.Error:
+            return
+        if (active, path) != last:
+            print(json.dumps([active, os.path.basename(path), "local"]), flush=True)
+            last = active, path
+        if not select.select([sys.stdin], [], [], 0.1)[0]:
+            continue
+        command = sys.stdin.buffer.raw.readline().decode("ascii").strip()
+        if not command:
+            return
+        if command.startswith('"'):
+            target = requested_file(command, folder)
+            if target and reveal(None, target, origin=origin):
+                path = target
+            continue
+        entries, index = siblings(path, hidden)
+        if index is None:
+            return
+        step = -1 if command in ("left", "up") else 1
+        index += step
+        # Bound D-Bus probes when a large directory has a restrictive filter.
+        deadline = time.monotonic() + 0.25
+        while 0 <= index < len(entries) and time.monotonic() < deadline:
+            target = entries[index].path
+            if reveal(None, target, origin=origin):
+                path = target
+                break
+            index += step
+
+
+def main(path, mode="preview", show_hidden="off", *origin):
     folder, filename = os.path.split(path)
-    source = find_view(A, folder, filename)
+    source = None
+    try:
+        if desktop_accessibility():
+            from gi.repository import Atspi as A
+            A.set_timeout(350, 700)
+            source = find_view(A, folder, filename, origin)
+    except ValueError:
+        if not origin:
+            return
     if not source:
+        if origin:
+            try:
+                if os.environ.get("WAYLAND_DISPLAY"):
+                    keep_above()
+                follow_local(origin, path, show_hidden == "on")
+            except ImportError:
+                return
         return
     frame, view = source
-    if os.environ.get("WAYLAND_DISPLAY"):
+    transfer_focus = mode == "dolphin" and bool(os.environ.get("WAYLAND_DISPLAY"))
+    if os.environ.get("WAYLAND_DISPLAY") and not transfer_focus:
         keep_above()
     last = None
     while True:
@@ -177,11 +270,19 @@ def main(path):
             command = sys.stdin.buffer.raw.readline().decode("ascii")
             if not command:
                 return
-            # A simultaneous click takes precedence over a queued arrow.
+            # Re-read the cursor for every queued key, even after a simultaneous click.
             current = selection(view)
-            if current and current.get_name() == name and matches_folder(view, folder):
-                move(A, frame, view, current, command.strip(), folder)
+            if current and matches_folder(view, folder):
+                if command.startswith('"'):
+                    if path := requested_file(command, folder):
+                        reveal(frame, path)
+                else:
+                    move(A, frame, view, current, command.strip(), folder)
+        elif transfer_focus:
+            # Let any arrows already queued in Quick View drain before changing receivers.
+            keep_above(frame.get_process_id())
+            transfer_focus = False
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(*sys.argv[1:])

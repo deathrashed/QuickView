@@ -74,6 +74,10 @@ def _xml(text):
 
 
 def load(text, ext):
+    if ext == "toml":
+        import tomllib
+
+        return tomllib.loads(text)
     if ext in ("yml", "yaml"):
         return _yaml(text)
     if ext in ("xml", "csproj", "opml"):
@@ -107,6 +111,8 @@ def waterfall(doc):
         try:
             request = entry["request"]
             url = urlsplit(request["url"])
+            if url.scheme not in ("http", "https", "ws", "wss") or not url.hostname:
+                continue
             stamp = entry["startedDateTime"]
             # Python 3.10 needs an explicit UTC offset.
             if stamp.endswith("Z"):
@@ -207,6 +213,8 @@ def enhance(doc, ext, result, route_colours="elevation"):
     try:
         if ext in ("yml", "yaml"):
             result.update(format="YAML", documents=len(doc))
+        elif ext == "toml":
+            result["format"] = "TOML"
         elif ext in ("xml", "csproj", "opml"):
             result["format"] = "XML"
         elif ext == "har":
@@ -217,6 +225,8 @@ def enhance(doc, ext, result, route_colours="elevation"):
             from qv.documents.routes import geojson
 
             result["map"] = geojson(doc, route_colours)
+            if doc["type"] in ("Feature", "FeatureCollection"):
+                result["map"]["features"] = 1 if doc["type"] == "Feature" else len(doc["features"])
     except (
         KeyError,
         IndexError,

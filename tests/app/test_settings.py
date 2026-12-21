@@ -66,10 +66,10 @@ class SettingsFlow(unittest.TestCase):
         dialog.nav.setCurrentItem(dialog.nav.findItems("Code", Qt.MatchExactly)[0])
         dialog.show()
         app.processEvents()
-        self.assertEqual(dialog.next.grab().toImage().pixelColor(9, 9).name(), "#feb802")
+        self.assertEqual(dialog.next.grab().toImage().pixelColor(9, 9).name(), "#febb02")
         wrap = dialog.fields["code_wrap"]
         wrap.setChecked(True)
-        self.assertEqual(wrap.grab().toImage().pixelColor(14, 12).name(), "#feb802")
+        self.assertEqual(wrap.grab().toImage().pixelColor(14, 12).name(), "#febb02")
         self.assertEqual(wrap.y(), dialog.fields["code_minimap"].y())
         size = dialog.fields["code_size"]
         self.assertEqual(size.y(), dialog.fields["code_indent"].y())
@@ -523,6 +523,42 @@ class SettingsFlow(unittest.TestCase):
             self.assertFalse(engine.model().item(engine.findData("shiki")).isEnabled())
             self.assertTrue(dialog.fields["shiki_theme"].isHidden())
 
+    def test_folder_view_checkboxes_persist_and_replace_a_disabled_default(self):
+        dialog = Settings()
+        self.addCleanup(dialog.deleteLater)
+        for view in ("grid", "list", "tree", "treemap", "sunburst", "icicle", "masonry", "filmstrip"):
+            box = dialog.fields["folder_view_" + view]
+            self.assertEqual(box.text(), view.title())
+            self.assertEqual(box.isChecked(), view not in ("treemap", "masonry"))
+        dialog.fields["folder_view_grid"].click()
+        self.assertEqual(dialog.fields["folder_mode"].currentData(), "list")
+        dialog.fields["folder_view_masonry"].click()
+        dialog.fields["folder_mode"].setCurrentText("Masonry")
+        dialog.save()
+        reopened = Settings()
+        self.addCleanup(reopened.deleteLater)
+        self.assertFalse(reopened.fields["folder_view_grid"].isChecked())
+        self.assertTrue(reopened.fields["folder_view_masonry"].isChecked())
+        self.assertEqual(reopened.fields["folder_mode"].currentData(), "masonry")
+
+    def test_folder_views_keep_one_choice_and_recover_from_empty_configuration(self):
+        dialog = Settings()
+        self.addCleanup(dialog.deleteLater)
+        for name, box in dialog.fields.items():
+            if name.startswith("folder_view_") and box.isChecked():
+                box.click()
+        self.assertTrue(dialog.fields["folder_view_filmstrip"].isChecked())
+        self.assertEqual(dialog.fields["folder_mode"].currentData(), "filmstrip")
+        config.save({name: "off" for name in dialog.fields if name.startswith("folder_view_")}, self.path)
+        self.assertEqual(config.load(self.path)["folder_view_grid"], "on")
+
+    def test_disabled_folder_default_opens_settings_without_pending_changes(self):
+        config.save({"folder_mode": "treemap", "folder_view_grid": "off"}, self.path)
+        dialog = Settings()
+        self.addCleanup(dialog.deleteLater)
+        self.assertEqual(dialog.fields["folder_mode"].currentData(), "list")
+        self.assertNotIn("folder_mode", dialog.changes())
+
     def test_specialist_settings_survive_reopening(self):
         dialog = Settings()
         self.addCleanup(dialog.deleteLater)
@@ -779,6 +815,16 @@ class SettingsFlow(unittest.TestCase):
         dialog.save()
         for key in ("close_on_blur", "follow_dolphin"):
             self.assertEqual(config.load(self.path)[key], "off")
+
+    def test_navigation_mode_saved_with_dolphin_enabled(self):
+        dialog = Settings()
+        self.addCleanup(dialog.deleteLater)
+        dialog.managers["Dolphin"].setChecked(True)
+        nav = dialog.fields["dolphin_navigation"]
+        self.assertEqual(nav.currentData(), "preview")
+        nav.setCurrentIndex(nav.findData("dolphin"))
+        dialog.save()
+        self.assertEqual(config.load(self.path)["dolphin_navigation"], "dolphin")
 
     def test_setup_navigation_needs_consent_and_applies_only_on_finish(self):
         with patch("qv.app.settings.desktop_accessibility", side_effect=lambda enable=False: enable) as access:

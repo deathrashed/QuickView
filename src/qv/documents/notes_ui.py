@@ -14,11 +14,9 @@ from PySide6.QtWidgets import (
     QGraphicsItem,
     QGraphicsScene,
     QGraphicsView,
-    QStackedWidget,
     QTreeWidget,
     QTreeWidgetItem,
 )
-
 
 _IMAGE_TYPES = {
     ".svg": "svg+xml", ".png": "png", ".jpg": "jpeg", ".jpeg": "jpeg",
@@ -201,6 +199,8 @@ def _graph(window, shell, title, notes):
 
 
 def show_note(window, path, view, doc, jump):
+    from qv.documents import reading_guides
+
     note, toc, stats = doc["notes"], doc["toc"], doc["stats"]
     modes = ["Formatted", "Source"]
     if toc:
@@ -208,9 +208,7 @@ def show_note(window, path, view, doc, jump):
     if note["links"] or note["backlinks"]:
         modes.append("Graph")
     shell = window._make_shell(window._file_icon(path), modes)
-    stack = QStackedWidget()
-    stack.addWidget(view)
-    shell.set_body(stack)
+    stack = window._markdown_stack(shell, path, view)
     words = stats["words"]
     done, total = note["tasks"]
     diagram = Path(path).suffix.lower() in (".mmd", ".mermaid")
@@ -227,7 +225,12 @@ def show_note(window, path, view, doc, jump):
             ]
         )
     insp = shell.inspector
-    insp.section("Document")
+
+    def navigate(slug):
+        shell.activate_mode("Formatted")
+        jump(slug)
+
+    actions = reading_guides.guide(window, insp, path, toc, note["properties"], navigate)
     if diagram:
         insp.kv(
             "Renderer", "Beautiful Mermaid" if "data:image/svg+xml;base64," in doc["html"] else "Source"
@@ -244,19 +247,35 @@ def show_note(window, path, view, doc, jump):
             insp.kv("Links", stats["links"])
     if not diagram and stats["code_blocks"]:
         insp.kv("Code Blocks", stats["code_blocks"])
-    if total:
-        insp.kv("Tasks", f"{done} of {total}")
+    insp.file_actions(actions)
     if note["tags"]:
         insp.kv("Tags", "  ".join("#" + tag for tag in note["tags"]))
     fields = {k: v for k, v in note["properties"].items() if k.lower() != "tags"}
     if fields:
-        insp.section("Properties")
+        insp.section("Frontmatter")
         for key, value in fields.items():
             insp.kv(html.escape(key.replace("_", " ").title()[:20]), value)
 
-    def navigate(slug):
-        shell.activate_mode("Formatted")
-        jump(slug)
+    if total:
+        from qv.preview.data_views import progress
+
+        insp.section("Tasks", f"{done / total:.0%}", hint="Jump through the checklist in reading order")
+        insp._add(progress("Completed", done, total))
+        positions = {"open": 0, "done": 0}
+
+        def advance(state, count):
+            positions[state] = positions[state] % count + 1
+            navigate(f"qv-{state}-{positions[state]}")
+
+        for state, label, count in (("open", "Next Open Task", total - done),
+                                    ("done", "Next Completed Task", done)):
+            if count:
+                insp.items([(None, label, f"{count:,}", lambda s=state, n=count: advance(s, n))])
+
+        if done < total:
+            insp.file_actions([
+                ("Copy Open Tasks", lambda: reading_guides.copy_markdown_tasks(window, doc["html"]))
+            ])
 
     if toc:
         tree = QTreeWidget()
@@ -277,7 +296,7 @@ def show_note(window, path, view, doc, jump):
         insp.symbols(
             [
                 ("§", entry["title"], "", entry["level"], lambda slug=entry["id"]: navigate(slug))
-                for entry in toc[:40]
+                for entry in toc[:400]
             ]
         )
 
@@ -299,13 +318,12 @@ def show_note(window, path, view, doc, jump):
             insp.items(
                 [(None, title, "", lambda target=title: open_note(target)) for title in note[group][:32]]
             )
-    window._path_actions(insp, path)
     graph = None
 
     def switch(mode):
         nonlocal graph
         if mode == "Source":
-            window._set_mode(path, mode)
+            shell.zoom.hide()
             return
         if mode == "Graph" and graph is None:
             graph = _graph(window, shell, Path(path).stem, note)

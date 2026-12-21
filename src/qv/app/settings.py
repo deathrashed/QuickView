@@ -33,7 +33,7 @@ from qv.desktop.dolphin_follow import desktop_accessibility
 from qv.desktop import integrations as fm
 from qv.preview import engines
 from qv.desktop import theme
-from qv.desktop import settings_ui
+from qv.desktop import keycaps, settings_ui
 from qv.app.settings_diagnostics import (
     engine_report, office_layout, show_diagnostics as show_diagnostics, support_checks,
 )
@@ -110,6 +110,12 @@ def note(text):
     return label
 
 
+class InvalidField(ValueError):
+    def __init__(self, widget, message):
+        super().__init__(message)
+        self.widget = widget
+
+
 class Settings(QDialog):
     def __init__(self, setup=False):
         super().__init__()
@@ -119,6 +125,7 @@ class Settings(QDialog):
         self.resize(960, 720)
         self.values = config.load(config.CONFIG_FILE)
         self.fields = {}
+        self.invalid_field = None
         self.staged_themes = {}
         self.saved_themes = []
         for path in sorted(code_themes.directory().glob("vs-*.json")):
@@ -184,13 +191,16 @@ class Settings(QDialog):
             self.results.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
             self.results.hide()
             sidebar.addWidget(self.search)
+            self.result_count = QLabel(objectName="note")
+            self.result_count.hide()
+            sidebar.addWidget(self.result_count)
             sidebar.addWidget(self.results)
             self.search.textChanged.connect(self.find_settings)
             self.results.itemClicked.connect(self.open_result)
             self.search.installEventFilter(self)
             self.results.installEventFilter(self)
             self.nav.viewport().installEventFilter(self)
-            QShortcut(QKeySequence.Find, self, activated=self.search.setFocus)
+            QShortcut(QKeySequence.Find, self, activated=self.focus_search)
         sidebar.addWidget(self.nav)
 
 
@@ -245,9 +255,11 @@ class Settings(QDialog):
         self.status.setObjectName("status")
         controls.addWidget(self.status, 1)
         cancel = QPushButton("Cancel")
+        cancel.setProperty("variant", "outline")
         cancel.clicked.connect(self.reject)
         controls.addWidget(cancel)
         self.back = QPushButton("Back")
+        self.back.setProperty("variant", "outline")
         self.back.clicked.connect(lambda: self.nav.setCurrentRow(self.nav.currentRow() - 1))
         controls.addWidget(self.back)
         self.next = QPushButton()
@@ -285,10 +297,13 @@ class Settings(QDialog):
         self.nav.setCurrentRow(0)
 
     def update_pending(self):
+        if self.invalid_field is not None:
+            self.mark_invalid(self.invalid_field, "")
         try:
             count = len(self.changes())
-        except ValueError as error:
-            self.pending.setText("Check Shortcuts" if "shortcut" in str(error).lower() or "assigned" in str(error) else "Check Settings")
+        except InvalidField as error:
+            self.mark_invalid(error.widget, str(error))
+            self.pending.setText("Check Shortcuts" if isinstance(error.widget, QKeySequenceEdit) else "Check Settings")
             self.status.setText(str(error))
             return
         count += sum((self.selection() != self.initial, self.key.currentData() != self.state["shortcut"],
@@ -297,6 +312,16 @@ class Settings(QDialog):
         label = "1 Unsaved Change" if count == 1 else f"{count} Unsaved Changes"
         self.pending.setText(label if count else "No Changes")
         self.status.clear()
+
+    def mark_invalid(self, widget, message):
+        self.invalid_field = widget if message else None
+        widget.setAccessibleDescription(message)
+        if isinstance(widget, QKeySequenceEdit):
+            widget = widget.findChild(QLineEdit) or widget
+        widget.setProperty("invalid", bool(message))
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+        widget.update()
 
     def section_fields(self):
         page = self.pages.currentWidget()
@@ -312,13 +337,16 @@ class Settings(QDialog):
     def apply_palette(self):
         c = self.colours()
         self.control_colours = c
-        style = settings_ui.STYLE.substitute(c, icons=theme.ICONS.as_posix()) + theme.SCROLLBARS.substitute(c)
+        style = settings_ui.STYLE.substitute(c, icons=theme.ICONS.as_posix())
+        style += theme.SCROLLBARS.substitute(c) + theme.checkbox_style(c)
         if not self.setup:
             values = {key: self.fields[key].currentData() for key in ("density", "global_font", "large_controls")}
             values["ui_scale"] = self.fields["ui_scale"].value()
             self.setFont(theme.interface_font(values))
             if values["large_controls"] != "on":
                 style += "QListWidget#nav::item { min-height: 18px; padding: 0 8px; }"
+            else:
+                style += "QFrame#choices QRadioButton { min-height: 30px; }"
             style = theme.interface_style(style, values)
             size = QSize(52, 32) if values["large_controls"] == "on" else QSize(42, 26)
             for switch in self.findChildren(settings_ui.Switch):
@@ -333,11 +361,17 @@ class Settings(QDialog):
             self.copy_report.setIcon(theme.icon("copy", c["text"]))
         self.refresh_button.setIcon(theme.icon("refresh-cw", c["text"]))
 
+    def focus_search(self):
+        self.search.setFocus()
+        self.search.selectAll()
+
     def find_settings(self, text):
         query = text.strip().casefold()
+        terms = query.split()
         self.results.clear()
         self.nav.setVisible(not query)
         self.results.setVisible(bool(query))
+        self.result_count.setVisible(bool(query))
         if not query:
             return
         for i in range(self.pages.count()):
@@ -358,10 +392,18 @@ class Settings(QDialog):
                     continue
                 if target.isHidden():
                     continue
-                if query in label.casefold() or (isinstance(target, QComboBox)
-                                                 and target.findText(query, Qt.MatchContains) >= 0):
+                context = label.casefold()
+                if len(terms) > 1:
+                    context += " " + title.casefold()
+                if isinstance(target, settings_ui.ChoiceGroup):
+                    context += " " + " ".join(b.text().casefold() for b in target.group.buttons())
+                if all(term in context or (isinstance(target, QComboBox)
+                                           and target.findText(term, Qt.MatchContains) >= 0) for term in terms):
                     item = QListWidgetItem(f"{label}\n{title}", self.results)
                     item.setData(Qt.UserRole, (i, target))
+        count = self.results.count()
+        self.result_count.setText(f"{count} Result" if count == 1 else f"{count} Results")
+        self.results.setAccessibleDescription(self.result_count.text())
         if not self.results.count():
             QListWidgetItem("No Matches", self.results).setFlags(Qt.NoItemFlags)
         self.results.setCurrentRow(0)
@@ -514,12 +556,14 @@ class Settings(QDialog):
     def navigation_fields(self, page):
         form = self.pairs(page, "Browsing")
         self.field(form, "close_on_blur", "Close When Inactive")
-        self.field(form, "live_reload", "Live Reload")
         self.field(form, "follow_dolphin", "Follow Dolphin")
+        self.field(form, "dolphin_navigation", "Arrow Keys In", [
+            ("Preview Window", "preview"), ("Dolphin", "dolphin")])
+        self.field(form, "live_reload", "Live Reload")
         self.field(form, "reading_position", "Resume Reading", [
             ("Off", "off"), ("This Session", "on"), ("Across Launches", "persist")])
         page.addWidget(note("Across Launches saves up to 40 reading positions without file paths."))
-        page.addWidget(note("Browse with the arrow keys. Pin Window keeps the preview open when you switch apps."))
+        page.addWidget(note("Close When Inactive closes the preview when you leave both windows. Pin Window overrides it."))
         self.follow_status = note("")
         page.addWidget(self.follow_status)
         self.enable_access = settings_ui.CheckBox("Enable Desktop Accessibility")
@@ -540,6 +584,9 @@ class Settings(QDialog):
 
     def check_follow(self):
         self.enable_access.hide()
+        self.fields["dolphin_navigation"].setEnabled(
+            "Dolphin" in self.selection() and self.fields["follow_dolphin"].currentData() == "on"
+            and config._SETTINGS["dolphin_navigation"][3] not in os.environ)
         if "Dolphin" not in self.selection():
             message = "Select Dolphin in File Managers to follow its selection."
         elif self.fields["follow_dolphin"].currentData() == "off":
@@ -547,12 +594,12 @@ class Settings(QDialog):
         else:
             try:
                 if desktop_accessibility():
-                    message = "Ready to follow Dolphin. Quick View keeps the selected item in view."
+                    message = "Ready to follow Dolphin. Choose which window receives arrow keys when the preview opens."
                 else:
                     self.enable_access.show()
-                    message = ("Following Dolphin needs desktop accessibility. Enabling it lets other local "
-                               "accessibility clients inspect application windows. Leave it off to browse "
-                               "inside Quick View only.")
+                    message = ("Preview arrows select files in Dolphin by name. To use Dolphin’s own order "
+                               "and keyboard, enable desktop accessibility. This lets other local "
+                               "accessibility clients inspect application windows.")
             except ValueError as exc:
                 message = str(exc)
         if self.enable_access.isHidden():
@@ -651,6 +698,7 @@ class Settings(QDialog):
             for key, label in KEYS.items():
                 widget = QKeySequenceEdit(QKeySequence(self.values[key]))
                 widget.setMaximumSequenceLength(1)
+                keycaps.decorate_editor(widget)
                 self.register(form, key, label, widget)
             page.addWidget(note("For a global shortcut, add Quick View Scratchpad in KDE System Settings → Shortcuts."))
 
@@ -817,9 +865,12 @@ class Settings(QDialog):
             widget.setRange(*config._SETTINGS[key][-2:])
             widget.setValue(value)
         else:
-            widget = QComboBox()
-            widget.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
-            widget.setMinimumContentsLength(14)
+            if key in ("show_in", "image_background", "data_view", "data_numbers", "folder_sort"):
+                widget = settings_ui.ChoiceGroup()
+            else:
+                widget = settings_ui.SearchCombo()
+                widget.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                widget.setMinimumContentsLength(14)
             for item in choices or config._CHOICES[key]:
                 name, data = item if isinstance(item, tuple) else (item.replace("-", " ").title(), item)
                 widget.addItem(name, data)
@@ -836,7 +887,7 @@ class Settings(QDialog):
         widget.setAccessibleName(label.replace("&&", "&"))
         form.addRow(label, widget)
         if isinstance(widget, QComboBox) and isinstance(form, settings_ui.Pairs):
-            widget.setFixedWidth(124)
+            widget.setFixedWidth(144)
         elif isinstance(widget, QComboBox):
             widget.setFixedWidth(242 if key in ("code_font", "icon_theme", "panel_theme", "shiki_theme") else 184)
         elif isinstance(widget, (QSpinBox, QKeySequenceEdit)):
@@ -983,13 +1034,39 @@ class Settings(QDialog):
         self.field(form, "subtitle_gap", "Long Gap").setSuffix(" s")
         page = self.page("Folders", "folders", "Folders")
         form = self.form(page, "Layout")
-        self.field(form, "folder_mode", "View")
+        default_view = self.field(form, "folder_mode", "Default View")
         self.field(form, "folder_zoom", "Initial Zoom").setSuffix("%")
         self.field(form, "folder_sort", "Sort By")
         self.field(form, "show_hidden", "Show Hidden Files")
         self.field(form, "dim_hidden", "Dim Hidden Files")
         self.field(form, "hover_previews", "Hover Previews")
         self.field(form, "folder_preview", "Selection Preview")
+        self.section(page, "Folder Views")
+        grid = settings_ui.CheckGrid()
+        page.addLayout(grid)
+        boxes = {}
+        for view in config.FOLDER_VIEWS:
+            key = "folder_view_" + view
+            box = settings_ui.CheckBox()
+            box.setChecked(self.values[key] == "on")
+            self.register(grid, key, view.title(), box)
+            boxes[view] = box
+
+        def sync_views():
+            enabled = [view for view, box in boxes.items() if box.isChecked()]
+            for view in boxes:
+                default_view.model().item(default_view.findData(view)).setEnabled(view in enabled)
+            if enabled and default_view.currentData() not in (*enabled, "auto"):
+                default_view.setCurrentIndex(default_view.findData(enabled[0]))
+
+        def keep_one_view(checked, box):
+            if not checked and not any(view.isChecked() for view in boxes.values()):
+                box.setChecked(True)
+
+        for box in boxes.values():
+            box.toggled.connect(sync_views)
+            box.clicked.connect(lambda checked, box=box: keep_one_view(checked, box))
+        sync_views()
         form = self.pairs(page, "Gallery")
         self.field(form, "folder_labels", "Thumbnail Labels",
                    [("Name", "name"), ("Name + Size", "size"), ("Name + Date", "modified"), ("None", "none")])
@@ -1166,6 +1243,7 @@ class Settings(QDialog):
         QTimer.singleShot(3000, job, job.kill)
 
     def actions_page(self):
+        from qv.preview import action_ui
         from qv.preview.file_tools import LABELS
         page = self.page("Actions", "actions", "Sidebar Actions")
         page.addWidget(note("Tick the actions to show. Drag or press Alt+Up or Alt+Down to reorder them. "
@@ -1211,8 +1289,11 @@ class Settings(QDialog):
 
         def populate(names, hidden):
             self.action_list.clear()
+            colours = self.colours()
             for name in names:
                 item = QListWidgetItem(name, self.action_list)
+                item.setIcon(theme.icon(action_ui.symbol(name), colours["text"], colours["sel_text"]))
+                item.setToolTip(action_ui.HINTS.get(name, name))
                 item.setCheckState(Qt.Unchecked if name in hidden else Qt.Checked)
                 item.setFlags(item.flags() & ~Qt.ItemIsDropEnabled)
         self.populate_actions = populate
@@ -1286,6 +1367,7 @@ class Settings(QDialog):
         entry(form, "trusted_projects", "Trusted Projects", "/home/me/project, /home/me/another")
         page.addWidget(note("Protected filenames block automatic file previews. Listing project roots restricts language servers to those exact repositories. Starting one still requires confirmation."))
         clear = QPushButton("Clear Saved Positions")
+        clear.setProperty("variant", "destructive")
         clear.clicked.connect(self.clear_positions)
         page.addWidget(clear, 0, Qt.AlignLeft)
         self.samples_row(page, "Code")
@@ -1320,6 +1402,7 @@ class Settings(QDialog):
         self.cache_usage = note("")
         page.addWidget(self.cache_usage)
         clear = QPushButton("Clear Disk Cache")
+        clear.setProperty("variant", "destructive")
         clear.clicked.connect(self.clear_cache)
         page.addWidget(clear, 0, Qt.AlignLeft)
         self.measure_cache()
@@ -1580,6 +1663,7 @@ class Settings(QDialog):
                 if not self.test_dolphin.isHidden() else "",
                 "Close When Inactive  ·  " + self.fields["close_on_blur"].currentText(),
                 "Follow Dolphin  ·  " + self.fields["follow_dolphin"].currentText(),
+                "Arrow Keys In  ·  " + self.fields["dolphin_navigation"].currentText(),
                 "Enable Desktop Accessibility" if self.enable_access.isChecked() else self.follow_status.text(),
                 "Daemon  ·  " + ("Running" if running else "Not running"),
                 "Sandbox  ·  " + ("Detected" if sandbox else "Missing bubblewrap"),
@@ -1603,18 +1687,21 @@ class Settings(QDialog):
             if isinstance(widget, QKeySequenceEdit):
                 value = widget.keySequence().toString(QKeySequence.PortableText)
                 if not value:
-                    raise ValueError(f"Choose a shortcut for {KEYS[name]}.")
+                    raise InvalidField(widget, f"Choose a shortcut for {KEYS[name]}.")
                 if value in reserved:
-                    raise ValueError(f"{value} is already assigned to {reserved[value]}.")
+                    raise InvalidField(widget, f"{value} is already assigned to {reserved[value]}.")
                 reserved[value] = KEYS[name]
             elif isinstance(widget, QLineEdit):
                 value = widget.text().strip()
                 if name in ("reader_rules", "view_rules"):
-                    config.rules(value, readers=name=="reader_rules")
+                    try:
+                        config.rules(value, readers=name == "reader_rules")
+                    except ValueError as error:
+                        raise InvalidField(widget, str(error)) from error
                 if name == "markdown_css" and value and value != self.values[name]:
                     from qv.rendering.markdown import safe_css
                     if not safe_css(value):
-                        raise ValueError("Use local CSS without resource loads, at-rules or markup.")
+                        raise InvalidField(widget, "Use local CSS without resource loads, at-rules or markup.")
             else:
                 value = widget.value() if isinstance(widget, QSpinBox) else widget.currentData()
             restoring = name in ("panel_theme", "shiki_theme") and value in self.staged_themes
@@ -1649,6 +1736,13 @@ class Settings(QDialog):
             apply_settings(changes, self.staged_themes, shortcuts=shortcuts, startup=startup,
                            enable_access=self.enable_access.isChecked())
         except ERRORS as exc:
+            if isinstance(exc, InvalidField):
+                for index in range(self.pages.count()):
+                    if self.pages.widget(index).isAncestorOf(exc.widget):
+                        self.nav.setCurrentRow(index)
+                        self.pages.currentWidget().ensureWidgetVisible(exc.widget)
+                        exc.widget.setFocus(Qt.ShortcutFocusReason)
+                        break
             self.status.setText(str(exc))
             return
         if self.setup and self.test_dolphin.isChecked():

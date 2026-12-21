@@ -122,6 +122,41 @@ class Following(unittest.TestCase):
         self.assertFalse(w.isVisible())
         self.assertIsNone(w._dolphin)
 
+    def test_image_burst_and_focus_return_before_dolphin_is_ready(self):
+        folder = self.files[0].parent / "photos"
+        folder.mkdir()
+        images = [folder / f"{n:02}.png" for n in range(10)]
+        for image in images:
+            pix = q.QPixmap(20, 20)
+            pix.fill(q.Qt.red)
+            pix.save(str(image))
+        helper = folder.parent / "follow.py"
+        log = folder.parent / "moves"
+        helper.write_text(
+            'import time, json, sys\ntime.sleep(.4)\n'
+            'print(json.dumps([True, None, "local"]), flush=True)\n'
+            f'with open({str(log)!r}, "w") as out:\n'
+            ' for index, line in enumerate(sys.stdin, 1):\n'
+            '  print(line.strip(), file=out, flush=True)\n'
+            '  print(json.dumps([True, f"{index:02}.png", "local"]), flush=True)\n')
+        w = self.w
+        w._has_dolphin = True
+        with patch.object(q, "DOLPHIN_HELPER", str(helper)):
+            w.preview_request([str(images[0])])
+        for _ in range(9):
+            QTest.keyClick(w, q.Qt.Key_Right)
+        other = q.QWidget()
+        self.addCleanup(other.close)
+        other.show()
+        other.activateWindow()
+        QTest.qWait(650)
+        self.assertTrue(w.isVisible())
+        self.assertEqual(w.current_path, str(images[-1]))
+        self.assertEqual(log.read_text().splitlines(), ["right"] * 9)
+        self.assertEqual(w.selection, [w.current_path])
+        w.dismiss()
+        QTest.qWait(30)
+
     def test_return_from_edit_restores_dolphin_order(self):
         self.w._has_dolphin = True
         folder = self.files[0].parent
@@ -181,6 +216,50 @@ class DolphinScrolling(unittest.TestCase):
         frame.get_accessible_id.return_value = "unknown"
         self.assertFalse(reveal(frame, "/tmp/other.txt"))
         self.assertEqual(bus.call_sync.call_count, 1)
+
+    def test_dolphin_moves_before_the_preview_finishes_opening(self):
+        from unittest.mock import MagicMock
+        from qv.desktop import dolphin_follow as follow
+
+        atspi, dolphin, frame, view = (MagicMock() for _ in range(4))
+        dolphin.get_name.return_value = "Dolphin"
+        dolphin.__iter__.return_value = [frame]
+        frame.get_role.return_value = atspi.Role.FRAME
+        frame.get_accessible_id.return_value = "QApplication.Dolphin#1"
+        frame.get_process_id.return_value = 42
+        frame.__iter__.return_value = [view]
+        view.get_role.return_value = atspi.Role.LIST
+        view.get_description.return_value = "location file:///tmp/photos"
+        view.get_n_selected_children.return_value = 1
+        view.get_selected_child.return_value.get_name.return_value = "03.png"
+        atspi.get_desktop.return_value = [dolphin]
+        args = atspi, "/tmp/photos", "01.png"
+        self.assertIsNone(follow.find_view(*args))
+        origin = ("org.kde.dolphin-42", "/dolphin/Dolphin_1")
+        self.assertEqual(follow.find_view(*args, origin), (frame, view))
+        self.assertIsNone(follow.find_view(*args, ("org.kde.dolphin-12", origin[1])))
+
+    def test_local_arrows_skip_filtered_files_and_reject_path_escape(self):
+        from qv.desktop import dolphin_follow as follow
+        try:
+            from gi.repository import Gio
+        except ImportError:
+            self.skipTest("PyGObject unavailable")
+        with tempfile.TemporaryDirectory() as folder:
+            files = [Path(folder, name) for name in ("a.png", "b.png", "c.png")]
+            for file in files:
+                file.touch()
+            window = ("org.kde.dolphin-42", "/dolphin/Dolphin_1")
+            with (patch.object(Gio, "bus_get_sync") as bus,
+                  patch.object(follow.select, "select", return_value=([1], [], [])),
+                  patch.object(sys, "stdin") as stdin, patch("builtins.print") as send,
+                  patch.object(follow, "reveal", side_effect=[False, True]) as reveal):
+                bus.return_value.call_sync.return_value = (False,)
+                stdin.buffer.raw.readline.side_effect = [b'"../other.png"\n', b'right\n', b'']
+                follow.follow_local(window, str(files[0]), False)
+                self.assertEqual([c.args[1] for c in reveal.call_args_list], list(map(str, files[1:])))
+                self.assertEqual(send.call_count, 2)
+                self.assertIn("c.png", send.call_args.args[0])
 
     def test_disabled_accessibility_does_not_query_open_windows(self):
         from qv.desktop import dolphin_follow

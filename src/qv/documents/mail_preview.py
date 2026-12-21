@@ -40,7 +40,15 @@ class _PlainHTML(HTMLParser):
 
 def _parts(data, ext):
     """Read a complete EML or the first complete messages in a mailbox."""
-    if ext != ".mbox":
+    if ext == ".emlx":
+        end = data.find(b"\n", 0, 32)
+        count = data[:end].strip()
+        if end < 1 or not count.isdigit() or not 0 < int(count) <= min(MAX_BYTES, len(data) - end - 1):
+            raise ValueError("Invalid EMLX message length.")
+        data = data[end + 1:end + 1 + int(count)]
+    if ext == ".mbx" and not data.startswith(b"From "):
+        raise ValueError("Expected an mbox mailbox.")
+    if ext not in (".mbox", ".mbx"):
         if len(data) > MAX_BYTES:
             raise ValueError("Message exceeds 16 MiB.")
         yield data
@@ -108,7 +116,7 @@ _CARD_FIELDS = {
 
 
 def _cards(data, ext):
-    block = "VEVENT" if ext == ".ics" else "VCARD"
+    block = "VEVENT" if ext in (".ics", ".vcs") else "VCARD"
     source = data[:MAX_BYTES].decode("utf-8-sig", "replace")
     for raw in source.split("BEGIN:" + block, MAX_ITEMS + 1)[1:MAX_ITEMS + 1]:
         raw, end, _ = raw.partition("END:" + block)
@@ -148,7 +156,7 @@ def _cards(data, ext):
 
 
 def decode(data, ext):
-    if ext in (".ics", ".vcf", ".vcard"):
+    if ext in (".ics", ".vcs", ".vcf", ".vcard"):
         return list(_cards(data, ext))
     return [_message(raw) for raw in islice(_parts(data, ext), MAX_ITEMS)]
 
@@ -166,25 +174,45 @@ def render(src, job):
 
 
 def show(window, path):
-    from qv.preview import file_tools
+    from qv.desktop import theme
+    from qv.preview import action_ui, file_tools
     from qv.preview.views import human_size
-    from PySide6.QtCore import Qt
+    from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
     from PySide6.QtWidgets import (
-        QComboBox, QLabel, QListWidget, QPlainTextEdit, QPushButton, QSizePolicy,
-        QVBoxLayout, QWidget,
+        QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
+        QSizePolicy, QVBoxLayout, QWidget,
     )
 
     ext = os.path.splitext(path)[1].lower()
-    first = {".ics": "Event", ".vcf": "Contact", ".vcard": "Contact"}.get(ext, "Message")
+    first = {".ics": "Event", ".vcs": "Event", ".vcf": "Contact", ".vcard": "Contact"}.get(ext, "Message")
     modes = (first, "Headers", "Attachments") if first == "Message" else (first, "Source")
     shell = window._make_shell(window._file_icon(path), modes, first)
     box = QWidget()
     layout = QVBoxLayout(box)
     layout.setContentsMargins(20, 16, 20, 16)
+    nav = QWidget()
+    nav_row = QHBoxLayout(nav)
+    nav_row.setContentsMargins(0, 0, 0, 4)
+    nav_row.setSpacing(6)
+    prev_btn = action_ui.FramedButton(radius=5)
+    prev_btn.setAccessibleName("Previous Entry")
+    prev_btn.setToolTip("Previous Entry")
+    prev_btn.setIcon(theme.icon("chevron-left", window.theme["text"]))
+    prev_btn.setIconSize(QSize(15, 15))
+    prev_btn.setFixedSize(26, 26)
     selector = QComboBox()
     selector.setAccessibleName(first)
     selector.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+    next_btn = action_ui.FramedButton(radius=5)
+    next_btn.setAccessibleName("Next Entry")
+    next_btn.setToolTip("Next Entry")
+    next_btn.setIcon(theme.icon("chevron-right", window.theme["text"]))
+    next_btn.setIconSize(QSize(15, 15))
+    next_btn.setFixedSize(26, 26)
+    nav_row.addWidget(prev_btn)
+    nav_row.addWidget(selector, 1)
+    nav_row.addWidget(next_btn)
     title = QLabel("Reading…")
     title.setTextFormat(Qt.PlainText)
     title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -196,15 +224,23 @@ def show(window, path):
     body.setFrameShape(QPlainTextEdit.NoFrame)
     files = QListWidget()
     files.setStyleSheet("QListWidget::item { padding: 8px; }")
-    save = QPushButton("Save Attachment")
-    save.setObjectName("openBtn")
-    for widget in (selector, title, body, files, save):
+    save = action_ui.button("Save Attachment", window.theme, "arrow-down-to-line")
+    save.setProperty("emphasis", True)
+    for widget in (nav, title, body, files, save):
         layout.addWidget(widget)
         widget.setVisible(widget in (title, body))
     shell.set_body(box)
     window._path_actions(shell.inspector, path)
     items = []
     mode = first
+
+    def step(delta):
+        idx = selector.currentIndex() + delta
+        if 0 <= idx < selector.count():
+            selector.setCurrentIndex(idx)
+
+    prev_btn.clicked.connect(lambda: step(-1))
+    next_btn.clicked.connect(lambda: step(1))
 
     def set_text(item):
         family = "sans-serif" if mode == first else "monospace"
@@ -230,6 +266,8 @@ def show(window, path):
         if not items:
             return
         row = max(selector.currentIndex(), 0)
+        prev_btn.setEnabled(row > 0)
+        next_btn.setEnabled(row + 1 < len(items))
         item = items[row]
         title.setText(item["title"])
         parts = item["attachments"]
@@ -240,17 +278,36 @@ def show(window, path):
         set_text(item)
         files.clear()
         for part in parts:
-            files.addItem(f"{part['name']}   ·   {part['type']}   ·   {human_size(part['size'])}")
+            entry = QListWidgetItem(
+                window._file_icon(part["name"]),
+                f"{part['name']}   ·   {part['type']}   ·   {human_size(part['size'])}",
+                files,
+            )
+            entry.setToolTip(f"{part['name']} ({part['type']}, {human_size(part['size'])})")
         if parts:
             files.setCurrentRow(0)
         shell.bar.set_stats([("Format", ext[1:].upper()), (first, f"{row + 1} / {len(items)}"),
                              ("Attachments", len(parts) if first == "Message" else None)])
         insp = shell.inspector
         insp.clear()
-        if first == "Message":
+        if item["fields"] or len(items) > 1:
             insp.section(first)
+            if len(items) > 1:
+                insp.kv("Entry", f"{row + 1} of {len(items)}")
             for key, value in item["fields"]:
                 insp.kv(key, value)
+        if first == "Message" and parts:
+            def open_attachment(index):
+                shell.activate_mode("Attachments")
+                if 0 <= index < files.count():
+                    files.setCurrentRow(index)
+
+            insp.section("Attachments", str(len(parts)))
+            insp.items([
+                (window._file_icon(part["name"]), part["name"], human_size(part["size"]),
+                 lambda idx=i: open_attachment(idx))
+                for i, part in enumerate(parts[:20])
+            ])
         window._path_actions(insp, path)
 
     def change(value):
@@ -264,7 +321,7 @@ def show(window, path):
             selector.blockSignals(True)
             selector.addItems([f"{i + 1}   {item['title']}" for i, item in enumerate(items)])
             selector.blockSignals(False)
-            selector.show()
+            nav.show()
         display()
         try:
             over_limit = os.path.getsize(path) > MAX_BYTES

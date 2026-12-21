@@ -5,6 +5,8 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QComboBox, QInputDialog, QLineEdit
 
+from qv.preview.navigation import FileFilters
+
 VOLUME = re.compile(r"(?i)(?:\.(?:7z|zip|tar)\.\d{3,5}|\.part\d{1,5}\.rar|\.[zr]\d\d)$")
 
 
@@ -37,13 +39,6 @@ def volume_notice(path):
 def controls(window, listing, kinds):
     data = window._archive_data
     rows = data["rows"]
-    inspector = window._shell.inspector
-    inspector.section("Browse")
-    category = QComboBox()
-    category.setAccessibleName("File Type")
-    category.setObjectName("archiveType")
-    category.addItems(["All Types", *sorted(set(kinds.values()))])
-    inspector._add(category)
     encoding = QComboBox()
     encoding.setObjectName("archiveEncoding")
     encoding.setAccessibleName("Filename Encoding")
@@ -57,23 +52,17 @@ def controls(window, listing, kinds):
         ("UTF-8", "utf-8"),
     ):
         encoding.addItem(label, code)
-    if listing.get("tool") == "zipfile":
-        inspector._add(encoding)
-    else:
-        encoding.setParent(category)
-        encoding.hide()
     legacy = set(listing.get("legacy_names", ()))
 
     def apply():
         if window._archive_data is not data:
             return
         code = encoding.currentData()
+        query = filters.name.text().casefold()
         labels = {}
         filtered = []
         for name, size, directory, packed, encrypted in rows:
-            if category.currentIndex() and (
-                directory or kinds[name] != category.currentText()
-            ):
+            if filters.types and (directory or kinds[name] not in filters.types):
                 continue
             label = name
             if code and name in legacy:
@@ -81,14 +70,23 @@ def controls(window, listing, kinds):
                     label = name.encode("cp437").decode(code)
                 except UnicodeError:
                     pass
+            if query and query not in label.casefold():
+                continue
             labels[name] = label
             filtered.append((name, size, directory, packed, encrypted))
         data["filtered"] = filtered
         data["labels"] = labels
         window._set_archive_mode(window._shell.current_mode)
 
-    encoding.currentIndexChanged.connect(apply)
-    category.currentIndexChanged.connect(apply)
+    filters = FileFilters(window, set(kinds.values()), apply)
+    if listing.get("tool") == "zipfile":
+        grid = filters.layout()
+        grid.addWidget(encoding, grid.rowCount(), 0, 1, 2)
+        encoding.currentIndexChanged.connect(apply)
+    else:
+        encoding.setParent(filters)
+        encoding.hide()
+    return filters
 
 
 def unlock_listing(window, path, mime):

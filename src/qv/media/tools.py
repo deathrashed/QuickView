@@ -3,11 +3,11 @@ import os
 from pathlib import Path
 import tempfile
 
-from PySide6.QtCore import QEvent, QPoint, QProcess, QRect, QTimer, Qt
-from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
+from PySide6.QtCore import QEvent, QPoint, QProcess, QRect, QTime, QTimer, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
-    QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QInputDialog, QLabel,
-    QLineEdit, QProgressDialog, QWidget,
+    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QInputDialog, QLabel,
+    QHBoxLayout, QLineEdit, QProgressDialog, QPushButton, QSizePolicy, QTimeEdit, QToolTip, QVBoxLayout, QWidget,
 )
 
 
@@ -33,13 +33,45 @@ class AlbumArt(ImageCanvas):
         super().setPixmap(pix)
 
     def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setRenderHints(QPainter.SmoothPixmapTransform | QPainter.Antialiasing)
         if self.backdrop:
-            painter = QPainter(self)
-            painter.setRenderHint(QPainter.SmoothPixmapTransform)
             painter.setOpacity(0.52)
             painter.drawPixmap(self.rect(), self.backdrop)
-            painter.end()
-        super().paintEvent(event)
+            painter.setOpacity(1)
+        cover = self.pixmap()
+        if not cover.isNull():
+            box = QRect(QPoint(), cover.deviceIndependentSize().toSize())
+            box.moveCenter(self.contentsRect().center())
+            path = QPainterPath()
+            path.addRoundedRect(box.toRectF(), 9, 9)
+            painter.setClipPath(path)
+            painter.drawPixmap(box, cover)
+        painter.end()
+
+
+def audio_cover(pix, blur, theme):
+    art = AlbumArt(pix, blur)
+    art.setObjectName("albumArt")
+    audio_title = QLabel()
+    audio_title.setAlignment(Qt.AlignCenter)
+    audio_title.setStyleSheet(
+        f"color: {theme['text_bright']}; font-size: 15px; font-weight: 600;")
+    audio_sub = QLabel("")
+    audio_sub.setAlignment(Qt.AlignCenter)
+    audio_sub.setStyleSheet(
+        f"color: {theme['text_faint']}; font-size: 12px;")
+    for label in (audio_title, audio_sub):
+        label.setTextFormat(Qt.PlainText)
+        label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+    audio_box = QWidget()
+    abox = QVBoxLayout(audio_box)
+    abox.setContentsMargins(24, 24, 24, 12)
+    abox.setSpacing(8)
+    abox.addWidget(art, 1)
+    abox.addWidget(audio_title)
+    abox.addWidget(audio_sub)
+    return audio_box, art, audio_title, audio_sub
 
 
 def command(bwrap, sandbox_flags):
@@ -51,11 +83,114 @@ def command(bwrap, sandbox_flags):
     ]
 
 
+def _stamp(ms):
+    return f"{ms // 60000}:{ms // 1000 % 60:02}.{ms // 100 % 10}"
+
+
+class CuePoints(QWidget):
+    """Named positions scoped to one audio preview, even when the stream changes."""
+
+    changed = Signal()
+
+    def __init__(self, slider, theme):
+        from qv.preview import action_ui
+
+        super().__init__()
+        self.slider = slider
+        self.points = {}
+        self.clip = None
+        self.theme = theme
+        self.rows = QVBoxLayout(self)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.add = action_ui.button("Add Cue", theme, "plus")
+        self.add.setObjectName("addCue")
+        self.add.setToolTip("Mark the current time for this preview only")
+        self.add.clicked.connect(lambda: self.mark(slider.value()))
+        self.rows.addWidget(self.add)
+        self.setStyleSheet(
+            f"QPushButton#jumpCue, QPushButton#removeCue {{color: {theme['text']}; background: {theme['btn']};"
+            f" border: 1px solid transparent; border-radius: 5px; padding: 3px 6px;}}"
+            f" QLineEdit {{background: {theme['bg']}; color: {theme['text']};"
+            f" border: 1px solid {theme['line']}; border-radius: 5px; padding: 3px 6px;}}"
+            f" QLineEdit:focus {{border-color: {theme['ring']};}}")
+        self.add.setEnabled(bool(slider.maximum()))
+        slider.rangeChanged.connect(self._bound)
+
+    def attach(self, inspector):
+        inspector.section("Cue Points", "temporary", hint="Shift-click the waveform or add the current position")
+        inspector._add(self)
+
+    def _bound(self, low, high):
+        self.add.setEnabled(high > low)
+        for pos in list(self.points):
+            if pos > high:
+                self.remove(pos)
+
+    def mark(self, pos, name=""):
+        from qv.desktop.theme import icon
+        from qv.preview import action_ui
+
+        if not self.slider.maximum():
+            return
+        pos = max(0, min(pos, self.slider.maximum()))
+        if pos in self.points:
+            self.points[pos].setFocus()
+            return
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(4)
+        stamp = _stamp(pos)
+        jump = action_ui.FramedButton(stamp, objectName="jumpCue", accessibleName="Seek to " + stamp, radius=5)
+        jump.setToolTip("Jump to " + stamp)
+        jump.clicked.connect(lambda: self.slider.setValue(pos))
+        field = QLineEdit(name, objectName="cueName", accessibleName="Cue at " + stamp,
+                          placeholderText="Name", maxLength=60)
+        field.setMinimumWidth(0)
+        remove = action_ui.FramedButton(icon("x", self.theme["text_muted"]), "",
+                                        objectName="removeCue", accessibleName="Remove Cue at " + stamp, radius=5)
+        remove.setToolTip("Remove Cue")
+        remove.clicked.connect(lambda: self.remove(pos))
+        layout.addWidget(jump)
+        layout.addWidget(field, 1)
+        if self.clip and pos < self.slider.maximum() and self.clip.button.isEnabled():
+            cut = action_ui.FramedButton(icon("scissors", self.theme["text"]), "", radius=5)
+            cut.setAccessibleName("Clip From " + stamp)
+            cut.setToolTip("Select from this cue to the next cue or the end of the track")
+
+            def select_clip():
+                end = min((x for x in self.points if x > pos), default=self.slider.maximum())
+                self.clip.select(pos, end)
+                self.clip.button.setChecked(True)
+                self.clip.shell.activate_mode("Play")
+
+            cut.clicked.connect(select_clip)
+            layout.addWidget(cut)
+        layout.addWidget(remove)
+        self.points[pos] = field
+        self.rows.insertWidget(sorted(self.points).index(pos), row)
+        self.changed.emit()
+
+    def remove(self, pos):
+        row = self.points.pop(pos).parentWidget()
+        row.setParent(None)
+        row.deleteLater()
+        self.changed.emit()
+
+    def draw(self, paint, area, duration, colour):
+        for pos in self.points:
+            if pos <= duration:
+                x = area.left() + round((area.width() - 1) * pos / duration)
+                paint.fillRect(x, area.top(), 1, area.height(), colour)
+                paint.fillRect(x - 3, area.top(), 7, 5, colour)
+
+
 class _FramePreview(QLabel):
     """Get fixed-size pixels, never encoded images, from the sandbox."""
 
     def __init__(self, path, cmd, parent=None):
         super().__init__(parent)
+        self.cues = None
         self.cmd = cmd
         self.process = QProcess(self)
         self.process.setStandardInputFile(path)
@@ -65,6 +200,9 @@ class _FramePreview(QLabel):
         self.deadline = QTimer(self)
         self.deadline.setSingleShot(True)
         self.deadline.timeout.connect(self.process.kill)
+
+    def show_time(self, event, position):
+        QToolTip.showText(event.globalPosition().toPoint(), _stamp(position), self)
 
     def _run(self, inputs, filters):
         self.deadline.start(10000)
@@ -101,6 +239,10 @@ class Analysis(_FramePreview):
         self.setAlignment(Qt.AlignCenter)
         self.setText("Waiting for duration…")
         self.setAccessibleName("Storyboard" if video else "Spectrogram")
+        if not video:
+            self.setFocusPolicy(Qt.StrongFocus)
+            self.setMouseTracking(True)
+            self.setAccessibleDescription("Click to seek. Left and Right move five seconds.")
         self.process.errorOccurred.connect(self._error)
         slider.rangeChanged.connect(self._next)
 
@@ -136,6 +278,8 @@ class Analysis(_FramePreview):
         self.setText("Rendering…")
 
     def _receive(self, pix):
+        if pix and not self.video:
+            self.setCursor(Qt.CrossCursor)
         self.frames.append(pix)
         self.complete = (not self.video or len(self.frames) == len(self.positions)
                          or (pix is None and len(self.frames) == 1))
@@ -171,15 +315,46 @@ class Analysis(_FramePreview):
                 paint.setPen(Qt.white)
                 paint.drawText(stamp, Qt.AlignCenter, label)
         else:
-            paint.drawPixmap(self.rect().adjusted(14, 25, -14, -35), self.frames[0])
+            area = self.spectrum()
+            paint.drawPixmap(area, self.frames[0])
+            end = min(600000, self.slider.maximum())
+            if end and self.slider.value() <= end:
+                x = area.left() + round((area.width() - 1) * self.slider.value() / end)
+                paint.fillRect(x, area.top(), 2, area.height(), Qt.white)
+            if self.cues and end:
+                self.cues.draw(paint, area, end, QColor(self.shell.theme["ring"]))
             secs = min(600, self.slider.maximum() // 1000)
             paint.setPen(QColor(self.shell.theme["text_bright"]))
             paint.drawText(self.rect(), Qt.AlignTop | Qt.AlignHCenter, "Frequency · 11 kHz")
             paint.drawText(self.rect(), Qt.AlignBottom | Qt.AlignHCenter,
                            f"0 Hz   ·   0:00 – {secs // 60}:{secs % 60:02d}   ·   Log Scale")
 
+    def spectrum(self):
+        return self.rect().adjusted(14, 25, -14, -35)
+
+    def mouseMoveEvent(self, event):
+        area = self.spectrum()
+        if not self.video and any(self.frames) and area.contains(event.position().toPoint()):
+            end = min(600000, self.slider.maximum())
+            pos = round((event.position().x() - area.left()) * end / area.width())
+            self.show_time(event, pos)
+            if event.buttons() & Qt.LeftButton:
+                self.slider.setValue(pos)
+
+    def keyPressEvent(self, event):
+        end = min(600000, self.slider.maximum())
+        steps = {Qt.Key_Left: self.slider.value() - 5000, Qt.Key_Right: self.slider.value() + 5000,
+                 Qt.Key_Home: 0, Qt.Key_End: end}
+        if not self.video and any(self.frames) and event.key() in steps:
+            self.slider.setValue(min(steps[event.key()], end))
+        else:
+            super().keyPressEvent(event)
+
     def mousePressEvent(self, event):
-        if self.video and event.button() == Qt.LeftButton:
+        if not self.video:
+            self.mouseMoveEvent(event)
+            return
+        if event.button() == Qt.LeftButton:
             for i, pix in enumerate(self.frames):
                 if pix and self._tile(i).contains(event.position().toPoint()):
                     self.slider.setValue(self.positions[i])
@@ -206,6 +381,77 @@ class VideoPanel(QWidget):
             self.controls.insertWidget(self.controls.indexOf(self.time_label), self.slider, 1)
 
 
+class ClipRange(QWidget):
+    def __init__(self, window, path, cmd, slider, controls, layout, play):
+        super().__init__()
+        theme = window.theme
+        self.setStyleSheet(
+            f"QTimeEdit {{background:{theme['btn']};color:{theme['text']};"
+            f"border:1px solid {theme['line']};border-radius:5px;padding:4px;}}"
+            f"QTimeEdit:focus {{border-color:{theme['ring']};}}")
+        self.shell = window._shell
+        button = self.button = QPushButton("Clip", objectName="openBtn")
+        button.setCheckable(True)
+        button.setToolTip("Drag on the waveform or enter start and end times")
+        controls.insertWidget(4, button)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(8, 0, 8, 0)
+        row.addStretch()
+        self.start, self.end = QTimeEdit(), QTimeEdit()
+        for field, name in ((self.start, "Start"), (self.end, "End")):
+            field.setAccessibleName(name)
+            field.setDisplayFormat("mm:ss.zzz")
+            field.setButtonSymbols(QTimeEdit.NoButtons)
+            field.timeChanged.connect(self.refresh)
+            row.addWidget(field)
+            if field is self.start:
+                row.addWidget(QLabel("–"))
+        self.play = QPushButton("Play Clip", objectName="openBtn")
+        self.save = QPushButton("Save Clip", objectName="openBtn")
+        row.addWidget(self.play)
+        row.addWidget(self.save)
+        row.addStretch()
+        self.hide()
+        layout.insertWidget(layout.count() - 1, self)
+
+        def duration(_, ms):
+            button.setEnabled(0 < ms < 86400000)
+            if not button.isEnabled():
+                button.setChecked(False)
+                return
+            for field in (self.start, self.end):
+                field.setDisplayFormat("hh:mm:ss.zzz" if ms >= 3600000 else "mm:ss.zzz")
+                field.setMaximumTime(QTime.fromMSecsSinceStartOfDay(ms))
+            self.select(0, ms)
+
+        def save():
+            start, end = self.bounds()
+            if end > start:
+                track = window._shell.findChild(QComboBox, "audioTrack")
+                stream = track.currentIndex() if track else 0
+                _export(window, path, cmd, "Save Clip", "wav", [
+                    "-map", f"0:a:{stream}", "-t", str((end-start)/1000),
+                    "-c:a", "pcm_s16le", "-f", "wav"], start)
+
+        duration(0, slider.maximum())
+        slider.rangeChanged.connect(duration)
+        button.toggled.connect(self.setVisible)
+        self.play.clicked.connect(lambda: play(*self.bounds()))
+        self.save.clicked.connect(save)
+
+    def bounds(self):
+        return self.start.time().msecsSinceStartOfDay(), self.end.time().msecsSinceStartOfDay()
+
+    def select(self, a, b):
+        self.start.setTime(QTime.fromMSecsSinceStartOfDay(min(a, b)))
+        self.end.setTime(QTime.fromMSecsSinceStartOfDay(max(a, b)))
+
+    def refresh(self):
+        start, end = self.bounds()
+        self.play.setEnabled(end > start)
+        self.save.setEnabled(end > start)
+
+
 class Timeline(_FramePreview):
     """A seekable audio waveform or the video frame under the pointer."""
 
@@ -215,6 +461,7 @@ class Timeline(_FramePreview):
         self.slider = slider
         self.video = video
         self.theme = theme
+        self.clip = self.anchor = None
         if video:
             self.size_px = (192, 108)
             self.setObjectName("thumbnail")
@@ -234,7 +481,8 @@ class Timeline(_FramePreview):
             self.setFocusPolicy(Qt.TabFocus)
             self.setFixedHeight(48)
             self.setCursor(Qt.PointingHandCursor)
-            self.setToolTip("Click or drag to seek")
+            self.setMouseTracking(True)
+            self.setAccessibleDescription("Click or drag to seek")
             layout.insertWidget(layout.count() - 1, self)
             slider.rangeChanged.connect(self._waveform)
 
@@ -300,19 +548,49 @@ class Timeline(_FramePreview):
         tint.end()
         paint.setRenderHint(QPainter.SmoothPixmapTransform)
         paint.drawPixmap(area, pix)
+        if self.clip and self.clip.isVisible() and self.slider.maximum():
+            a, b = [area.left() + round((area.width()-1)*ms/self.slider.maximum())
+                    for ms in self.clip.bounds()]
+            ink = QColor(self.theme["accent"])
+            paint.fillRect(a, 0, 2, area.height(), ink)
+            paint.fillRect(b, 0, 2, area.height(), ink)
+            ink.setAlpha(65)
+            paint.fillRect(a, 0, b-a, area.height(), ink)
+        if self.cues and self.slider.maximum():
+            self.cues.draw(paint, area, self.slider.maximum(), QColor(self.theme["ring"]))
         paint.setPen(QColor(self.theme["text_bright"]))
         paint.drawLine(area.left() + x, 0, area.left() + x, area.height())
 
-    def mousePressEvent(self, event):
-        if not self.video and event.buttons() & Qt.LeftButton:
-            self.slider.setSliderDown(True)
-            fraction = (event.position().x() - 14) / max(self.width() - 28, 1)
-            self.slider.setValue(round(fraction * self.slider.maximum()))
+    def position_at(self, event):
+        fraction = (event.position().x() - 14) / max(self.width() - 28, 1)
+        return round(max(0, min(1, fraction)) * self.slider.maximum())
 
-    mouseMoveEvent = mousePressEvent
+    def mousePressEvent(self, event):
+        if not self.video and event.button() == Qt.LeftButton:
+            if self.cues and event.modifiers() & Qt.ShiftModifier:
+                self.cues.mark(self.position_at(event))
+                return
+            if self.clip and self.clip.isVisible():
+                self.anchor = self.position_at(event)
+                self.clip.select(self.anchor, self.anchor)
+                return
+            self.slider.setSliderDown(True)
+            self.slider.setValue(self.position_at(event))
+
+    def mouseMoveEvent(self, event):
+        if not self.video:
+            pos = self.position_at(event)
+            self.show_time(event, pos)
+            if self.anchor is not None:
+                self.clip.select(self.anchor, pos)
+            elif self.slider.isSliderDown():
+                self.slider.setValue(pos)
 
     def mouseReleaseEvent(self, event):
         if event.button() == Qt.LeftButton:
+            if self.anchor is not None:
+                self.clip.select(self.anchor, self.position_at(event))
+                self.anchor = None
             self.slider.setSliderDown(False)
 
     def keyPressEvent(self, event):

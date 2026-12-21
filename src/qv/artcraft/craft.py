@@ -26,8 +26,8 @@ TYPES = dict(
 OFFICE = ("wordcraft", "gridcraft", "deckcraft")
 EXTENSIONS = {
     "wordcraft": "doc docx docm dotx odt rtf",
-    "gridcraft": "xls xlsb xlsx xlsm ods csv tsv",
-    "deckcraft": "ppt pptx ppsx pot pps deckcraft",
+    "gridcraft": "xls xlt xlsb xlsx xlsm ods csv tsv",
+    "deckcraft": "ppt pptx ppsx pot pps pptm ppsm potx potm deckcraft",
     "designcraft": "designcraft idml",
     "figcraft": "figcraft fig sketch jam penpot xd",
     "filmcraft": "fcproj mp4 mov mkv webm avi m4v",

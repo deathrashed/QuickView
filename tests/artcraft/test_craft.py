@@ -86,6 +86,7 @@ class Preview(unittest.TestCase):
         job.frame(b'{"layers":["One","Two"],"properties":{"Size":"42"}}')
         job.done(True, "")
         shell = self.w._shell
+        self.assertTrue(shell.inspector.isAncestorOf(shell.segmented))
         shell.activate_mode("Layers")
         self.assertEqual(shell.body().currentWidget().count(), 2)
         self.w.show_file(self.path)

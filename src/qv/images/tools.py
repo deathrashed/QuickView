@@ -5,13 +5,13 @@ from itertools import islice
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QBuffer, QEvent, QIODevice, QObject, QLineF, QRectF, QSize, Qt
+from PySide6.QtCore import QBuffer, QEvent, QIODevice, QObject, QLineF, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QBrush, QColor, QIcon, QImage, QImageWriter, QPainter, QPen, QPixmap, QTransform,
 )
 from PySide6.QtWidgets import (
-    QColorDialog, QGraphicsItem, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListWidget, QSizePolicy,
-    QListWidgetItem, QPushButton, QTableWidget, QTableWidgetItem, QWidget,
+    QCheckBox, QColorDialog, QGraphicsItem, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListWidget, QSizePolicy,
+    QListWidgetItem, QTableWidget, QTableWidgetItem, QWidget,
 )
 
 
@@ -43,6 +43,19 @@ def _optimise(source):
     return result
 
 
+VECTOR_EXPORTS = {f"Export {fmt}": fmt for fmt in ("PNG", "JPEG", "WEBP")}
+
+
+def _export_size(size, width):
+    if size.isEmpty():
+        raise ValueError("Could not determine the image dimensions.")
+    width = width or size.width()
+    height = max(1, round(size.height() * width / size.width()))
+    if max(width, height) > 16384 or width * height > 40_000_000:
+        raise ValueError("Choose a smaller size, up to 40 megapixels.")
+    return QSize(width, height)
+
+
 def export(source, job):
     """Transform the original in the sandbox, never a scaled thumbnail."""
     from qv.rendering.renderers import decode_image
@@ -54,12 +67,21 @@ def export(source, job):
     width = job.get("width")
     if width is not None and not 1 <= width <= 16384:
         raise ValueError("Choose a width from 1 to 16,384 pixels.")
-    limit = 16384
-    if action == "Export PNG" and width:
-        limit = width
-    image, dims = decode_image(source, limit, 16384, zoom=action == "Export PNG")
-    if image.isNull() or (not width and dims != f"{image.width()}×{image.height()}"):
-        raise ValueError("This image exceeds the full-resolution export limit.")
+    if action in VECTOR_EXPORTS:
+        from PySide6.QtGui import QImageReader
+
+        reader = QImageReader(source)
+        if bytes(reader.format()) not in (b"svg", b"svgz"):
+            raise ValueError("Choose a readable SVG.")
+        target = _export_size(reader.size(), width)
+        reader.setScaledSize(target)
+        image = reader.read()
+        if image.size() != target:
+            raise ValueError("Could not render the SVG at the requested size.")
+    else:
+        image, dims = decode_image(source, 16384, 16384)
+        if image.isNull() or (not width and dims != f"{image.width()}×{image.height()}"):
+            raise ValueError("This image exceeds the full-resolution export limit.")
     if action == "Edit":
         from qv.images.adjust import render
         image = render(image, job["edits"])
@@ -68,13 +90,10 @@ def export(source, job):
     elif action == "Flip":
         horizontal = job["axis"] == "Horizontal"
         image = image.transformed(QTransform.fromScale(-1, 1) if horizontal else QTransform.fromScale(1, -1))
-    elif width:
-        height = max(1, round(image.height() * width / image.width()))
-        if height > 16384 or width * height > 40_000_000:
-            raise ValueError("Choose a smaller size, up to 40 megapixels.")
-        image = image.scaled(width, height, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+    elif width and action not in VECTOR_EXPORTS:
+        image = image.scaled(_export_size(image.size(), width), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
 
-    fmt = job.get("format", "PNG")
+    fmt = VECTOR_EXPORTS.get(action, job.get("format", "PNG"))
     if action == "Remove Metadata" or (fmt == "JPEG" and image.hasAlphaChannel()):
         clean = QImage(image.size(), QImage.Format_ARGB32)
         clean.fill(Qt.white if fmt == "JPEG" else Qt.transparent)
@@ -97,10 +116,10 @@ def _save(window, path, action, edits=None):
 
     shell = window._shell
     job = {"op": "image_export", "action": action}
-    fmt = "SVG" if action == "Optimise" else "PNG"
+    fmt = "SVG" if action == "Optimise" else VECTOR_EXPORTS.get(action, "PNG")
     if action == "Edit":
         job["edits"] = edits
-    elif action in ("Resize", "Export PNG"):
+    elif action == "Resize" or action in VECTOR_EXPORTS:
         tools = getattr(window._shell, "image_tools", None)
         width = int(tools.view.sceneRect().width()) if tools else 1024
         job["width"], ok = QInputDialog.getInt(
@@ -198,6 +217,18 @@ def attach(window, shell, view, path):
 
     tools = shell.image_tools = _ImageTools(window, shell, view, path)
     tools.set_background(SETTINGS["image_background"])
+    if window.current_kind == "svg":
+        from PySide6.QtWidgets import QMenu
+
+        button = shell.bar.add_button("Export", "Export SVG Artwork")
+        button.setFixedWidth(button.fontMetrics().horizontalAdvance("Export") + 34)
+        menu = QMenu(button)
+        button.setMenu(menu)
+        formats = {bytes(f).decode().upper() for f in QImageWriter.supportedImageFormats()}
+        for action, fmt in VECTOR_EXPORTS.items():
+            if fmt in formats:
+                menu.addAction(action, partial(_save, window, path, action))
+        menu.addAction("Optimise SVG", partial(_save, window, path, "Optimise"))
     if window.current_kind == "image":
         edit = shell.bar.add_button("Edit Image", "Crop, Annotate and Adjust Colours")
         edit.setFixedWidth(edit.fontMetrics().horizontalAdvance("Edit Image") + 22)
@@ -242,6 +273,8 @@ def attach(window, shell, view, path):
 class _Histogram(QWidget):
     """RGB distribution of a bounded sample of the already decoded preview."""
 
+    labels = (("Red", "#f16d73"), ("Green", "#4dc790"), ("Blue", "#62a7ff"))
+
     def __init__(self, view, theme):
         super().__init__()
         self.setObjectName("histogram")
@@ -261,7 +294,12 @@ class _Histogram(QWidget):
             pix = pix.scaled(384, 384, Qt.KeepAspectRatio)
         image = pix.toImage().convertToFormat(QImage.Format_RGBA8888)
         data = bytes(image.constBits())
-        self.channels = [Counter(data[c::4]) for c in range(3)]
+        rgb = [data[c::4] for c in range(3)]
+        self.channels = [Counter(channel) for channel in rgb]
+        if len(self.labels) == 4:
+            # Rec. 709 luma from the same bounded preview sample as the RGB channels.
+            self.channels.append(Counter((2126*r + 7152*g + 722*b + 5000) // 10000
+                                         for r, g, b in zip(*rgb)))
 
     def mouseMoveEvent(self, event):
         self.index = max(0, min(255, round(255 * (event.position().x() - 24) / max(1, self.width() - 48))))
@@ -280,8 +318,7 @@ class _Histogram(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         area = QRectF(self.rect()).adjusted(24, 10, -24, -36)
         height, unit = area.height()/3, area.width()/255
-        labels = (("Red", "#f16d73"), ("Green", "#4dc790"), ("Blue", "#62a7ff"))
-        for row, (counts, (label, colour)) in enumerate(zip(self.channels, labels)):
+        for row, (counts, (label, colour)) in enumerate(zip(self.channels, self.labels)):
             top = area.y()+height*row
             box = QRectF(area.x(), top+27, area.width(), height-36)
             p.setPen(Qt.NoPen)
@@ -323,6 +360,120 @@ class _Histogram(QWidget):
         for label, align in (("0", Qt.AlignLeft), ("Sampled RGB · Log Scale", Qt.AlignHCenter), ("255", Qt.AlignRight)):
             p.drawText(self.rect().adjusted(24, 0, -24, -12), align | Qt.AlignBottom, label)
         p.end()
+
+
+class InspectorHistogram(_Histogram):
+    """Overlay four-level bins so each sample remains selectable in a narrow inspector."""
+
+    def __init__(self, insp, view):
+        super().__init__(view, insp.theme)
+        self.labels = (*self.labels, ("Luma", insp.theme["active"]))
+        self.background = QColor(insp.theme["bg"])
+        self.setObjectName("inspectorHistogram")
+        self.setFixedHeight(122)
+        self.setFocusPolicy(Qt.StrongFocus)
+        self.setCursor(Qt.CrossCursor)
+        insp.section("Histogram", "RGB + Luma", hint="Hover or use the arrow keys to inspect sampled pixels.")
+        insp._add(self)
+        self.readout = insp._add(QLabel(objectName="inspNote"))
+        self.readout.setWordWrap(True)
+        row = insp._add(QWidget())
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        self.buttons = []
+        for label, _ in self.labels:
+            button = QCheckBox(" Luma" if label == "Luma" else " " + label[0])
+            button.setAccessibleName(label + " Channel")
+            button.setToolTip(button.accessibleName())
+            button.setChecked(True)
+            button.setStyleSheet(f"QCheckBox {{ color: {insp.theme['text']}; }}")
+            button.toggled.connect(self.describe)
+            layout.insertWidget(0 if label == "Luma" else layout.count(), button)
+            self.buttons.append(button)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.channels = [[sum(counts[i + j] for j in range(4)) for i in range(0, 256, 4)]
+                         for counts in self.channels]
+        self.describe()
+
+    def describe(self):
+        i = self.index
+        if not any(b.isChecked() for b in self.buttons):
+            text = "Select a channel"
+        elif i is None:
+            text = f"{sum(self.channels[0]):,} sampled pixels"
+        else:
+            levels = "   ".join(f"{c} {data[i]:,}" for c, data, b in zip(("R", "G", "B", "Luma"), self.channels, self.buttons)
+                                if b.isChecked())
+            text = f"{i * 4}–{i * 4 + 3}   {levels}"
+        self.readout.setText(text)
+        self.setAccessibleDescription(text)
+        self.update()
+
+    def event(self, event):
+        if event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress):
+            i = self.index or 0
+            keys = {Qt.Key_Left: max(0, i - 1), Qt.Key_Right: min(63, i + 1),
+                    Qt.Key_Home: 0, Qt.Key_End: 63}
+            if event.key() in keys:
+                event.accept()
+                if event.type() == QEvent.KeyPress:
+                    self.index = keys[event.key()]
+                    self.describe()
+                return True
+        return super().event(event)
+
+    def mouseMoveEvent(self, event):
+        self.index = max(0, min(63, round(63 * event.position().x() / max(1, self.width() - 1))))
+        self.describe()
+
+    def leaveEvent(self, event):
+        self.index = None
+        self.describe()
+
+    def paintEvent(self, event):
+        from PySide6.QtGui import QLinearGradient, QPainterPath
+        from qv.desktop import theme
+
+        with QPainter(self) as p:
+            p.setRenderHint(QPainter.Antialiasing)
+            box = QRectF(self.rect()).adjusted(1, 1, -1, -1)
+            border = QPainterPath()
+            border.addRoundedRect(box, 7, 7)
+            p.fillPath(border, self.background)
+            p.setClipPath(border)
+            x, y = box.width() / 63, box.bottom()
+            for counts, (label, colour), button in zip(self.channels, self.labels, self.buttons):
+                if not button.isChecked():
+                    continue
+                scale = (box.height() - 9) / max(1, max(counts))
+                path = QPainterPath(QPointF(box.left(), y - counts[0] * scale))
+                for j, count in enumerate(counts[1:], 1):
+                    path.lineTo(box.left() + j * x, y - count * scale)
+                ink = QColor(colour)
+                if label == "Luma":
+                    gradient = QLinearGradient(box.bottomLeft(), box.topLeft())
+                    gradient.setColorAt(0, QColor(theme.TABASCO))
+                    gradient.setColorAt(.5, QColor(theme.BLAZE))
+                    gradient.setColorAt(1, QColor(theme.TURBO))
+                    p.strokePath(path, QPen(QBrush(gradient), 2))
+                    gradient.setColorAt(0, QColor(0, 0, 0, 0))
+                    fill = QBrush(gradient)
+                else:
+                    ink.setAlpha(105 if self.buttons[-1].isChecked() else 220)
+                    p.strokePath(path, QPen(ink, 1.25))
+                    ink.setAlpha(22)
+                    fill = QBrush(ink)
+                path.lineTo(box.bottomRight())
+                path.lineTo(box.bottomLeft())
+                p.fillPath(path, fill)
+            if self.index is not None:
+                p.setPen(self.foreground)
+                cursor = box.left() + self.index * x
+                p.drawLine(QLineF(cursor, box.top(), cursor, y))
+            p.setClipping(False)
+            p.strokePath(border, QPen(self.foreground if self.hasFocus() else self.grid, 1))
 
 
 def exif_tags(tags):
@@ -494,27 +645,94 @@ def clear(shell):
         shell.image_tools = None
 
 
+def print_size(window, insp, width, height):
+    if not all(type(n) is int and n > 0 for n in (width, height)):
+        return
+
+    def dimensions(preset):
+        ppi = int(preset.split()[0])
+        w, h = width / ppi, height / ppi
+        metric = f"{w * 25.4:.4g} × {h * 25.4:.4g} mm"
+        imperial = f"{w:.4g} × {h:.4g} in"
+        insp.kv("Metric", metric)
+        insp.kv("Imperial", imperial)
+        text = f"{metric} · {imperial} · {preset}"
+        insp.file_actions([("Copy Print Size", lambda: window._copy_text(text, "Print size copied"))])
+
+    insp.section("Print Size", hint="Physical dimensions at the selected pixels per inch, without resampling")
+    insp.breakdown("Print Resolution", ("300 PPI", "240 PPI", "150 PPI"), dimensions)
+
+
 def palette(insp, shell):
+    from qv.preview.action_ui import FramedButton
+
     tools = getattr(shell, "image_tools", None)
     if not tools:
         return
     colours = tools.colours
     if not colours:
         return
-    insp.section("Palette", "click to copy")
+    insp.section("Palette", hint="Copy a swatch or pick a colour from the image")
+    sample = FramedButton(objectName="colourSample", tint=False)
+    sample.setFixedHeight(32)
+    sample.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+    sample.setCursor(Qt.PointingHandCursor)
+    sample.clicked.connect(lambda: tools.copy_colour(tools.selected_colour))
+    buttons = []
+
+    def refresh():
+        colour = tools.selected_colour
+        sample.setText(tools.colour_text(colour))
+        sample.setAccessibleName("Copy " + sample.text())
+        sample.setToolTip(sample.accessibleName())
+        chip = QPixmap(14, 14)
+        chip.fill(QColor(colour))
+        sample.setIcon(QIcon(chip))
+        for swatch, value in zip(buttons, colours):
+            swatch.setChecked(value == colour)
+            swatch.setToolTip(tools.colour_text(value))
+            swatch.setAccessibleName("Copy " + swatch.toolTip())
+
+    def switch(index):
+        tools.colour_format = index
+        refresh()
+
+    insp.switch("Copy Colour As", ("HEX", "RGB", "HSL"), switch, tools.colour_format)
+    sample.setStyleSheet(f"#colourSample {{ background: {insp.theme['surface']}; color: {insp.theme['text']};"
+                         "border-radius: 6px; border: 1px solid transparent; font-size: 13px; padding: 0; }")
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
-    layout.setSpacing(5)
+    layout.setSpacing(3)
     for colour in colours:
-        button = QPushButton()
-        button.setFixedHeight(22)
-        button.setToolTip(colour)
-        button.setAccessibleName("Copy " + colour)
-        button.setStyleSheet(f"background-color: {colour}; border-radius: 4px; border: 1px solid {insp.theme['line']};")
-        button.clicked.connect(partial(tools.window._copy_text, colour, "Colour copied"))
+        button = FramedButton(radius=6, tint=False, checkable=True)
+        button.setFixedHeight(35)
+        button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        buttons.append(button)
+        button.setStyleSheet(f"QPushButton {{ background: {colour}; border-radius: 6px; border: 2px solid {insp.theme['bg_alt']}; }}")
+        button.clicked.connect(partial(tools.copy_colour, colour))
         layout.addWidget(button, 1)
+    pick = FramedButton("Pick", radius=4)
+    pick.setStyleSheet(f"QPushButton {{min-width:0; padding:3px 7px; background:{insp.theme['btn']}; "
+                       f"color:{insp.theme['text']}; border:1px solid transparent; border-radius:4px}}")
+    pick.setAccessibleName("Pick Colour")
+    pick.setToolTip("Magnify a preview pixel and copy its colour")
+    pick.clicked.connect(tools.pick)
     insp._add(row)
+    insp._row(sample, pick)
+
+    tools.colour_changed.connect(refresh)
+    refresh()
+
+    def copy_palette():
+        lines = ["# Image Palette", "", "## Source", Path(tools.path).name, "", "## Colours"]
+        for value in colours:
+            colour = QColor(value)
+            lines.append(f"- {value} · RGB({colour.red()}, {colour.green()}, {colour.blue()})")
+        tools.window._copy_text("\n".join(lines), "Palette copied")
+
+    copy = insp.file_actions([("Copy Palette", copy_palette)])["Copy Palette"]
+    copy.setProperty("emphasis", True)
 
 
 def _colours(pix):
@@ -537,13 +755,82 @@ def _colours(pix):
     return colours
 
 
+class PixelLoupe(QWidget):
+    """Inspect the decoded preview without sampling overlays or desktop pixels."""
+
+    def __init__(self, view):
+        super().__init__(view.viewport(), objectName="pixelLoupe")
+        self.view = view
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.setAccessibleName("Pixel Magnifier")
+        self.setFixedSize(120, 146)
+        self.hide()
+
+    def sample(self, x, y):
+        pix = self.view.item.pixmap()
+        self.pixel_x = min(max(0, x), pix.width() - 1)
+        self.pixel_y = min(max(0, y), pix.height() - 1)
+        self.colour = pix.copy(self.pixel_x, self.pixel_y, 1, 1).toImage().pixelColor(0, 0).name().upper()
+        self.setAccessibleDescription(f"{self.colour} · {self.pixel_x}, {self.pixel_y}")
+        pos = self.view.mapFromScene(self.view.item.mapToScene(QPointF(self.pixel_x + .5, self.pixel_y + .5)))
+        area = self.parentWidget().rect()
+        left = pos.x() + 18 if pos.x() + 18 + self.width() <= area.width() else pos.x() - 18 - self.width()
+        self.move(max(0, left), max(0, min(pos.y() - 60, area.height() - self.height())))
+        self.show()
+        self.raise_()
+        self.update()
+
+    def paintEvent(self, event):
+        with QPainter(self) as painter:
+            painter.setPen(QColor("#808080"))
+            painter.setBrush(QColor("#191919"))
+            painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 8, 8)
+            # Clamp the source rectangle so the crosshair stays centred at image edges.
+            pix = self.view.item.pixmap()
+            src = QRect(self.pixel_x - 4, self.pixel_y - 4, 9, 9)
+            clip = src.intersected(pix.rect())
+            painter.drawPixmap(QRect(6 + 12 * (clip.x() - src.x()), 6 + 12 * (clip.y() - src.y()),
+                                     12 * clip.width(), 12 * clip.height()), pix, clip)
+            painter.setPen(QColor(0, 0, 0, 60))
+            for i in range(6, 115, 12):
+                painter.drawLine(i, 6, i, 114)
+                painter.drawLine(6, i, 114, i)
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(Qt.black, 3))
+            painter.drawRect(54, 54, 12, 12)
+            painter.setPen(Qt.white)
+            painter.drawRect(54, 54, 12, 12)
+            painter.fillRect(10, 122, 14, 14, QColor(self.colour))
+            painter.drawText(QRect(25, 115, 90, 28), Qt.AlignCenter, self.colour)
+
+
 class _ImageTools(QObject):
+    colour_changed = Signal()
+
+    def colour_text(self, value):
+        c = QColor(value)
+        if self.colour_format == 1:
+            return f"rgb({c.red()}, {c.green()}, {c.blue()})"
+        if self.colour_format == 2:
+            h, s, light, _ = c.getHslF()
+            return f"hsl({round(max(h, 0)*360) % 360}, {s:.0%}, {light:.0%})"
+        return value
+
+    def copy_colour(self, value):
+        self.selected_colour = value
+        self.colour_changed.emit()
+        self.window._copy_text(self.colour_text(value), "Colour copied")
+
     def __init__(self, window, shell, view, path):
         super().__init__(shell)
         self.window, self.shell, self.view, self.path = window, shell, view, path
         self.colours = _colours(view.item.pixmap())
+        self.colour_format = 0
+        self.selected_colour = self.colours[0] if self.colours else None
         self.strip = self.strip_job = self.compare_job = self.overlay = None
         self.picking = False
+        self.loupe = PixelLoupe(view)
+        view.installEventFilter(self)
         self.photo_label = QLabel(view.viewport())
         self.photo_label.setObjectName("photoOverlay")
         self.photo_label.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -610,31 +897,62 @@ class _ImageTools(QObject):
             self.compare_job = None
         if self.overlay:
             self.stop()
+        viewport = self.view.viewport()
+        if not self.picking:
+            self.tracking = viewport.hasMouseTracking()
         self.picking = True
-        self.view.viewport().setCursor(Qt.CrossCursor)
-        self.shell.status.set_parts(["Click a pixel to copy its colour"])
+        viewport.setMouseTracking(True)
+        viewport.setCursor(Qt.CrossCursor)
+        self.view.setFocus()
+        pos = self.view.item.mapFromScene(self.view.mapToScene(viewport.rect().center()))
+        self.loupe.sample(int(pos.x()), int(pos.y()))
+        self.shell.status.set_parts(["Click or press Enter to copy · Arrows to move · Esc to cancel"])
 
     def stop(self):
         if self.overlay:
             self.view.scene().removeItem(self.overlay)
             self.overlay = None
-        self.picking = False
+        if self.picking:
+            self.loupe.hide()
+            self.view.viewport().setMouseTracking(self.tracking)
+            self.picking = False
         self.view.viewport().setCursor(Qt.OpenHandCursor)
         self.shell.status.set_parts()
         self.shell.zoom.show()
 
     def eventFilter(self, obj, event):
+        if obj is self.view:
+            if self.picking and event.type() == QEvent.Hide:
+                self.stop()
+            if self.picking and event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress):
+                steps = {Qt.Key_Left: (-1, 0), Qt.Key_Right: (1, 0), Qt.Key_Up: (0, -1), Qt.Key_Down: (0, 1)}
+                key = event.key()
+                if key in steps or key in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Escape):
+                    event.accept()
+                    if event.type() == QEvent.KeyPress:
+                        if key in steps:
+                            dx, dy = steps[key]
+                            self.loupe.sample(self.loupe.pixel_x + dx, self.loupe.pixel_y + dy)
+                        else:
+                            if key != Qt.Key_Escape and self.loupe.isVisible():
+                                self.copy_colour(self.loupe.colour)
+                            self.stop()
+                    return True
+            return False
         if event.type() == QEvent.Resize:
             self._place_photo_label()
         press = event.type() == QEvent.MouseButtonPress
-        if self.picking and press:
-            if event.button() == Qt.LeftButton:
-                item = self.view.item
-                pos = item.mapFromScene(self.view.mapToScene(event.position().toPoint()))
-                if item.boundingRect().contains(pos):
-                    colour = item.pixmap().toImage().pixelColor(int(pos.x()), int(pos.y()))
-                    self.window._copy_text(colour.name().upper(), "Colour copied")
-            self.stop()
+        if self.picking and (press or event.type() == QEvent.MouseMove):
+            item = self.view.item
+            pos = item.mapFromScene(self.view.mapToScene(event.position().toPoint()))
+            if item.boundingRect().contains(pos):
+                self.loupe.sample(int(pos.x()), int(pos.y()))
+                if press and event.button() == Qt.LeftButton:
+                    self.copy_colour(self.loupe.colour)
+            else:
+                self.loupe.hide()
+            if press:
+                self.stop()
             return True
         if self.overlay and (press or (event.type() == QEvent.MouseMove and event.buttons() & Qt.LeftButton)):
             if press and event.button() != Qt.LeftButton:

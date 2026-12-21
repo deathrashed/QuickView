@@ -624,6 +624,10 @@ def highlight_text(source, name: str, limit: int, style_name: str = "one-dark",
     raw = data[:limit]
     utf16 = raw.startswith((b"\xff\xfe", b"\xfe\xff"))
     text = raw.decode("utf-16" if utf16 else "utf-8", errors="replace")
+    from qv.documents.source_info import has_private_key
+
+    if has_private_key(text):
+        return {"text": "Private key contents hidden.", "private_key": True}
     stats = None if excerpt else text_stats(raw, text)
     # Normalised here, before anything measures an offset: the daemon's
     # QTextDocument stores "\n" line ends, so lexing "\r\n" text would put
@@ -812,8 +816,8 @@ def _check_empty_tar(tf, fh):
 def list_archive(fd: int, name: str, max_entries: int = ARCHIVE_MAX_ENTRIES, *, password=None) -> dict:
     """List an archive's entries without extracting anything.
 
-    Reads headers only — no member is ever decompressed — so an archive that
-    expands to terabytes costs nothing here. zip and tar are handled by the
+    Reads headers and, for recognised ZIP packages, a manifest up to 128 KiB.
+    ZIP and tar are handled by the
     standard library; everything else (rar, 7z, iso) goes to whichever of
     bsdtar/7z/unrar exists, reading the archive through /dev/fd rather than a
     path, because the jail has the descriptor and no filesystem.
@@ -875,6 +879,11 @@ def list_archive(fd: int, name: str, max_entries: int = ARCHIVE_MAX_ENTRIES, *, 
                     for i in infos[:max_entries]
                 ]
                 out["truncated"] = len(infos) > max_entries
+                if max_entries == ARCHIVE_MAX_ENTRIES:
+                    from qv.documents.archive_manifest import describe
+
+                    if manifest := describe(zf, name):
+                        out["manifest"] = manifest
                 return out
         fh.seek(0)
         try:
@@ -1200,7 +1209,8 @@ def json_tree(fd: int, limit: int = JSON_MAX_BYTES,
     except RecursionError:
         return {"valid": False, "error": "nested too deeply to read"}
 
-    result = structured.enhance(doc, ext, _value_tree(doc, max_nodes), route_colours)
+    root = doc["Document 1"] if ext in ("yaml", "yml") and len(doc) == 1 else doc
+    result = structured.enhance(doc, ext, _value_tree(root, max_nodes), route_colours)
     result["split_source"] = text[:128001]
     if ext == "har":
         result["sensitive_source"] = True
@@ -1421,7 +1431,7 @@ def _column_stats(cells: list) -> dict:
         out["type"] = "Text"
     from collections import Counter
     common = Counter(filled).most_common(8)
-    out["top"] = [[value[:60], count] for value, count in common]
+    out["top"] = [[value, count] for value, count in common]
     lengths = [len(c) for c in filled]
     out["min_len"], out["max_len"] = min(lengths), max(lengths)
     return out

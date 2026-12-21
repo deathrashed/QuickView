@@ -47,6 +47,96 @@ class Preview(unittest.TestCase):
             self.w._probe_job.frame(json.dumps(dict(streams=streams, **info)).encode())
         return self.w._shell
 
+    def test_stream_copy_follows_the_audio_selection(self):
+        shell = self.media(False, [{"type": "audio", "codec": "MP3"},
+                                   {"type": "audio", "codec": "FLAC", "bits": "24"}])
+        cue = shell.inspector.findChild(QPushButton, "addCue")
+        self.assertEqual(cue.font().pixelSize(), 12)
+        self.assertEqual(cue.grab().toImage().pixelColor(6, 6).name(), shell.theme["surface_alt"].lower())
+        tree = shell.findChild(q.QTreeWidget)
+        second = next(i for i in self.w._iter_tree(tree) if i.text(1) == "FLAC")
+        tree.setCurrentItem(second)
+        QTest.qWait(10)
+        with patch.object(self.w, "_copy_text") as copy:
+            next(b for b in shell.inspector.findChildren(QPushButton) if b.text() == "Copy Stream").click()
+            self.assertEqual(copy.call_args.args[0], "FLAC · 24-bit")
+
+    def test_clip_from_cue_uses_next_remaining_marker_or_end(self):
+        from PySide6.QtWidgets import QTimeEdit
+
+        shell = self.media(False, [{"type": "audio", "codec": "MP3"}])
+        for pos in (3600, 1100, 2200):
+            shell.audio_cues.mark(pos)
+        shell.activate_mode("Streams")
+        button = next(b for b in shell.inspector.findChildren(QPushButton)
+                      if b.accessibleName() == "Clip From 0:01.1")
+        for end in (2200, 3600, 5000):
+            button.click()
+            self.assertEqual(shell.current_mode, "Play")
+            self.assertEqual([e.time().msecsSinceStartOfDay() for e in shell.findChildren(QTimeEdit)],
+                             [1100, end])
+            if end < 5000:
+                shell.audio_cues.remove(end)
+        self.assertFalse(Path(self.w.current_path).exists())
+
+    def test_audio_cues_follow_the_track_and_seek_without_writing_tags(self):
+        shell = self.media(False, [{"type":"audio", "codec":"MP3"}, {"type":"audio", "codec":"AAC"}])
+        add = shell.inspector.findChild(QPushButton, "addCue")
+        self.assertIsNotNone(add)
+        self.w.media.handlers["position"]({"position": 2200})
+        add.click()
+        add.click()
+        self.w.media.handlers["position"]({"position": 1100})
+        add.click()
+        self.w.show()
+        q.QApplication.processEvents()
+        jumps = sorted(shell.inspector.findChildren(QPushButton, "jumpCue"),
+                       key=lambda b: b.mapTo(shell.inspector, q.QPoint()).y())
+        self.assertEqual([j.text() for j in jumps], ["0:01.1", "0:02.2"])
+        jumps[0].parentWidget().findChild(q.QLineEdit, "cueName").setText("Intro")
+        tree = self.w._media_stack.widget(1).findChild(q.QTreeWidget)
+        tree.setCurrentItem(tree.topLevelItem(0).child(1))
+        q.QApplication.sendPostedEvents(None, q.QEvent.DeferredDelete)
+        self.assertEqual(jumps[0].parentWidget().findChild(q.QLineEdit, "cueName").text(), "Intro")
+        self.w.media.handlers["position"]({"position": 4500})
+        jumps[0].click()
+        self.assertEqual(self.w.media.sent[-1], {"t": "seek", "position": 1100})
+        shell.inspector.findChild(QPushButton, "removeCue").click()
+        self.assertEqual(len(shell.inspector.findChildren(QPushButton, "jumpCue")), 1)
+        self.assertFalse(Path(self.w.current_path).exists())
+
+    def test_cue_controls_still_work_when_stream_probing_fails(self):
+        self.w.current_path, self.w.current_kind = str(self.root / "missing.mp3"), "audio"
+        with patch.object(q, "SandboxJob", Job):
+            self.w.show_media(self.w.current_path, False)
+            self.w._probe_job.done(False, "unavailable")
+        add = self.w._shell.inspector.findChild(QPushButton, "addCue")
+        self.assertIsNotNone(add)
+        self.assertFalse(add.isEnabled())
+        self.w.media.handlers["meta"]({"duration": 9000})
+        add.click()
+        self.assertEqual(len(self.w._shell.audio_cues.points), 1)
+
+    def test_spectrogram_seeks_only_within_the_rendered_ten_minutes(self):
+        shell = self.media(False, [{"type":"audio"}])
+        self.w.media.handlers["meta"]({"duration": 900000})
+        graph = shell.findChild(q.media_tools.Analysis)
+        graph.resize(628, 300)
+        point = q.QPoint(314, 100)
+        QTest.mouseClick(graph, Qt.LeftButton, pos=point)
+        self.assertFalse(self.w.media.sent)
+        graph._receive(QPixmap(12, 10))
+        QTest.mouseClick(graph, Qt.LeftButton, pos=point)
+        self.assertEqual(self.w.media.sent[-1], {"t": "seek", "position": 300000})
+        QTest.mouseClick(graph, Qt.LeftButton, pos=q.QPoint(314, 4))
+        self.assertEqual(len(self.w.media.sent), 1)
+        self.w.show()
+        shell.activate_mode("Spectrogram")
+        graph.setFocus()
+        q.QApplication.processEvents()
+        QTest.keyClick(graph, Qt.Key_End)
+        self.assertEqual(self.w.media.sent[-1], {"t": "seek", "position": 600000})
+
     def test_reopened_media_ignores_late_tracks_and_keeps_probe_failure_local(self):
         self.media(True, [{"type": "video", "fps": 24}])
         old = self.w._probe_job
@@ -141,6 +231,7 @@ class Preview(unittest.TestCase):
             QTest.keyClick(self.w.focusWidget(), Qt.Key_Tab)
             if picker.hasFocus():
                 break
+
         self.assertTrue(picker.hasFocus())
         QTest.keyClick(picker, Qt.Key_Down)
         self.assertEqual(changes, ["Streams"])
@@ -210,6 +301,20 @@ class Preview(unittest.TestCase):
         stack = shell.findChild(QStackedWidget)
         self.assertIsInstance(stack.currentWidget(), q.views.ImageView)
         self.assertEqual(stack.currentWidget().item.pixmap().width(), 3)
+
+    def test_media_inspector_uses_framed_icon_buttons_and_shared_combo_popups(self):
+        from qv.preview.action_ui import FramedButton
+
+        with patch.object(q.media_tools, "command", return_value=["/bin/echo"]):
+            shell = self.media(True, [dict(type="video", fps=25), dict(type="audio"), dict(type="audio")])
+        scenes = next(b for b in shell.findChildren(QPushButton) if b.text() == "Scenes")
+        loudness = next(b for b in shell.findChildren(QPushButton) if b.text() == "Loudness")
+        self.assertIsInstance(scenes, FramedButton)
+        self.assertIsInstance(loudness, FramedButton)
+        self.assertFalse(scenes.icon().isNull())
+        self.assertFalse(loudness.icon().isNull())
+        audio = shell.findChild(QComboBox, "audioTrack")
+        self.assertEqual(audio.styleSheet(), "")
 
     def test_channel_pixels(self):
         p = QPixmap(36, 24)

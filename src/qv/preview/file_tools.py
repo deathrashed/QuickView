@@ -87,11 +87,32 @@ def save_copy(window, source, suggested_name, data):
     return True
 
 
+def create_symlink(window, source):
+    try:
+        original = os.lstat(source)
+        destination, _ = QFileDialog.getSaveFileName(
+            window, "Create Symlink", source + " link", options=QFileDialog.DontConfirmOverwrite,
+        )
+        if not destination:
+            return
+        if not os.path.samestat(original, os.lstat(source)):
+            window.notify("The source changed. Reopen its preview.", "failure")
+            return
+        os.symlink(source, destination)
+    except FileExistsError:
+        window.notify("Choose an unused name for the link.", "followup")
+    except OSError as exc:
+        window.notify(f"Could not create link — {exc.strerror}", "failure")
+    else:
+        window.notify("Symlink created", "success")
+
+
 LABELS = (
     "Open With",
     "Copy Image",
     "Set Wallpaper",
     "Copy File",
+    "Create Symlink…",
     "Show Location",
     "Terminal",
     "Rotate",
@@ -211,6 +232,10 @@ def filter_rows(table, query):
         )
         if getattr(table, "frozen", None):
             table.frozen.setRowHidden(row, table.isRowHidden(row))
+    if getattr(table, "chart", None):
+        table.chart.refresh()
+    if getattr(table, "trace", None):
+        table.trace.refresh()
 
 
 def _report(window, title, text, other=None):

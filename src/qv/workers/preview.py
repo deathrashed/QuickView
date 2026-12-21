@@ -310,7 +310,11 @@ def main() -> int:
             header(1)
             send(sock, payload)
         elif op == "imgmeta":
-            meta = renderers.image_metadata(fd, job.get("name", ""))
+            if job.get("vector"):
+                from qv.images.vector import inspect_svg
+                meta = inspect_svg(src)
+            else:
+                meta = renderers.image_metadata(fd, job.get("name", ""))
             if job.get("photo_insights") and os.path.exists("/usr/bin/exiftool"):
                 from qv.media import av_insights
                 av_insights.enrich_photo(fd, meta)

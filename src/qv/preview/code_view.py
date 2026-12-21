@@ -22,7 +22,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-_MARKERS = {"+": "#39b66b", "-": "#e25e58", "~": "#4b9dea"}
+from qv.desktop import theme
+
+_MARKERS = {"+": theme.TURBO, "-": theme.SCARLET, "~": theme.AMBER}
 _COLOUR = re.compile(r"#(?:[a-f0-9]{3}|[a-f0-9]{6})\b|\brgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)", re.IGNORECASE)
 
 
@@ -116,7 +118,7 @@ class _Minimap(QWidget):
         for line, mark in edit.changes.items():
             painter.fillRect(0, (line-1)*height//count, 5, 3, QColor(_MARKERS[mark]))
         for diagnostic in edit.diagnostics:
-            painter.fillRect(self.width()-5, diagnostic.cursor.blockNumber()*height//count, 5, 3, QColor("#ed6a65"))
+            painter.fillRect(self.width()-5, diagnostic.cursor.blockNumber()*height//count, 5, 3, QColor(theme.SCARLET))
 
     def mousePressEvent(self, event):
         edit = self.parent()
@@ -161,6 +163,8 @@ class CodeView(QPlainTextEdit):
         self._update_width()
 
     def gutter_width(self) -> int:
+        if self._gutter.isHidden():
+            return 0
         digits = max(len(str(max(1, self.blockCount()))), 3)
         return 18 + self.fontMetrics().horizontalAdvance("9") * digits
 
@@ -218,7 +222,7 @@ class CodeView(QPlainTextEdit):
         sel.format.setProperty(QTextFormat.FullWidthSelection, True)
         sel.cursor = self.textCursor()
         sel.cursor.clearSelection()
-        selected = [sel] if self.settings.get("code_line", "on") == "on" else []
+        selected = [sel] if not self._gutter.isHidden() and self.settings.get("code_line", "on") == "on" else []
         if self.settings.get("code_matches") == "on":
             selected.extend(self._pair())
         self.setExtraSelections([*selected, *self.semantic, *self.diagnostics])

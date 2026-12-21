@@ -124,8 +124,13 @@ def _sound(raw):
 
 
 def _design(source):
-    # Native projects contain an index. IDML can be rendered without it.
     try:
+        if source.suffix.lower() == ".idml":
+            from qv.documents import template_packages
+
+            with source.open("rb") as stream:
+                doc = template_packages.decode(stream.fileno(), ".idml")
+            return {"properties": dict(doc["rows"]), "resources": doc["resources"]}
         with zipfile.ZipFile(source) as archive:
             with archive.open("document.json") as doc:
                 data = json.loads(doc.read(_MAX_INFO))

@@ -61,6 +61,8 @@ _SETTINGS = {
                         8, 8192),
 }
 
+FOLDER_VIEWS = ("grid", "list", "tree", "treemap", "sunburst", "icicle", "masonry", "filmstrip")
+
 # Keep the same file/env precedence for per-view preferences.
 for _section, _entries in {
     "engines": {"notes_preview": "on", "notes_links": "off", "smart_compare": "on",
@@ -68,7 +70,7 @@ for _section, _entries in {
                 "pdf_insights": "on", "media_insights": "on", "extra_readers": "on"},
     "renderers": {"enhanced_previews": "on", "preview_cache": "on", "creative_projects": "on",
                   "craft_disabled": "none", **{kind + "_renderer": "auto" for kind in craft.TYPES}},
-    "general": {"close_on_blur": "on", "follow_dolphin": "on", "live_reload": "on",
+    "general": {"close_on_blur": "on", "follow_dolphin": "on", "dolphin_navigation": "preview", "live_reload": "on",
                 "privacy_mode": "off", "preview_history": "off", "reading_position": "off", "show_in": "both"},
     "layout": {"inspector_open": "on", "remember_layout": "off", "reading_mode": "off",
                "metadata": "classic", "show_icons": "on", "format_accents": "off",
@@ -81,11 +83,13 @@ for _section, _entries in {
     "performance": {"preload": "on"},
     "limits": {"worker_memory_mb": (0, 0, 4096), "worker_timeout_s": (0, 0, 60)},
     "appearance": {"accent": "system", "icon_theme": "system", "corner_radius": (12, 0, 32),
-                   "sidebar_width": (270, 250, 460), "position": "centre", "open_mode": "default"},
+                   "sidebar_width": (344, 250, 460), "position": "centre", "open_mode": "default"},
     "images": {"image_zoom": (0, 0, 800), "image_background": "panel",
                "image_overlay": "on", "checker_size": (10, 4, 64), "checker_theme": "neutral",
                "image_filmstrip": (0, 0, 1), "image_metadata": (1, 0, 1)},
-    "folders": {"folder_mode": "grid", "folder_zoom": (100, 50, 200), "folder_sort": "name",
+    "folders": {**{"folder_view_" + view: "off" if view in ("treemap", "masonry") else "on"
+                   for view in FOLDER_VIEWS},
+                "folder_mode": "grid", "folder_zoom": (100, 50, 200), "folder_sort": "name",
                 "show_hidden": "off", "hover_previews": "on", "folder_preview": "off", "dim_hidden": "on",
                 "folder_labels": "name", "folder_badges": "off", "folder_git": "off",
                 "folder_covers": "off", "folder_remember": "off", "slideshow_seconds": (4, 1, 60),
@@ -109,7 +113,7 @@ for _section, _entries in {
              "code_swatches": "on", "code_profiles": "{}"},
     "shortcuts": {"find_key": "Ctrl+F", "fullscreen_key": "F11", "source_key": "Ctrl+U",
                   "pin_key": "Ctrl+Shift+P", "scratchpad_key": "Ctrl+N"},
-    "data": {"data_page_size": (100, 25, 250), "data_numbers": "original", "data_colours": "blue",
+    "data": {"data_page_size": (100, 25, 250), "data_numbers": "original", "data_colours": "amber",
              "data_view": "table", "data_freeze": (0, 0, 3), "data_depth": "on",
              "model_light": "studio", "model_background": "panel", "route_colours": "elevation"},
     "actions": {"action_order": "default", "disabled_actions": "none"},
@@ -127,6 +131,10 @@ DEFAULT_FILE = """\
 # with the matching QUICKVIEW_* environment variable.
 
 [general]
+close_on_blur = on
+follow_dolphin = on
+# preview uses Quick View arrows. dolphin keeps the keyboard in Dolphin (requires AT-SPI).
+dolphin_navigation = preview
 live_reload = on
 # both, dock (while open), or tray
 show_in = both
@@ -233,6 +241,7 @@ _CHOICES = {
     **{kind + "_renderer": ("auto", "builtin", app) + (("libreoffice",) if app in craft.OFFICE else ())
        for kind, app in craft.TYPES.items()},
     **{name: ("on", "off") for name, setting in _SETTINGS.items() if setting[2] in ("on", "off")},
+    "dolphin_navigation": ("preview", "dolphin"),
     "reading_position": ("off", "on", "persist"),
     "show_in": ("both", "dock", "tray"),
     "density": ("compact", "comfortable", "spacious"),
@@ -243,7 +252,7 @@ _CHOICES = {
     "checker_theme": ("neutral", "light", "dark"),
     "subtitle_colour": ("white", "yellow", "cyan"),
     "folder_labels": ("name", "size", "modified", "none"),
-    "folder_mode": ("grid", "list", "tree", "treemap", "sunburst", "auto", "masonry", "filmstrip"),
+    "folder_mode": (*FOLDER_VIEWS, "auto"),
     "folder_sort": ("name", "size", "modified", "kind"),
     "data_view": ("table", "split"),
     "data_numbers": ("original", "grouped", "scientific"),
@@ -311,6 +320,12 @@ def load(path: str = CONFIG_FILE) -> dict:
                 out[name] = default  # a typo reads as "the default", not as
                 continue             # a book with no colours at all
             out[name] = raw.lower() if choices else (raw or default)
+    enabled = [view for view in FOLDER_VIEWS if out["folder_view_" + view] == "on"]
+    if not enabled:
+        out["folder_view_grid"] = "on"
+        enabled = ["grid"]
+    if out["folder_mode"] not in (*enabled, "auto"):
+        out["folder_mode"] = enabled[0]
     return out
 
 

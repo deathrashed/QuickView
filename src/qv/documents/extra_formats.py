@@ -28,7 +28,67 @@ else:
     )
 
 
+def _summary(doc, options):
+    """Summarise the worker sample without copying free text into the sidebar."""
+    kind = doc["kind"]
+    rows = doc.get("rows", [])
+    if kind == "Notebook":
+        cells = [cell[0] for cell in doc["cells"][:200]]
+        return {
+            "Cells": len(cells),
+            **{name.title(): cells.count(name) for name in ("code", "markdown", "raw") if name in cells},
+            "Executed": sum(type(n) is int for n in doc.get("executions", [])[:200]),
+            "Figures": len(doc.get("figures", [])),
+        }
+    if kind in ("Palette", "Gradient"):
+        colours = [colour for colour, _ in doc["swatches"][:512]]
+        counts = {"Colours": len(colours)} if kind == "Palette" else {
+            "Stops": len(colours), "Segments": len(colours) // 2,
+        }
+        return {**counts, "Unique Colours": len(set(colours))}
+    if kind == "Font":
+        return {"Families": len(doc["families"]), "Variable Axes": len(doc.get("axes", {}))}
+    if kind == "Web Archive":
+        return {"Resources": len(rows), "Preview Images": len(doc.get("images", []))}
+    if kind == "Patch":
+        changed = [row for row in rows if row[0] or row[2]]
+        return {
+            "Files": len(rows) - len(changed),
+            "Added": sum(bool(r[2]) and (not r[0] or r[1] != r[3]) for r in changed),
+            "Removed": sum(bool(r[0]) and (not r[2] or r[1] != r[3]) for r in changed),
+        }
+    if kind == "Crash Report":
+        frames = sum(k == "Frame" or k.isdecimal() for k, _ in rows)
+        return {"Fields": len(rows) - frames, "Stack Frames": frames}
+    if kind in ("3D Model", "Point Cloud"):
+        return {}  # The mesh inspector already shows all model statistics.
+    if kind == "Gettext":
+        return {"Rows": len(rows)}  # Translation progress and status have their own sections.
+
+    facts = {}
+    if pages := doc.get("pages"):
+        facts["Page"] = f"{options.get('page', 0) + 1:,} of {pages:,}"
+    if kind in ("Graphviz", "PlantUML", "TextPack", "TextBundle", "LaTeX", "reStructuredText"):
+        source = doc.get("source", "")[:240000]
+        facts["Source Lines"] = source.count("\n") + int(bool(source) and not source.endswith("\n"))
+        facts["Characters"] = len(source)
+    for key, value in doc.get("stats", [])[:8]:
+        if type(value) not in (int, str) or len(str(value)) > 40:
+            continue
+        if key in ("Objects", "Pages", "Shapes", "Parts", "Lines", "Playlists", "Assets",
+                   "Members", "Measures", "Tracks", "Sample Blocks", "Trackers", "Piece Bytes",
+                   "Files", "Zoom") and (str(value).isdecimal() or value == "1,000+"):
+            facts[key] = value
+        elif key in ("Rate", "Frame Rate", "Grid", "Dimensions", "Version",
+                     "Compression", "Mode", "Dates") and "<" not in str(value):
+            facts[key] = value
+    return facts or ({"Rows": len(rows)} if "rows" in doc else {"Format": kind})
+
+
 def _present(window, path, shell, doc, options):
+    from qv.documents import binary_headers, template_packages, template_tables
+    from qv.documents.project_view import git_tabs
+    from qv.preview import facets
     from qv.preview.extra_widgets import body
 
     def reload(**updates):
@@ -39,30 +99,81 @@ def _present(window, path, shell, doc, options):
         from qv.documents.project_view import git_icon
         shell.bar._icon.setPixmap(git_icon().pixmap(22))
     shell.inspector.clear()
-    shell.inspector.section("Details")
+    grouped = doc["kind"] in facets.KINDS and doc.get("rows")
+    binary = doc["kind"] in binary_headers.KINDS.values()
+    properties = binary or doc["kind"] in template_packages.KINDS.values()
+    records = doc["kind"] in template_tables.KINDS.values()
+    if not grouped:
+        shell.inspector.section(doc["kind"] if properties or records or doc["kind"] == "Text Clipping" else "Details")
     for key, value in doc.get("font_info", []):
         shell.inspector.kv(key, value)
     if doc["kind"] == "Repository" and "changes" in doc:
         shell.inspector.kv("Contributors", str(doc["contributors"]))
         shell.inspector.kv("Branches", str(len(doc["branches"])))
-    elif "rows" in doc:
-        shell.inspector.kv("Rows", str(len(doc["rows"])))
-    elif "cells" in doc:
-        shell.inspector.kv("Cells", str(len(doc["cells"])))
-    elif "swatches" in doc:
-        shell.inspector.kv("Colours", str(len(doc["swatches"])))
-    else:
-        shell.inspector.kv("Format", doc["kind"])
+    elif doc["kind"] in ("GPX", "KML", "KMZ", "TCX", "WKT", "GeoPackage"):
+        from qv.preview.visuals import map_details
+
+        map_details(shell.inspector, doc, options.get("layer", 0))
+    elif properties:
+        for key, value in doc["rows"][:8]:
+            shell.inspector.kv(key, value)
+        shell.inspector.file_actions([("Copy Details", lambda: window._copy_text(
+            "\n".join(f"{k}: {v}" for k, v in doc["rows"]), "Details copied"))])
+    elif records or doc["kind"] == "Text Clipping":
+        for key, value in doc["stats"]:
+            shell.inspector.kv(key, f"{value:,}")
+        if doc["kind"] == "XLIFF":
+            from qv.preview.data_views import progress
+
+            stats = dict(doc["stats"])
+            shell.inspector._add(progress("Translated", stats["Translated"], stats["Units"]))
+        if records and not doc["rows"]:
+            shell.inspector.note("No entries in this preview.")
+    elif not grouped:
+        for key, value in _summary(doc, options).items():
+            shell.inspector.kv(key, value)
     from qv.app.window import SETTINGS
 
+    repository = (
+        doc["kind"] == "Repository"
+        and "changes" in doc
+        and SETTINGS["project_preview"] == SETTINGS["enhanced_previews"] == "on"
+    )
     if doc["kind"] in ("RPM", "Debian", "Flatpak") and Path(path).suffix.lower() != ".flatpakrepo":
         from qv.preview.launch import package
         shell.set_body(package(window, shell, path, doc))
-    elif (
-        doc.get("kind") == "Repository"
-        and "changes" in doc
-        and SETTINGS["project_preview"] == SETTINGS["enhanced_previews"] == "on"
-    ):
+    elif doc["kind"] == "Text Clipping":
+        from PySide6.QtWidgets import QPlainTextEdit
+
+        text = QPlainTextEdit(doc["source"])
+        text.setReadOnly(True)
+        text.document().setDocumentMargin(20)
+        shell.set_body(text)
+        shell.inspector.file_actions([("Copy Excerpt" if doc.get("notice") else "Copy Text",
+                                       lambda: window._copy_text(doc["source"], "Text copied"))])
+    elif properties and not (doc.get("source") or doc.get("image_b64")):
+        from qv.preview.launch import overview
+        from qv.preview.properties import sample
+
+        page = overview(shell, window._file_icon(path), doc["kind"], Path(path).name, dict(doc["rows"]))
+        if binary and (data := sample(path)):
+            from PySide6.QtGui import QFontDatabase
+            from PySide6.QtWidgets import QPlainTextEdit
+            tabs = git_tabs(window.theme)
+            tabs.addTab(page, "Overview")
+            hex_view = QPlainTextEdit(window._hex_text(data))
+            hex_view.setReadOnly(True)
+            hex_view.setLineWrapMode(QPlainTextEdit.NoWrap)
+            hex_view.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
+            tabs.addTab(hex_view, "Hex")
+            window._byte_sample(shell, data)
+            page = tabs
+        elif doc.get("resources"):
+            tabs = git_tabs(window.theme)
+            tabs.addTab(page, "Overview")
+            page = tabs
+        shell.set_body(page)
+    elif repository:
         from qv.documents.project_view import overview
 
         shell.set_body(overview(window, shell, doc))
@@ -72,15 +183,30 @@ def _present(window, path, shell, doc, options):
 
             shell.set_body(document_view(window, shell, doc, options, reload))
         else:
-            shell.set_body(body(window, shell, doc, options, reload))
+            page = body(window, shell, doc, options, reload)
+            if records:
+                from qv.preview import record_pages
+
+                page = record_pages.attach(window, shell, doc, page)
+            shell.set_body(page)
+    if doc.get("resources") and properties and not binary:
+        from qv.preview import package_resources
+
+        shell.body().addTab(package_resources.page(window, shell, path, doc), "Resources")
     shell.extra_doc = {k: doc[k] for k in ("kind", "family", "digest") if k in doc}
     shell.extra_options = options
     window._path_actions(shell.inspector, path)
+    if repository and "branch" in doc:
+        from qv.documents import git_actions
+
+        git_actions.attach(window, shell, path, doc)
     if doc.get("notice"):
         shell.banner.show_message(doc["notice"])
 
 
 def show(window, path, **options):
+    from qv.documents import template_packages
+
     window.clear_content()
     shell = window._make_shell(window._file_icon(path))
     mime = window.mime_db.mimeTypeForFile(path).name()
@@ -110,11 +236,15 @@ def show(window, path, **options):
             doc = json.loads(data)
             if not isinstance(doc, dict) or doc.get("kind") != kind:
                 return
+            if kind in template_packages.KINDS.values() and doc.get("resources"):
+                from qv.preview import package_resources
+
+                package_resources.validate(doc["resources"])
             if not all(
                 isinstance(doc.get(k, []), list) and len(doc.get(k, [])) <= limit
                 for k, limit in (
                     ("rows", 2000 if kind == "Gettext" else 1000),
-                    ("headers", 40),
+                    ("headers", 128 if kind == "DBF" else 40),
                     ("schema", 1000),
                     ("stats", 40),
                 )
@@ -139,12 +269,19 @@ def show(window, path, **options):
             return  # A malformed frame follows the ordinary failure path in done().
 
     def done(ok, error):
+        from qv.documents import binary_headers, template_tables
+
         if not hasattr(shell, "extra_doc"):
             if kind == "TextBundle":
                 window.clear_content()
                 window.current_kind = "folder"
                 window.show_folder(path)
+            elif kind in binary_headers.KINDS.values() or kind in ("DBF", "Text Clipping"):
+                window.clear_content()
+                window.current_kind = "other"
+                window.show_fallback(path, mime)
             elif kind in (
+                "XLIFF",
                 "Comic",
                 "KMZ",
                 "TextPack",
@@ -152,7 +289,7 @@ def show(window, path, **options):
                 "Procreate",
                 "DWF",
                 "DWFx",
-            ):
+            ) or (kind in template_packages.KINDS.values() and kind not in template_packages.FLAT.values()):
                 window.clear_content()
                 window.current_kind = "archive"
                 window.show_archive(path, mime)
@@ -172,7 +309,7 @@ def show(window, path, **options):
                 "Crash Report",
                 "LaTeX",
                 "reStructuredText",
-            ):
+            ) or kind in template_packages.FLAT.values() or kind in template_tables.KINDS.values():
                 window.clear_content()
                 window.show_text(
                     path, warning=("Could not read this document.", "Showing source")
@@ -324,6 +461,35 @@ def repository_command(path, member=None):
     ]
 
 
+def repository_toggle(window, shell, path, active=False):
+    from PySide6.QtGui import QKeySequence, QShortcut
+
+    from qv.app.window import SETTINGS
+    from qv.desktop import config
+    from qv.documents.project_view import git_icon
+
+    key = config.secondary_key(SETTINGS, "Ctrl+Shift+G")
+    label = "Show Folder" if active else "Show Git Repository"
+    button = shell.bar.add_button("Git", f"{label} ({key})" if key else label, checkable=True)
+    button.setIcon(git_icon())
+    button.setFixedWidth(max(58, button.sizeHint().width()))
+    button.setChecked(active)
+
+    def toggle():
+        button.setChecked(active)
+        if window._shell is not shell:
+            return
+        window._lock_panel_size = True
+        if active:
+            window.show_file(path)
+        else:
+            _show_repository(window, path)
+
+    button.clicked.connect(toggle)
+    if key:
+        QShortcut(QKeySequence(key), shell, activated=button.click)
+
+
 def _show_repository(window, path):
     from PySide6.QtCore import QProcess, QTimer
 
@@ -332,9 +498,13 @@ def _show_repository(window, path):
     except ValueError as error:
         window.notify(str(error), "error")
         return
+    if window._folder_view is not None:
+        window._folder_select = window._folder_item_path(window._folder_view.currentItem())
     window.clear_content()
     from qv.documents.project_view import git_icon
+
     shell = window._make_shell(git_icon())
+    repository_toggle(window, shell, path, active=True)
     shell.status.set_parts(["Reading repository…"])
     process = QProcess(shell)
     process.setStandardInputFile(QProcess.nullDevice())

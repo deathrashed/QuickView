@@ -31,6 +31,15 @@ class DataReaders(unittest.TestCase):
         with path.open("rb") as f:
             return renderers.json_tree(f.fileno(), name=name)
 
+    def test_single_document_overview(self):
+        for name, text in (("data.toml", "[main]\nkey=42"), ("data.yml", "main:\n  key: 42")):
+            with self.subTest(name=name):
+                doc = self.tree(name, text)
+                self.assertTrue(doc["valid"])
+                self.assertEqual(doc["tree"][4][0][1], "main")
+                self.assertEqual(doc["depth"], 2)
+        self.assertFalse(self.tree("broken.toml", "x = [")["valid"])
+
     def check_pages(self, name):
         first = self.read(name)
         self.assertTrue(first["has_next"])

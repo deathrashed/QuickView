@@ -182,15 +182,38 @@ class InlineEditing(unittest.TestCase):
         QTest.keyClick(app.focusWidget(), Qt.Key_Space)
         self.assertEqual(self.path.read_text(), "\thello")
 
+    def test_discard_is_distinct_and_cancel_remains_the_default(self):
+        from PySide6.QtCore import QTimer
+
+        from qv.app.window import PANEL_STYLE
+        from qv.desktop.theme import QUICKLOOK
+
+        view = self.edit()
+        view.setStyleSheet(PANEL_STYLE.substitute(QUICKLOOK))
+        view.editor.insertPlainText("draft")
+        buttons = []
+
+        def inspect():
+            dialog = app.activeModalWidget()
+            for action in (QMessageBox.Discard, QMessageBox.Cancel):
+                button = dialog.button(action)
+                buttons.append((button.isDefault(), button.palette().buttonText().color()))
+            dialog.reject()
+
+        QTimer.singleShot(0, inspect)
+        self.assertFalse(view.confirm_close())
+        self.assertEqual([default for default, _ in buttons], [False, True])
+        self.assertNotEqual(buttons[0][1], buttons[1][1])
+
     def test_cancel_or_escape_requires_permission_to_discard(self):
         view = self.edit()
         view.editor.insertPlainText("new")
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel):
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Cancel):
             QTest.keyClick(view.editor, Qt.Key_Escape)
             self.assertFalse(view.confirm_close())
             self.assertEqual(self.finished, [])
             self.assertTrue(view.dirty)
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Discard):
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Discard):
             self.button(view, "Cancel").click()
         self.assertEqual(self.path.read_bytes(), b"hello")
         self.assertEqual(self.finished, [True])
@@ -199,7 +222,7 @@ class InlineEditing(unittest.TestCase):
         view = self.edit()
         view.editor.selectAll()
         view.editor.insertPlainText("new")
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Save):
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Save):
             self.assertTrue(view.confirm_close())
         self.assertEqual(self.finished, [])
         self.assertEqual(self.path.read_bytes(), b"new")
@@ -236,7 +259,7 @@ class InlineEditing(unittest.TestCase):
         view = self.edit()
         view.editor.insertPlainText("my ")
         self.path.unlink()
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Save):
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Save):
             self.assertFalse(view.confirm_close())
         message, kind = self.feedback[-1]
         self.assertEqual(kind, "followup")
@@ -272,7 +295,7 @@ class InlineEditing(unittest.TestCase):
         view.editor.insertPlainText("my ")
         target = self.path.rename(self.path.with_suffix(".renamed"))
         self.path.symlink_to(target)
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Save):
+        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Save):
             self.assertFalse(view.confirm_close())
         self.assertTrue(self.path.is_symlink())
         self.assertEqual(target.read_text(), "hello")

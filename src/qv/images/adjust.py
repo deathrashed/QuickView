@@ -1,15 +1,15 @@
 """Edit a bounded preview, replay the same normalised gestures on the worker's original."""
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer
+from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
     QCheckBox,
     QColorDialog,
     QComboBox,
     QDialogButtonBox,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
-    QPushButton,
     QScrollArea,
     QSlider,
     QVBoxLayout,
@@ -120,11 +120,40 @@ class Canvas(QWidget):
     def __init__(self, dialog):
         super().__init__()
         self.dialog = dialog
+        self.split = None
         self.setMinimumSize(280, 210)
         self.setAccessibleName("Image Editing Canvas")
         self.setCursor(Qt.CrossCursor)
         self.points = []
         self.rect_image = QRectF()
+
+    def compare(self, enabled):
+        self.points = []
+        self.setCursor(Qt.SplitHCursor if enabled else Qt.CrossCursor)
+        self.setFocusPolicy(Qt.StrongFocus if enabled else Qt.NoFocus)
+        if enabled:
+            self.setFocus(Qt.OtherFocusReason)
+            self.move_split(0.5)
+        else:
+            self.split = None
+            self.setAccessibleDescription("")
+            self.update()
+
+    def move_split(self, fraction):
+        self.split = min(1, max(0, fraction))
+        self.setAccessibleDescription(f"Before {self.split:.0%}, after {1 - self.split:.0%}")
+        self.update()
+
+    def event(self, event):
+        if self.split is not None and event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress):
+            keys = {Qt.Key_Left: self.split - 0.05, Qt.Key_Right: self.split + 0.05,
+                    Qt.Key_Home: 0, Qt.Key_End: 1}
+            if event.key() in keys:
+                event.accept()
+                if event.type() == QEvent.KeyPress:
+                    self.move_split(keys[event.key()])
+                return True
+        return super().event(event)
 
     def paintEvent(self, event):
         p = QPainter(self)
@@ -139,6 +168,11 @@ class Canvas(QWidget):
                 for x in range(y // 14 % 2 * 14, self.width(), 28):
                     p.fillRect(x, y, 14, 14, QColor("#383a40"))
         p.setRenderHint(QPainter.SmoothPixmapTransform)
+        if self.split is not None:
+            x = rect.left() + round(self.split * rect.width())
+            p.setClipRect(rect.adjusted(0, 0, x - rect.right(), 0))
+            p.drawImage(rect, self.dialog.base)
+            p.setClipRect(rect.adjusted(x - rect.left(), 0, 0, 0))
         p.drawImage(rect, img)
         _marks(p, rect, self.dialog.edits["marks"])
         crop = self.dialog.edits.get("crop")
@@ -157,6 +191,14 @@ class Canvas(QWidget):
             p.fillPath(shade, QColor(0, 0, 0, 158))
             p.setPen(QPen(QColor("#ffbe26"), 2))
             p.drawRect(selected)
+        if self.split is not None:
+            p.setClipping(False)
+            p.fillRect(QRectF(x - 1, rect.top(), 2, rect.height()), Qt.white)
+            handle = QRectF(x - 14, rect.center().y() - 14, 28, 28)
+            p.setPen(Qt.black)
+            p.setBrush(Qt.white)
+            p.drawEllipse(handle)
+            p.drawText(handle, Qt.AlignCenter, "↔")
         p.end()
 
     def stroke(self):
@@ -176,9 +218,14 @@ class Canvas(QWidget):
         if event.button() == Qt.LeftButton and self.rect_image.contains(
             event.position()
         ):
-            self.points = [self.relative(event)]
+            if self.split is not None:
+                self.move_split(self.relative(event)[0])
+            else:
+                self.points = [self.relative(event)]
 
     def mouseMoveEvent(self, event):
+        if self.split is not None and event.buttons() & Qt.LeftButton:
+            self.move_split(self.relative(event)[0])
         if self.points:
             if self.dialog.tool.currentText() != "Pen" or len(self.points) >= 1200:
                 self.points = (
@@ -190,6 +237,8 @@ class Canvas(QWidget):
             self.update()
 
     def mouseReleaseEvent(self, event):
+        if self.split is not None and event.button() == Qt.LeftButton:
+            self.move_split(self.relative(event)[0])
         if not self.points:
             return
         self.points.append(self.relative(event))
@@ -210,18 +259,23 @@ class Canvas(QWidget):
 
 class Editor(QScrollArea):
     def __init__(self, window, image):
+        from qv.desktop import theme
+        from qv.desktop.theme import checkbox_style
+        from qv.preview import action_ui
+
         super().__init__()
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setAccessibleName("Image Adjustments")
         c = window.theme
-        self.setStyleSheet(f"""
+        self.setStyleSheet(checkbox_style(c) + f"""
             QLabel, QCheckBox {{color:{c["text"]};}}
+            QCheckBox {{border: 1px solid transparent; border-radius: 4px; padding: 2px;}}
+            QCheckBox:focus {{border-color: {c["ring"]};}}
             QPushButton {{background:{c["btn"]}; color:{c["text"]}; border-radius:6px; padding:6px;}}
             QPushButton:hover {{background:{c["btn_hover"]};}}
             QPushButton:disabled {{color:{c["text_muted"]};}}
-            QSlider::sub-page:horizontal {{background:{c["accent"]};border-radius:2px;}}
         """)
         self.edits = {"marks": []}
         self.history = []
@@ -236,14 +290,17 @@ class Editor(QScrollArea):
         panel.setObjectName("inspBody")
         self.setWidget(panel)
         side = QVBoxLayout(panel)
-        side.addWidget(QLabel("<b>Crop &amp; Annotate</b>"))
+        side.setContentsMargins(16, 14, 16, 16)
+        side.setSpacing(10)
+        side.addWidget(QLabel("Crop & Annotate", objectName="inspTitle"))
         controls = QHBoxLayout()
         side.addLayout(controls)
         self.tool = QComboBox()
         self.tool.setAccessibleName("Drawing Tool")
         self.tool.addItems(["Crop", "Pen", "Arrow", "Box"])
         controls.addWidget(self.tool, 1)
-        colour = QPushButton("Colour")
+        colour = action_ui.FramedButton("Colour", radius=6)
+        colour.setIcon(theme.icon("palette", c["text"]))
         controls.addWidget(colour)
 
         def pick():
@@ -254,23 +311,34 @@ class Editor(QScrollArea):
 
         colour.clicked.connect(pick)
         colour.setStyleSheet(f"border-bottom: 3px solid {self.colour}")
-        self.undo = QPushButton("Undo Mark or Crop")
+        self.undo = action_ui.FramedButton("Undo Mark or Crop", radius=6)
+        self.undo.setIcon(theme.icon("rotate-ccw", c["text"]))
         self.undo.setDisabled(True)
         self.undo.clicked.connect(self.revert)
         side.addWidget(self.undo)
+        self.compare = QCheckBox("Before && After")
+        self.compare.setAccessibleName("Before & After")
+        self.compare.toggled.connect(self.canvas.compare)
+        self.compare.toggled.connect(self.tool.setDisabled)
+        self.compare.toggled.connect(colour.setDisabled)
+        side.addWidget(self.compare)
         side.addSpacing(10)
-        side.addWidget(QLabel("<b>Adjust Colours</b>"))
+        side.addWidget(QLabel("Adjust Colours", objectName="inspTitle"))
+        adjustments = QGridLayout()
+        adjustments.setColumnStretch(1, 1)
+        adjustments.setVerticalSpacing(12)
+        side.addLayout(adjustments)
         self.timer = QTimer(self, interval=55, singleShot=True)
         self.timer.timeout.connect(self.refresh)
         self.remove = QCheckBox("Remove Background")
         self.remove.setToolTip("Remove the top-left colour from connected edges.")
         self.remove.toggled.connect(self.schedule)
         self.sliders = {}
-        for label in ("Brightness", "Contrast", "Saturation", "Vibrance", "Tolerance"):
+        for i, label in enumerate(("Brightness", "Contrast", "Saturation", "Vibrance", "Tolerance")):
             tolerance = label == "Tolerance"
             if tolerance:
-                side.addSpacing(8)
-                side.addWidget(self.remove)
+                adjustments.addWidget(self.remove, i, 0, 1, 3)
+                i += 1
             slider = QSlider(Qt.Horizontal)
             slider.setAccessibleName(label)
             slider.setRange(0 if tolerance else -100, 100)
@@ -279,26 +347,43 @@ class Editor(QScrollArea):
                 slider.setEnabled(False)
                 self.remove.toggled.connect(slider.setEnabled)
             self.sliders[label.lower()] = slider
-            caption = QLabel(f"{label}    {slider.value()}")
-            slider.valueChanged.connect(
-                lambda v, n=label, l=caption: l.setText(f"{n}    {v}")
-            )
+            value = QLabel(str(slider.value()))
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            value.setMinimumWidth(value.fontMetrics().horizontalAdvance("-100"))
+            slider.valueChanged.connect(value.setNum)
             slider.valueChanged.connect(self.schedule)
-            side.addWidget(caption)
-            side.addWidget(slider)
-        side.addStretch()
-        self.hint = QLabel(
-            "Drag on the image to crop or annotate. The original stays unchanged."
-        )
+            adjustments.addWidget(QLabel(label), i, 0)
+            adjustments.addWidget(slider, i, 1)
+            adjustments.addWidget(value, i, 2)
+        self.hint = QLabel(objectName="inspCard")
         self.hint.setWordWrap(True)
         side.addWidget(self.hint)
+        tolerance_slider = self.sliders["tolerance"]
+
+        def update_hint():
+            if self.compare.isChecked():
+                text = "Drag or use the arrow keys to compare the original on the left with your edits on the right."
+            elif self.remove.isChecked():
+                text = f"Remove edge-connected pixels within {tolerance_slider.value()}% of the top-left colour."
+            else:
+                text = "Drag on the image to crop or annotate. The original stays unchanged."
+            self.hint.setText(text)
+
+        self.compare.toggled.connect(update_hint)
+        self.remove.toggled.connect(update_hint)
+        tolerance_slider.valueChanged.connect(update_hint)
+        update_hint()
         buttons = self.buttons = QDialogButtonBox(
             QDialogButtonBox.Cancel | QDialogButtonBox.Reset
         )
         save = buttons.addButton("Save Copy", QDialogButtonBox.AcceptRole)
-        save.setStyleSheet(f"background:{c['accent']};color:{c['accent_text']};")
+        save.setIcon(theme.icon("arrow-down-to-line", c["on_active"]))
+        hover = theme.GOLD if c["active"] == theme.AMBER else c["active"]
+        save.setStyleSheet(f"QPushButton {{background:{c['active']};color:{c['on_active']};}}"
+                            f"QPushButton:hover {{background:{hover};}}")
         buttons.button(QDialogButtonBox.Reset).clicked.connect(self.reset)
         side.addWidget(buttons)
+        side.addStretch()
 
     def schedule(self):
         self.edits.update(
@@ -323,6 +408,7 @@ class Editor(QScrollArea):
         self.canvas.update()
 
     def reset(self):
+        self.compare.setChecked(False)
         self.history.clear()
         self.edits = {"marks": []}
         self.undo.setDisabled(True)

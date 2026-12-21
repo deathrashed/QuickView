@@ -105,8 +105,8 @@ class Appearance(unittest.TestCase):
             for y in range(pixels.height())
             for x in range(pixels.width())
         }
-        self.assertIn("#39b66b", colours)
-        self.assertIn("#ed6a65", colours)
+        self.assertIn("#fee801", colours)
+        self.assertIn("#fc3401", colours)
         QTest.mouseClick(
             edit.minimap, Qt.LeftButton, pos=QPoint(3, int(edit.minimap.height() * 0.9))
         )

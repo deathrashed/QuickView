@@ -75,7 +75,7 @@ def dolphin_shortcuts():
     return shortcuts(action) if action is not None else []
 
 
-def dolphin_windows():
+def dolphin_windows(*, origin=None):
     """KMainWindow reports registered actions, but not their current bindings."""
     try:
         from PySide6.QtDBus import QDBusConnection, QDBusMessage
@@ -104,6 +104,13 @@ def dolphin_windows():
             return None
         for name in re.findall(r'<node name="(Dolphin_\d+)"', xml):
             path = f"/dolphin/{name}"
+            if origin is not None:
+                # Capture the originating window before the preview takes focus.
+                interface = "org.kde.dolphin.MainWindow"
+                if (query(path, interface, "isActiveWindow") and
+                        query(path, interface, "isItemVisibleInAnyView", Path(origin).absolute().as_uri())):
+                    return service, path
+                continue
             actions = query(path, "org.kde.KMainWindow", "actions")
             if actions is None:
                 return None

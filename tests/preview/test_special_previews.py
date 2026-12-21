@@ -76,6 +76,7 @@ class Preview(unittest.TestCase):
         self.w._display_image(path, pix, "48×20")
         self.w._probe_job.frame(b'{"camera":"Camera X","iso":"200","tags":{"Orientation":"1"}}')
         shell = self.w._shell
+        self.assertIn("Copy Print Size", [b.text() for b in shell.inspector.findChildren(q.QPushButton)])
         shell.activate_mode("Histogram")
         self.assertTrue(shell.body().isHidden())
         self.assertEqual(shell.findChild(q.QWidget, "histogram").channels[0][255], 48 * 20)
@@ -167,6 +168,51 @@ class Preview(unittest.TestCase):
             result = renderers.image_metadata(file.fileno(), path.name)
         self.assertEqual(result["tags"]["Orientation"], "3")
         self.assertEqual(result["tags"]["Image Description"], "Lake")
+
+    def test_mail_inspector_lists_attachments_and_event_or_contact_fields(self):
+        from PySide6.QtWidgets import QLabel, QListWidget
+        from qv.documents import mail_preview
+
+        path = self.root / "letter.eml"
+        path.write_bytes(LETTER)
+        self.w.show_files([str(path)])
+        self.w._render_job.frame(json.dumps(mail_preview.decode(LETTER, ".eml")).encode())
+        self.w._render_job.done(True, "")
+        shell = self.w._shell
+        heads = {b.accessibleName() for b in shell.inspector.findChildren(QPushButton, "inspHead")}
+        self.assertIn("Attachments", heads)
+        attach_row = next(b for b in shell.inspector.findChildren(QPushButton, "inspItem")
+                          if b.accessibleName() == "letter.txt")
+        attach_row.click()
+        self.assertEqual(shell.current_mode, "Attachments")
+        self.assertFalse(shell.findChild(QListWidget).item(0).icon().isNull())
+
+        ics_path = self.root / "meet.ics"
+        ics_data = b"BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Standup\nLOCATION:Room 4\nDTSTART:20260504T140000Z\nEND:VEVENT\nEND:VCALENDAR"
+        ics_path.write_bytes(ics_data)
+        self.w.show_files([str(ics_path)])
+        self.w._render_job.frame(json.dumps(mail_preview.decode(ics_data, ".ics")).encode())
+        self.w._render_job.done(True, "")
+        heads = {b.accessibleName() for b in self.w._shell.inspector.findChildren(QPushButton, "inspHead")}
+        self.assertIn("Event", heads)
+        self.assertIn("Room 4", [l.text() for l in self.w._shell.inspector.findChildren(QLabel)])
+
+    def test_mbox_steppers_advance_between_entries(self):
+        from PySide6.QtWidgets import QLabel
+        from qv.documents import mail_preview
+
+        path = self.root / "inbox.mbox"
+        data = b"From a Mon Jan 01 01:00:00 2024\n" + LETTER
+        data += b"From b Mon Jan 01 01:20:00 2024\nSubject: Next\n\nWorld"
+        path.write_bytes(data)
+        self.w.show_files([str(path)])
+        self.w._render_job.frame(json.dumps(mail_preview.decode(data, ".mbox")).encode())
+        self.w._render_job.done(True, "")
+        shell = self.w._shell
+        next_btn = next(b for b in shell.body().findChildren(QPushButton) if b.accessibleName() == "Next Entry")
+        next_btn.click()
+        self.assertEqual(shell.findChild(QPlainTextEdit).toPlainText(), "World")
+        self.assertIn("2 of 2", [l.text() for l in shell.inspector.findChildren(QLabel)])
 
 
 LETTER = b"""Subject: Hi

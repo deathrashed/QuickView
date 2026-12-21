@@ -11,6 +11,7 @@ from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QComboBox,
     QListWidget,
+    QPushButton,
     QSlider,
     QStyle,
     QStyledItemDelegate,
@@ -20,7 +21,8 @@ from qv.desktop import config
 from qv.documents import project_view
 from qv.preview import views
 
-MODES = ("Grid", "List", "Tree", "Treemap", "Sunburst", "Masonry", "Filmstrip")
+LEVEL_VIEWS = ("Sunburst", "Icicle")
+MODES = ("Grid", "List", "Tree", "Treemap", *LEVEL_VIEWS, "Masonry", "Filmstrip")
 SIZES = {"S": 50, "M": 100, "L": 150, "XL": 200}
 BADGE, DETAIL, CHANGE, ASPECT = range(Qt.UserRole + 30, Qt.UserRole + 34)
 
@@ -90,26 +92,56 @@ def controls(window, shell, settings, photos):
     shell.mode_changed.connect(save)
     shell.zoom.layout().addWidget(sizes)
 
+    presets = {"Small": 50, "Medium": 100, "Large": 150}
+    buttons = {name: QPushButton(name) for name in presets}
+    shell.strip_zoom = 100
+
+    def resize_strip(name):
+        shell.strip_zoom = presets[name]
+        buttons[name].setChecked(True)
+        selector.picker.setCurrentText(name)
+        if window._shell is shell and shell.current_mode == "Filmstrip":
+            window._zoom_folder(window._folder_zoom)
+
+    selector = views.Segmented(buttons.values(), resize_strip)
+    selector.setAccessibleName("Filmstrip Thumbnail Size")
+    selector.picker.setAccessibleName(selector.accessibleName())
+    selector.picker.addItems(list(presets))
+    buttons["Medium"].setChecked(True)
+    selector.picker.setCurrentText("Medium")
+    tools = shell.zoom.layout()
+    regular = [tools.itemAt(i).widget() for i in range(tools.count())]
+    tools.addWidget(selector)
+
     def modes(mode):
-        sizes.setVisible(mode in ("Grid", "Masonry", "Filmstrip"))
+        for control in regular:
+            control.setVisible(mode != "Filmstrip")
+        sizes.setVisible(mode in ("Grid", "Masonry"))
+        selector.setVisible(mode == "Filmstrip")
 
     modes(shell.current_mode)
     shell.mode_changed.connect(modes)
-    if len(photos) < 2:
+    if len(photos) < 2 or "Filmstrip" not in shell.available_modes:
         return
     available = config.secondary_key(settings, "F5") == "F5"
+    previous = shell.bar.add_button("", "Previous Photo")
     play = shell.bar.add_button("", "Slideshow (F5)" if available else "Slideshow", checkable=True)
+    following = shell.bar.add_button("", "Next Photo")
     timer = QTimer(shell, interval=settings["slideshow_seconds"] * 1000)
     timer.setObjectName("slideTimer")
+    photo_names = set(photos)
 
-    def advance():
+    def advance(direction=1):
         if window._shell is not shell or shell.current_mode != "Filmstrip":
             timer.stop()
             return
         strip = window._folder_view
-        strip.setCurrentRow(
-            next((i for i in photos if i > strip.currentRow()), photos[0])
-        )
+        for step in range(1, strip.count() + 1):
+            index = (strip.currentRow() + step * direction) % strip.count()
+            if strip.item(index).text() in photo_names:
+                strip.setCurrentRow(index)
+                return
+        play.setChecked(False)
 
     def toggle(active):
         play.setIcon(
@@ -118,18 +150,29 @@ def controls(window, shell, settings, photos):
         if active:
             if shell.current_mode != "Filmstrip":
                 shell.activate_mode("Filmstrip")
-            if window._folder_view.currentRow() not in photos:
+            item = window._folder_view.currentItem()
+            if not item or item.text() not in photo_names:
                 advance()
-            timer.start()
+            if play.isChecked():
+                timer.start()
         else:
             timer.stop()
 
+    def show_navigation(mode):
+        previous.setVisible(mode == "Filmstrip")
+        following.setVisible(mode == "Filmstrip")
+        if mode != "Filmstrip":
+            play.setChecked(False)
+
+    previous.setIcon(views.control_icon("chevron-left", window.theme["text"]))
+    following.setIcon(views.control_icon("chevron-right", window.theme["text"]))
+    previous.clicked.connect(lambda: advance(-1))
+    following.clicked.connect(lambda: advance())
+    show_navigation(shell.current_mode)
     toggle(False)
     timer.timeout.connect(advance)
     play.toggled.connect(toggle)
-    shell.mode_changed.connect(
-        lambda mode: play.setChecked(False) if mode != "Filmstrip" else None
-    )
+    shell.mode_changed.connect(show_navigation)
     if available:
         QShortcut(QKeySequence("F5"), shell, activated=play.click)
 
@@ -160,6 +203,19 @@ class Gallery(QListWidget):
         self.setHorizontalScrollMode(QListWidget.ScrollPerPixel)
         self.setVerticalScrollMode(QListWidget.ScrollPerPixel)
         self.setSpacing(0)
+        if self.strip:
+            self.setFlow(QListWidget.LeftToRight)
+            self.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+            self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
+    def wheelEvent(self, event):
+        bar = self.horizontalScrollBar()
+        if self.strip and bar.maximum() and not event.angleDelta().x():
+            delta = event.pixelDelta().y() or event.angleDelta().y()
+            bar.setValue(bar.value() - delta)
+            event.accept()
+            return
+        super().wheelEvent(event)
 
     def zoom(self, side):
         self.setIconSize(QSize(side, side))
@@ -170,11 +226,33 @@ class Gallery(QListWidget):
         if self.masonry and self.labels == "name":
             self.caption += self.line
         self.tile = QSize(side + 24, side + self.caption + 19)
-        if not self.masonry:
-            self.setGridSize(self.tile)
         if self.strip:
-            self.setFixedHeight(self.tile.height() + 35)
+            self.setMinimumHeight(70)
+            self.setMaximumHeight(self.tile.height() + 35)
+            self._fit_strip()
+        elif not self.masonry:
+            self.setGridSize(self.tile)
         self.scheduleDelayedItemsLayout()
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if self.strip and hasattr(self, 'tile'):
+            self._fit_strip()
+
+    def sizeHint(self):
+        if self.strip and hasattr(self, 'tile'):
+            return QSize(self.tile.width(), self.maximumHeight())
+        return super().sizeHint()
+
+    def _fit_strip(self):
+        height = min(self.tile.height(), self.viewport().height())
+        self.caption = self.tile.height() - self.iconSize().height() - 19
+        if height < self.caption + 45:
+            self.caption = 0
+        width = min(self.tile.width(), max(40, height - self.caption + 5))
+        self.setGridSize(QSize(width, max(1, height)))
+        if self.currentItem():
+            self.scrollToItem(self.currentItem())
 
     def doItemsLayout(self):
         super().doItemsLayout()

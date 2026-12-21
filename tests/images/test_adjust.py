@@ -68,6 +68,50 @@ class Adjust(unittest.TestCase):
         dlg.undo.click()
         self.assertEqual(render(image, dlg.edits).size(), image.size())
 
+    def test_before_after_scrubs_the_canvas_without_editing_the_image(self):
+        from PySide6.QtWidgets import QCheckBox
+
+        from qv.app.window import QuickView
+        from qv.images.adjust import Editor, render
+
+        w = QuickView()
+        self.addCleanup(w.deleteLater)
+        self.addCleanup(w.pool.shutdown)
+        image = QImage(400, 300, QImage.Format_RGB32)
+        image.fill(Qt.white)
+        editor = Editor(w, image)
+        canvas = editor.canvas
+        self.addCleanup(editor.deleteLater)
+        self.addCleanup(canvas.deleteLater)
+        canvas.resize(image.size())
+        canvas.show()
+        editor.sliders["brightness"].setValue(-100)
+        editor.refresh()
+        compare = next(b for b in editor.findChildren(QCheckBox) if b.accessibleName() == "Before & After")
+        compare.click()
+        checked = compare.grab().toImage()
+        self.assertIn(QColor(w.theme["active"]).rgba(),
+                      {checked.pixel(x, y) for x in range(checked.width()) for y in range(checked.height())})
+
+        def pixel(x):
+            captured = canvas.grab().toImage()
+            return captured.pixelColor(round(x * captured.devicePixelRatio()), captured.height() // 3)
+
+        self.assertEqual(pixel(100), QColor("white"))
+        self.assertEqual(pixel(250), QColor("black"))
+        QTest.mousePress(canvas, Qt.LeftButton, pos=QPoint(200, 150))
+        QTest.mouseMove(canvas, QPoint(300, 150))
+        QTest.mouseRelease(canvas, Qt.LeftButton, pos=QPoint(300, 150))
+        self.assertEqual(pixel(250), QColor("white"))
+        QTest.keyClick(canvas, Qt.Key_Home)
+        self.assertEqual(pixel(100), QColor("black"))
+        QTest.keyClick(canvas, Qt.Key_Right)
+        self.assertEqual(pixel(5), QColor("white"))
+        self.assertFalse(editor.undo.isEnabled())
+        self.assertEqual(render(image, editor.edits), render(image, {"brightness": -100}))
+        compare.click()
+        self.assertEqual(pixel(100), QColor("black"))
+
     def test_button_opens_editor_and_submits_copy(self):
         from unittest.mock import patch
 
@@ -96,6 +140,11 @@ class Adjust(unittest.TestCase):
             )
             btn.click()
             editor = w._shell._side
+            editor.remove.setChecked(True)
+            editor.sliders["tolerance"].setValue(23)
+            self.assertIn("23%", editor.hint.text())
+            editor.remove.setChecked(False)
+            self.assertNotIn("23%", editor.hint.text())
             self.assertTrue(w._shell.isAncestorOf(editor))
             self.assertIs(editor.canvas.parentWidget(), w._shell)
             next(
@@ -108,3 +157,24 @@ class Adjust(unittest.TestCase):
             self.assertTrue(
                 w._shell.findChild(q.QWidget, "histogram").hasMouseTracking()
             )
+
+    def test_editor_controls_use_neutral_picker_and_framed_icons(self):
+        from PySide6.QtWidgets import QPushButton
+        from qv.app.window import QuickView
+        from qv.images.adjust import Editor
+        from qv.preview.action_ui import FramedButton
+
+        w = QuickView()
+        self.addCleanup(w.deleteLater)
+        self.addCleanup(w.pool.shutdown)
+        image = QImage(120, 90, QImage.Format_RGB32)
+        image.fill(Qt.white)
+        editor = Editor(w, image)
+        self.addCleanup(editor.deleteLater)
+        self.addCleanup(editor.canvas.deleteLater)
+        self.assertNotIn(w.theme["active"], editor.tool.styleSheet())
+        colour = next(b for b in editor.findChildren(QPushButton) if b.text() == "Colour")
+        self.assertIsInstance(colour, FramedButton)
+        self.assertIsInstance(editor.undo, FramedButton)
+        self.assertFalse(colour.icon().isNull())
+        self.assertFalse(editor.undo.icon().isNull())

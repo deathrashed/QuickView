@@ -6,22 +6,27 @@ from pathlib import Path
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QImageWriter
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QHBoxLayout,
     QLabel,
     QLineEdit,
     QListWidget,
+    QListWidgetItem,
     QPushButton,
     QSpinBox,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
-from qv.preview import file_tools
+from qv.desktop import keycaps, theme
+from qv.preview import action_ui, file_tools
 
 
 class ActionSearch(QDialog):
@@ -33,20 +38,40 @@ class ActionSearch(QDialog):
         self.window_owner = window
         self.source = window.current_path
         self.shell = window._shell
-        self.actions = {
-            "Copy Path": lambda: window._copy_path(self.source),
+        preview = {
             "Preview Details": window._show_preview_details,
             "Quick View Settings": window.open_settings,
         }
+        self.shortcuts = {
+            "Fullscreen": window._keys["fullscreen_key"],
+            "Unpin Window" if window._pinned else "Pin Window": window._keys["pin_key"],
+            "Scratchpad": window._keys["scratchpad_key"],
+        }
+        if window._search_target() is not None:
+            self.shortcuts["Find"] = window._keys["find_key"]
+        for label, shortcut in self.shortcuts.items():
+            preview[label] = shortcut.activated.emit
+        files = {"Copy Path": lambda: window._copy_path(self.source)}
         for group in window._file_actions(self.source):
-            self.actions.update(group)
+            files.update(group)
+        modes = {}
         if self.shell:
             for mode in self.shell.available_modes:
-                self.actions["View " + mode] = lambda m=mode: self.shell.activate_mode(
-                    m
-                )
+                modes["View " + mode] = lambda m=mode: self.shell.activate_mode(m)
+        self.groups = {"File": files, "Views": modes, "Preview": preview}
+        colours = window.theme
+        self.setStyleSheet(f"""
+            #actionSearch {{ padding: 7px 10px; border-radius: 6px; }}
+            #actionSearch:focus {{ border-color: {colours['ring']}; }}
+            #actionResults::item {{ padding: 5px 9px; border-radius: 5px; }}
+            #actionResults::item:disabled {{ color: {colours['text_muted']}; background: transparent; }}
+            #actionResults::item:selected {{ color: {colours['sel_text']}; background: {colours['sel_tree']}; }}
+            #commandHelp {{ border-top: 1px solid {colours['line']}; padding-top: 7px;
+                color: {colours['text_muted']}; font-size: 11px; }}
+        """)
         layout = QVBoxLayout(self)
         self.search = QLineEdit()
+        self.search.setClearButtonEnabled(True)
         self.search.setObjectName("actionSearch")
         self.search.setPlaceholderText("Find an action or view")
         self.search.setAccessibleName("Find an Action")
@@ -55,7 +80,11 @@ class ActionSearch(QDialog):
         self.results = QListWidget()
         self.results.setObjectName("actionResults")
         self.results.setAccessibleName("Available Actions")
-        layout.addWidget(self.results)
+        layout.addWidget(self.results, 1)
+        self.empty = QLabel("No Results")
+        self.empty.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.empty, 1)
+        layout.addWidget(QLabel("↑ ↓  Navigate     Enter  Run     Esc  Close", objectName="commandHelp"))
         self.search.textChanged.connect(self.filter)
         self.search.returnPressed.connect(self.run_selected)
         self.results.itemActivated.connect(self.run_selected)
@@ -64,33 +93,57 @@ class ActionSearch(QDialog):
     def filter(self, text):
         words = text.casefold().split()
         self.results.clear()
-        self.results.addItems(
-            sorted(
-                label
-                for label in self.actions
-                if all(word in label.casefold() for word in words)
-            )
-        )
-        self.results.setCurrentRow(0)
+        first = None
+        for name, group in self.groups.items():
+            labels = [label for label in group if all(w in label.casefold() for w in words)]
+            if not labels:
+                continue
+            if not words:
+                heading = QListWidgetItem(name, self.results)
+                heading.setFlags(Qt.NoItemFlags)
+                font = heading.font()
+                font.setBold(True)
+                heading.setFont(font)
+            for label in labels:
+                item = QListWidgetItem(label, self.results)
+                item.setData(Qt.UserRole, group[label])
+                colours = self.window_owner.theme
+                item.setIcon(theme.icon(action_ui.symbol(label), colours["text"], colours["sel_text"]))
+                item.setToolTip(action_ui.HINTS.get(label, label))
+                if first is None:
+                    first = item
+                if label in self.shortcuts:
+                    sequence = self.shortcuts[label].key()
+                    item.setData(Qt.AccessibleDescriptionRole, sequence.toString())
+                    hints = QWidget()
+                    hints.setAttribute(Qt.WA_TransparentForMouseEvents)
+                    row = QHBoxLayout(hints)
+                    row.setContentsMargins(0, 0, 10, 0)
+                    row.setSpacing(3)
+                    row.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                    keycaps.add_keys(row, sequence)
+                    self.results.setItemWidget(item, hints)
+        self.results.setVisible(first is not None)
+        self.empty.setVisible(first is None)
+        if first is not None:
+            self.results.setCurrentItem(first)
+            self.results.scrollToTop()
 
     def eventFilter(self, obj, event):
         if (
             obj is self.search
             and event.type() == QEvent.KeyPress
-            and event.key() in (Qt.Key_Up, Qt.Key_Down)
+            and event.key() in (Qt.Key_Up, Qt.Key_Down, Qt.Key_PageUp, Qt.Key_PageDown)
         ):
-            step = 1 if event.key() == Qt.Key_Down else -1
-            self.results.setCurrentRow(
-                max(0, min(self.results.count() - 1, self.results.currentRow() + step))
-            )
+            QApplication.sendEvent(self.results, event)
             return True
         return super().eventFilter(obj, event)
 
     def run_selected(self):
         item = self.results.currentItem()
-        if not item:
+        if not item or not item.flags() & Qt.ItemIsSelectable:
             return
-        action = self.actions[item.text()]
+        action = item.data(Qt.UserRole)
         self.accept()
         if (
             self.source == self.window_owner.current_path

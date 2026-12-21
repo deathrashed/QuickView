@@ -16,14 +16,32 @@ from PySide6.QtWidgets import (
 from qv.preview.views import human_size, plural
 
 
-def show(window, insp, path, scan=None):
+def show(window, insp, path, scan=None, *, details=()):
     try:
         st = os.lstat(path)
     except OSError:
         return
     info = QFileInfo(path)
     folder = stat.S_ISDIR(st.st_mode)
+    if stat.S_ISLNK(st.st_mode):
+        try:
+            stored = os.readlink(path)
+        except OSError:
+            return
+        target = os.path.realpath(path)
+        insp.section("Symbolic Link")
+        insp.kv("Path Type", "Absolute" if os.path.isabs(stored) else "Relative")
+        insp.kv("Points To", stored)
+        insp.field(target, lambda: window._copy_path(target), path=True)
+        if os.path.isfile(target) or os.path.isdir(target):
+            insp.file_actions([("Preview Target", lambda: window.show_files([target]))])
+        elif os.path.exists(target):
+            insp.note("Only files and folders can be previewed.")
+        else:
+            insp.note("Target missing or inaccessible.")
     insp.section("Properties")
+    for name, value in details:
+        insp.kv(name, value)
     insp.kv("Name", info.fileName() or "/")
     insp.kv(
         "Type",
