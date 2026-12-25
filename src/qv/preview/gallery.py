@@ -60,6 +60,24 @@ def layout(path, settings, save=None):
     return default
 
 
+def sort_memory(path, settings, save=None):
+    """The (column, order) last chosen in this folder, under the layout memory's rules."""
+    if (settings["privacy_mode"] == "on" or settings["folder_remember"] != "on"
+            or not path or config.sensitive(path, settings)):
+        return None
+    prefs = QSettings(str(Path(config.CONFIG_DIR) / "folder-sorting.ini"), QSettings.IniFormat)
+    key = hashlib.sha256(os.fsencode(path)).hexdigest()
+    if save:
+        if not prefs.contains(key) and len(keys := prefs.allKeys()) >= 128:
+            prefs.remove(keys[0])
+        prefs.setValue(key, f"{save[0]} {save[1]}")
+        return None
+    column, _, order = str(prefs.value(key, "")).partition(" ")
+    if column in ("0", "1", "2", "3") and order in ("0", "1"):
+        return int(column), int(order)
+    return None
+
+
 def controls(window, shell, settings, photos, chart_modes, chart_mode):
     chart_labels = {"Sunburst": "Radial", "Icicle": "Linear"}
     chart_layout = shell.chart_layout = QComboBox()

@@ -347,7 +347,7 @@ class Formats(unittest.TestCase):
             }
             w._render_job.frame(json.dumps(doc).encode())
             self.assertEqual(w._shell.body().item(0, 0).text(), "value")
-            w._shell.bar.findChild(QComboBox).setCurrentIndex(1)
+            w._shell.findChild(QComboBox).setCurrentIndex(1)
             self.assertEqual(w._render_job.request["table"], "Beta")
 
     def test_install_checks_preview_hash_and_never_overwrites(self):

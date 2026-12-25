@@ -125,7 +125,7 @@ class Vector(unittest.TestCase):
             shell.activate_mode("Image")
             self.assertTrue(tree.isHidden())
             self.assertFalse(shell.body().isHidden())
-            export = next(b for b in shell.bar.findChildren(QPushButton) if b.text() == "Export")
+            export = next(b for b in shell.findChildren(QPushButton) if b.text() == "Export")
             choices = {a.text(): a for a in export.menu().actions()}
             self.assertIn("Export PNG", choices)
             with patch("qv.images.tools.QInputDialog.getInt", return_value=(180, True)):

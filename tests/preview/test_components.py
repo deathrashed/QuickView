@@ -30,7 +30,7 @@ class Selectors(unittest.TestCase):
         buttons[1].setFocus(Qt.TabFocusReason)
         QTest.keyClick(buttons[1], Qt.Key_End)
         self.assertEqual(shell.current_mode, "Icicle")
-        shell.resize(510, 560)
+        shell.resize(260, 560)  # too narrow even for icon tabs
         app.processEvents()
         self.assertTrue(selector.picker.isVisible())
         self.assertEqual(selector.picker.currentText(), "Icicle")
@@ -182,7 +182,7 @@ class Feedback(unittest.TestCase):
 
     def test_sidebar_actions_pair_only_within_their_group_and_reflow_when_narrow(self):
         shell = self.shell()
-        groups = {"Open With": 0, "Edit Inline": 1, "Edit Text": 1, "Copy Contents": 2}
+        groups = {"Open With": 0, "Copy File": 1, "Copy Path": 1, "Export PDF": 2}
         actions = [(name, (lambda: None) if group else None) for name, group in groups.items()]
         buttons = shell.inspector.file_actions(actions, QMenu, groups=groups)
         app.processEvents()
@@ -194,7 +194,7 @@ class Feedback(unittest.TestCase):
         self.assertGreater(last.top(), right.bottom())
         shell.inspector.setFixedWidth(192)
         app.processEvents()
-        self.assertGreater(buttons["Edit Text"].y(), buttons["Edit Inline"].y())
+        self.assertGreater(buttons["Copy Path"].y(), buttons["Copy File"].y())
 
     def test_long_commands_and_the_more_actions_popup_use_the_full_width(self):
         shell = self.shell()

@@ -294,7 +294,7 @@ class Navigation(unittest.TestCase):
             inspector.show()
             app.processEvents()
             self.assertLessEqual(inspector.widget().width(), inspector.viewport().width())
-            buttons = {b.text(): b for b in w._shell.inspector.findChildren(QAbstractButton)}
+            buttons = {b.text(): b for b in w._shell.findChildren(QAbstractButton)}
             self.assertIn("Copy Image", buttons)
             self.assertIn("Copy File", buttons)
             self.assertNotIn("Edit Text", buttons)
@@ -307,7 +307,7 @@ class Navigation(unittest.TestCase):
         w._render_job.frame(b'{"text":"sample"}')
         buttons = {b.text() for b in w._shell.inspector.findChildren(QAbstractButton)}
         self.assertNotIn("Copy Image", buttons)
-        self.assertIn("Copy Contents", buttons)
+        self.assertIn("Copy Contents", {b.text() for b in w._shell.tools.findChildren(QAbstractButton)})
 
     def test_sidebar_keeps_dates_and_actions_inside_the_scroll_area(self):
         w = self.w
@@ -541,7 +541,7 @@ class Navigation(unittest.TestCase):
         ranked.click()
         self.assertEqual(shell.body().currentItem().data(0, q.Qt.UserRole), "folder/b.png")
         with patch.object(self.w, "_launch") as launch:
-            next(button for button in shell.bar.findChildren(q.QPushButton) if button.text() == "Extract…").click()
+            next(button for button in shell.findChildren(q.QPushButton) if button.text() == "Extract…").click()
             launch.assert_called_once_with(["ark", "--dialog", "%f"], path)
 
     def test_compression_uses_the_whole_archive_only_when_complete(self):

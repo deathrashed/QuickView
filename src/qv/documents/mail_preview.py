@@ -175,7 +175,7 @@ def render(src, job):
 
 def show(window, path):
     from qv.desktop import theme
-    from qv.preview import action_ui, file_tools
+    from qv.preview import action_ui, cards, file_tools
     from qv.preview.views import human_size
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
@@ -294,7 +294,7 @@ def show(window, path):
             insp.section(first)
             if len(items) > 1:
                 insp.kv("Entry", f"{row + 1} of {len(items)}")
-            for key, value in item["fields"]:
+            for key, value in cards.show(window, insp, first, item):
                 insp.kv(key, value)
         if first == "Message" and parts:
             def open_attachment(index):

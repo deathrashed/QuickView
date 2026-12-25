@@ -11,7 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase, QGuiApplication
+from PySide6.QtGui import QCursor, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -174,6 +174,8 @@ LABELS = (
     "Copy Name",
     "View Characters",
     "Copy Listing",
+    "Copy Tree",
+    "Export Listing…",
     "Create Archive",
     "Find Duplicates",
     "Checksum",
@@ -338,6 +340,7 @@ def _run(window, path, action):
         if window._action_job is not task:
             return
         window._action_job = None
+        window.toast.hide()  # the spinner; what follows says how it went
         if not ok:
             window.notify(error[:500] or "The file could not be processed.", "failure")
         elif action == "Copy Text":
@@ -361,7 +364,7 @@ def _run(window, path, action):
 
     if window._action_job:
         window._action_job.cancel()
-    window.notify(action + "…", "info")
+    window.notify(action + "…", "busy")
     task = window._action_job = SandboxJob(window.pool, target, job, data.extend, done, window)
 
 
@@ -395,6 +398,13 @@ def actions(window, path):
                 ),
             )
         )
+        from qv.preview import listing
+        folder = window._folder_entries[0]
+        result.append(("Copy Tree", lambda: window._copy_text(
+            listing.tree(folder, window._list_folder), "Tree copied")))
+        result.append(("Select by Rule…", lambda: listing.select_menu(window).exec(QCursor.pos())))
+        result.append(("Tree Options…", lambda: listing.TreeOptions(window, folder).exec()))
+        result.append(("Export Listing…", lambda: listing.export(window, folder)))
         tools("Create Archive", "Find Duplicates")
     if kind == "archive":
         tools("Extract Selected")

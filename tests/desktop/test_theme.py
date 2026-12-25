@@ -224,7 +224,7 @@ class PreviewModes(unittest.TestCase):
         shell.set_mode("Source")
         self.assertEqual(shell.current_mode, "Source")
         self.assertEqual(changes, [])
-        tree = next(b for b in shell.bar.findChildren(QPushButton) if b.text() == "Tree")
+        tree = next(b for b in shell.findChildren(QPushButton) if b.text() == "Tree")
         tree.click()
         self.assertEqual(changes, [("Tree", "Tree")])
         shell.activate_mode("Source")

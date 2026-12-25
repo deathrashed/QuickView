@@ -96,25 +96,24 @@ class Session(unittest.TestCase):
         self.assertEqual(toast.text(), "Path copied")
         self.assertIn("#fee801", toast.styleSheet())
         self.assertAlmostEqual(toast.geometry().center().x(), self.w.panel.rect().center().x(), delta=1)
-        self.assertGreater(toast.y(), self.w.panel.height() // 2)
+        self.assertLess(toast.y(), self.w.panel.height() // 2)
         self.assertTrue(toast.testAttribute(q.Qt.WA_TransparentForMouseEvents))
         toast.timer.start(15)
         QTest.qWait(45)
         self.assertFalse(toast.isVisible())
 
-    def test_toast_tracks_visible_footer_rows(self):
+    def test_toast_stays_under_the_header_whatever_the_footer_does(self):
         shell = self.w._shell
         shell.status.set_parts(["File Info"])
         app.processEvents()
         self.w.notify("Path copied")
-        for status, height in [(True, 30), (False, 30), (False, 54), (True, 54)]:
+        header = shell.bar.mapTo(self.w.panel, shell.bar.rect().bottomLeft()).y()
+        for status, height in [(True, 30), (False, 54)]:
             shell.status.setVisible(status)
             shell.path_bar.setFixedHeight(height)
             app.processEvents()
-            row = shell.status if status else shell.path_bar
-            top = row.mapTo(self.w.panel, row.rect().topLeft()).y()
-            gap = top - self.w.toast.geometry().bottom()
-            self.assertTrue(8 <= gap <= 20, (status, height, gap))
+            QTest.qWait(300)  # it drops into place
+            self.assertTrue(0 <= self.w.toast.y() - header <= 20, (status, height, self.w.toast.y(), header))
 
     def test_toast_outcomes_replace_and_clear_on_navigation(self):
         self.w._launch(["/missing/quickview-test-program"], str(self.a))

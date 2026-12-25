@@ -35,7 +35,7 @@ class SharedControls(unittest.TestCase):
         self.assertLessEqual(head.height(), 25)
         keys = shell.inspector.findChildren(views.QLabel, "inspKey")
         self.assertLessEqual(keys[1].parentWidget().y() - keys[0].parentWidget().y(), 22)
-        self.assertLess(button.grab().toImage().pixelColor(8, 8).saturation(), 40)
+        self.assertEqual(button.grab().toImage().pixelColor(8, 8).name(), theme.QUICKLOOK["tint"])
 
     def test_row_hover_leaves_the_interior_clear_and_selection_stays_amber(self):
         shell = views.Shell(theme.QUICKLOOK, "folder")
@@ -56,7 +56,8 @@ class SharedControls(unittest.TestCase):
         self.assertGreater(hover.pixelColor(12, 0).green(), hover.pixelColor(hover.width()-12, 0).green())
         row.setChecked(True)
         selected = row.grab().toImage()
-        self.assertEqual(selected.pixelColor(x, 0).name(), theme.AMBER)
+        self.assertGreater(selected.pixelColor(x, 0).red(), idle.pixelColor(x, 0).red() + 40)  # amber, but soft
+        self.assertNotEqual(selected.pixelColor(x, 0).name(), theme.AMBER)
         self.assertGreater(selected.pixelColor(x, 5).red(), idle.pixelColor(x, 5).red())
         name, value = (row.layout().itemAt(i).widget() for i in range(2))
         self.assertGreaterEqual(name.x(), 6)
@@ -102,7 +103,7 @@ class SharedControls(unittest.TestCase):
         shell.resize(750, 500)
         shell.show()
         _app.processEvents()
-        source = next(b for b in shell.bar.findChildren(QPushButton) if b.text() == "Source")
+        source = next(b for b in shell.findChildren(QPushButton) if b.text() == "Source")
         QTest.mouseMove(shell.windowHandle(), shell.rect().center())
         before = source.grab().toImage()
         QTest.mouseMove(shell.windowHandle(), source.mapTo(shell, source.rect().center()))

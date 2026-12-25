@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 
 from qv.desktop import theme as palette
 from qv.desktop.theme import readable
-from qv.preview import action_ui, views
+from qv.preview import action_ui, views, gauges
 
 
 def split_source(shell, doc, settings):
@@ -889,7 +889,8 @@ def table_controls(inspector, table, col=0):
         low, high = stats["min"], stats["max"]
         inputs = []
         if delegate.database:
-            inspector.section("Highlight Range", hint="Set lower and upper bounds for a numeric column")
+            inspector.section("Highlight Range", hint="Set lower and upper bounds for a numeric column",
+                              collapsed=True)
             fields = inspector._add(QComboBox())
             fields.setAccessibleName("Highlight Column")
             for i in numeric:
@@ -938,12 +939,63 @@ def table_controls(inspector, table, col=0):
             )
 
 
+def column_types(inspector, table, columns):
+    """A chip for each column, saying what it holds; pressing one goes to it."""
+    if len(columns) < 2:
+        return
+
+    def go(column):
+        table.showColumn(column)
+        table.setCurrentCell(max(table.currentRow(), 0), column)
+
+    inspector.section("Column Types")
+    # shortcut: the first 30 columns, a wider table has the header and Columns menu for the rest.
+    for column, stats in enumerate(columns[:30]):
+        name = table.horizontalHeaderItem(column).text() or f"Column {column + 1}"
+        chip = action_ui.FramedButton(f"{name} · {stats.get('type') or 'Text'}".replace("&", "&&"),
+                                      objectName="typeChip", checkable=True,
+                                      tint=False)  # the style sheet tints it
+        chip.setChecked(column == table.currentColumn())
+        chip.clicked.connect(lambda _=False, c=column: go(c))
+        inspector._add(chip)
+    column_trends(inspector, table, columns)
+
+
+def column_trends(inspector, table, columns):
+    """A tiny line for each number column, down the rows shown."""
+    drawn = 0
+    for column, stats in enumerate(columns[:30]):
+        if stats.get("type") not in ("Integer", "Decimal") or drawn == 6:
+            continue
+        values = []
+        for row in range(min(table.rowCount(), 500)):
+            item = table.item(row, column)
+            try:
+                values.append(float(item.text().replace(",", "")))
+            except (AttributeError, ValueError):
+                continue
+        if len(values) < 3:
+            continue
+        step = max(1, len(values) // 60)
+        name = table.horizontalHeaderItem(column).text() or f"Column {column + 1}"
+        inspector.note(name)
+        inspector._add(gauges.Trend(values[::step], inspector.theme, f"{name} across {len(values):,} rows",
+                                    "columnTrend", 24))
+        drawn += 1
+
+
 def column_distribution(inspector, table, col, stats):
     hist = stats.get("hist") or []
+    if stats.get("type") in ("Integer", "Decimal") and hist:
+        inspector._add(gauges.Histogram(hist, stats["min"], stats["max"], inspector.theme))
+        return
     top = stats.get("top", [])
     if top:
         hist = [n for _, n in top]
     if not hist:
+        return
+    if len(hist) > 1 and top and max(hist) == 1:
+        inspector.note("All values are unique.")  # a bar per value would only repeat "1"
         return
 
     def next_match(value):

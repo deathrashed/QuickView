@@ -38,7 +38,7 @@ class VisualPreviews(unittest.TestCase):
         <trkpt lat="0" lon="-179.99"><time>2026-01-02T00:00:30Z</time></trkpt>
         </trkseg></trk></gpx>"""
         w = self.preview("route.gpx", read("route.gpx", source))
-        picker = w._shell.bar.findChild(QComboBox, "mapLayer")
+        picker = w._shell.findChild(QComboBox, "mapLayer")
         self.assertIsNotNone(picker)
         picker.setCurrentText("Crossing")
         rows = dict(
@@ -114,13 +114,13 @@ class VisualPreviews(unittest.TestCase):
         self.assertEqual(dict(doc["stats"])["Vertices"], 3)
         self.assertEqual(dict(doc["stats"])["Size"], "3 × 5 × 0")
         w = self.preview("mesh.obj", doc)
-        camera = w._shell.bar.findChild(QComboBox, "cameraPreset")
+        camera = w._shell.findChild(QComboBox, "cameraPreset")
         self.assertIsNotNone(camera)
         camera.setCurrentText("Front")
         body = w._shell.body()
         front = body.grab().toImage()
         wireframe = next(
-            b for b in w._shell.bar.findChildren(QPushButton) if b.text() == "Wireframe"
+            b for b in w._shell.findChildren(QPushButton) if b.text() == "Wireframe"
         )
         wireframe.click()
         self.assertNotEqual(body.grab().toImage(), front)
@@ -154,7 +154,7 @@ class VisualPreviews(unittest.TestCase):
             self.assertEqual(dict(doc["stats"])["Points"], 3)
             self.assertEqual(doc["colours"][0], "#ff0000")
             w = self.preview(name, doc)
-            self.assertIsNotNone(w._shell.bar.findChild(QComboBox, "cameraPreset"))
+            self.assertIsNotNone(w._shell.findChild(QComboBox, "cameraPreset"))
             self.assertTrue(w._shell.body().grab().width())
 
     def test_subtitle_checks_retain_rows_and_jump_to_cue(self):

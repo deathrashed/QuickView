@@ -29,17 +29,20 @@ different file switches the preview.
 """
 
 import base64
+import collections
 import faulthandler
 import html
 import json
 import logging
 import logging.handlers
 import os
+import re
 import shutil
 import stat
 import struct
 import subprocess
 import sys
+import time
 from collections import OrderedDict
 from string import Template
 
@@ -54,6 +57,7 @@ from qv.app.worker_pool import (
     build_media_worker_command as build_media_worker_command,
     build_worker_command as build_worker_command,
 )
+from qv.desktop.dolphin_follow import restore_accessibility
 from qv.desktop import config
 from qv.artcraft import craft
 from qv.artcraft import ui as craft_ui
@@ -67,7 +71,7 @@ from qv.preview import session
 from qv.preview import engines
 from qv.documents import extra_formats
 from qv.documents import binary_headers, readers, template_packages
-from qv.preview import file_tools, archive_options
+from qv.preview import archive_options, cards, file_tools, gauges
 from qv.images import tools as image_tools
 from qv.media import tools as media_tools
 from qv.media import inspector as media_inspector
@@ -301,11 +305,11 @@ PANEL_STYLE = Template("""
            theme rather than the panel unless it is styled here. */
         QMenu {
             background-color: $surface; color: $text;
-            border: 1px solid $border; border-radius: $radius_btn;
-            padding: 4px;
+            border: 1px solid $border; border-radius: 10px;
+            padding: 6px;
         }
-        QMenu::item { padding: 4px 24px 4px 24px; border-radius: 4px; }
-        QMenu::item:selected { background-color: $btn_hover; }
+        QMenu::item { padding: 6px 28px; border-radius: 6px; }
+        QMenu::item:selected { background-color: $tint; color: $text_bright; }
         QMenu::indicator { width: 12px; height: 12px; left: 6px; }
         QMenu::separator {
             height: 1px; background: $border; margin: 4px 8px;
@@ -541,7 +545,10 @@ class FolderScanner(QObject):
         now = time.time()
         ages = [0, 0, 0, 0]
         age_sizes = [0, 0, 0, 0]
+        activity = [0] * 84  # files changed on each of the last 84 days, today first
+        changed = [0] * 84  # and their bytes
         empty = allocated = 0
+        unreadable, broken = 0, []
         complete = True
         sizes = {}
         project = {}
@@ -554,6 +561,7 @@ class FolderScanner(QObject):
             try:
                 it = os.scandir(folder)
             except OSError:
+                unreadable += 1
                 complete = False
                 continue
             with it:
@@ -578,6 +586,8 @@ class FolderScanner(QObject):
                                           group or extra_formats.PROJECT_DIRS.get(entry.name),
                                           parents + (entry.name,) if len(parents) < 6 else parents))
                             continue
+                        if entry.is_symlink() and not os.path.exists(entry.path):
+                            broken.append(entry.path)  # missing target, or a loop
                         if not entry.is_file(follow_symlinks=False):
                             continue
                         st = entry.stat(follow_symlinks=False)
@@ -591,6 +601,9 @@ class FolderScanner(QObject):
                     days = (now - st.st_mtime) / 86400
                     band = 0 if days < 1 else 1 if days < 7 else 2 if days < 30 else 3
                     ages[band] += 1
+                    if 0 <= days < len(activity):
+                        activity[int(days)] += 1
+                        changed[int(days)] += st.st_size
                     age_sizes[band] += st.st_size
                     if group:
                         project[group] = project.get(group, 0) + st.st_size
@@ -638,7 +651,8 @@ class FolderScanner(QObject):
             "extensions": extensions, "project": project,
             "largest": sorted(ranked, reverse=True),
             "source_rankings": {"largest": sorted(source_ranked, reverse=True)},
-            "allocated": allocated, "empty": empty, "ages": ages, "age_sizes": age_sizes,
+            "unreadable": unreadable, "broken_links": len(broken), "broken": broken[:5],
+            "allocated": allocated, "empty": empty, "ages": ages, "age_sizes": age_sizes, "activity": activity, "changed": changed,
             "folder_totals": folder_totals, "file_facets": file_facets,
         })
 
@@ -917,6 +931,7 @@ class QuickView(QWidget):
         # preview and the arrows would switch files. _set_nav_shortcuts()
         # turns them off for exactly as long as that field has focus.
         self._has_dolphin = False
+        self._told_no_access = False
         self._dolphin = None
         self._dolphin_active = False
         self._pending_arrows = None
@@ -1930,6 +1945,13 @@ class QuickView(QWidget):
         def update():
             while self._dolphin is proc and proc.canReadLine():
                 active, name, *mode = json.loads(bytes(proc.readLine()))
+                if mode == ["no-access"] and not self._told_no_access:
+                    self._told_no_access = True
+                    self.notify("Not following Dolphin: desktop accessibility is off. "
+                                "Turn it on in Settings → File Managers.", "followup")
+                if mode == ["unreadable"]:
+                    self.notify("Not following mouse selection in this Dolphin window. "
+                                "Arrow keys still work.", "followup")
                 if self._dolphin_active and not active:
                     self._blur_timer.start()
                 self._dolphin_active = active
@@ -1949,7 +1971,13 @@ class QuickView(QWidget):
                 self._sync_vertical_keys()
                 replay()
 
+        def noted():
+            for line in bytes(proc.readAllStandardError()).decode(errors="replace").splitlines():
+                if line.startswith("follow: "):
+                    log.warning("Dolphin %s", line)
+
         proc.finished.connect(proc.deleteLater)
+        proc.readyReadStandardError.connect(noted)
         proc.readyReadStandardOutput.connect(update)
         proc.finished.connect(finished)
         proc.start(sys.executable, ["-I", DOLPHIN_HELPER, self.current_path,
@@ -2570,9 +2598,9 @@ class QuickView(QWidget):
         shell.bar.set_stats([
             ("Dimensions", f"{w} × {h}" if w and h else dims),
             ("Format", fmt),
+            ("Size", views.human_size(st.st_size) if st else None),
             ("Megapixels", mp),
             ("Colour", meta.get("mode")),
-            ("Size", views.human_size(st.st_size) if st else None),
         ])
         embedded = os.path.splitext(path)[1].lower() in EMBEDDED_PREVIEWS
         insp.section("Embedded Preview" if embedded else "Image")
@@ -2582,8 +2610,7 @@ class QuickView(QWidget):
             rw, rh = w // g, h // g
             ratio = f"{rw}:{rh}" if rw <= 32 and rh <= 32 else f"{w / h:.2f}:1"
             insp.kv("Aspect ratio", ratio)
-            if mp:
-                insp.kv("Megapixels", mp)
+            image_tools.shape(insp, w, h, st.st_size if st else None)
         insp.kv("Format", fmt)
         if meta.get("mode"):
             insp.kv("Colour mode", meta["mode"])
@@ -3262,10 +3289,6 @@ class QuickView(QWidget):
             self._path_actions(insp, path)
             return
         insp.section("Overview")
-        insp.kv("Top-Level Keys" if root[0] == "object" else "Top-Level Items",
-                doc.get("top", top_item.childCount()))
-        if "depth" in doc:
-            insp.kv("Depth", doc["depth"])
         overview = SearchCombo(objectName="overview")
         overview.setAccessibleName("Jump to Top-Level Item")
         overview.setSizeAdjustPolicy(SearchCombo.AdjustToMinimumContentsLengthWithIcon)
@@ -3536,6 +3559,7 @@ class QuickView(QWidget):
                 insp.kv("Length", f"{st.get('min_len', 0)} to "
                         f"{st.get('max_len', 0)} characters")
             data_views.column_distribution(insp, table, col, st)
+            data_views.column_types(insp, table, columns[:len(names)])
             insp.section("File")
             insp.kv("Delimiter", doc.get("delimiter"))
             insp.kv("Header row", "Yes" if doc.get("header") else "No")
@@ -5530,14 +5554,16 @@ class QuickView(QWidget):
         if report:
             shell.build_identity = build_identity or ()
             build_kind = build_inspector.attach(self, shell, path, text, go_to_symbol, report=report)
+        if str(path).lower().endswith((".srt", ".vtt")):
+            cards.subtitles(self, insp, text)
         if info.get("log_page"):
             from qv.preview.developer import log_controls
             log_controls(self, shell, edit, path, info["log_page"])
         outline = info["outline"]
         facts = info.get("facts")
-        if isinstance(facts, dict) and facts:
-            insp.section("Script")
-            insp.kv("Lines", f"{lines:,}")
+        facts = facts if isinstance(facts, dict) else {}
+
+        def summary():
             targets = info.get("fact_lines")
             for key in ("Classes", "Functions", "Imports", "Entry Point", "Interpreter"):
                 if type(facts.get(key)) not in (int, str):
@@ -5560,50 +5586,99 @@ class QuickView(QWidget):
                 names = "\n".join(name for _, name in functions)
                 insp.file_actions([("Next Function", next_function),
                                    ("Copy Functions", lambda: self._copy_text(names, "Names copied"))])
-        if structure:
-            def open_group(group):
-                shell.activate_mode("Structure")
-                group.setExpanded(True)
-                tree.setCurrentItem(group.child(0))
-                tree.scrollToItem(group)
-                tree.setFocus()
 
-            insp.section("Structure", hint="Browse a group, then press Enter to jump to a line")
+        def open_group(group):
+            shell.activate_mode("Structure")
+            group.setExpanded(True)
+            tree.setCurrentItem(group.child(0))
+            tree.scrollToItem(group)
+            tree.setFocus()
+
+        def groups():
             icons = {"Symbols": "blocks", "Imports": "package", "Tasks": "circle-check", "Colours": "palette"}
             for i in range(tree.topLevelItemCount()):
                 group = tree.topLevelItem(i)
                 title = group.text(0)
                 icon = theme.icon(icons[title], self.theme["text_soft"])
                 group.setIcon(0, icon)
+                # The facts and the outline already count these.
+                if title in facts or (title == "Symbols" and outline):
+                    continue
                 insp.items([(icon, title, f"{group.childCount():,}", lambda g=group: open_group(g))])
-        elif not facts and (info["symbols"] or info["imports"] or info["tasks"]):
-            insp.section("Code")
-            for key in ("symbols", "imports", "tasks"):
-                if info[key]:
-                    insp.kv(key.title(), len(info[key]))
-        if info["colours"] and str(path).lower().endswith(".css"):
-            palette = "\n".join(dict.fromkeys(row[1] for row in info["colours"]))
-            insp.file_actions([("Copy Colours", lambda: self._copy_text(palette, "Colours copied"))])
-        if outline and not info.get("reading") and not build_kind:
+
+        def symbols():
             levels = sorted({o[3] for o in outline if isinstance(o[3], int)})
-            sections = all(row[0] == "§" for row in outline)
-            insp.section("Sections" if sections else "Outline",
-                         views.plural(len(outline), "section" if sections else "symbol"))
             insp.symbols([
                 (str(kind)[:1], str(name), line,
                  levels.index(indent) if indent in levels else 0,
                  (lambda n=line: go_to_symbol(n)))
                 for kind, name, line, indent in outline[:400]
             ])
+
+        def code_summary():
+            summary()
+            if structure:
+                groups()
+            elif not facts:
+                for key in ("symbols", "imports", "tasks"):
+                    if info[key]:
+                        insp.kv(key.title(), len(info[key]))
+
+        has_outline = bool(outline) and not info.get("reading") and not build_kind
+        sections = has_outline and all(row[0] == "§" for row in outline)
+        has_summary = bool(facts or info["imports"] or info["tasks"] or info["colours"]
+                           or info["symbols"] and not has_outline)
+        if has_summary and has_outline and not sections:
+            insp.section("Code")
+            insp.overview({"Summary": code_summary, "Outline": symbols}, "Code View", measure=False)
+        else:
+            if has_summary:
+                insp.section("Script" if facts else "Structure" if structure else "Code",
+                             hint="Browse a group, then press Enter to jump to a line" if structure else "")
+                code_summary()
+            if has_outline:
+                insp.section("Sections" if sections else "Outline",
+                             views.plural(len(outline), "section" if sections else "symbol"))
+                symbols()
+        if len(outline) >= 2 and not sections and not build_kind:
+            rows = sorted((line, str(name), indent) for _, name, line, indent in outline)
+            last = len(text.splitlines()) + 1
+            sizes = []
+            for i, (line, name, indent) in enumerate(rows):
+                if i + 1 < len(rows) and rows[i + 1][2] > indent:
+                    continue  # it holds other symbols: they are drawn, not it
+                end = next((n for n, _, depth in rows[i + 1:] if depth <= indent), last)
+                sizes.append((name, end - line, views.plural(end - line, "line")))
+            if len(sizes) >= 2:
+                insp.ranked(sizes, "symbolSizes", "Longest Symbols", "Lines each symbol takes")
+        if build_kind == "Dockerfile":
+            words = collections.Counter(
+                word.upper() for word in re.findall(r"(?m)(?<!\\\n)^[ \t]*([A-Za-z]+)[ \t]", text))
+            if words:
+                insp.section("Instruction Mix")
+                insp.stack([(word, count, f"{count:,}", views.CHART_COLOURS[i % len(views.CHART_COLOURS)])
+                            for i, (word, count) in enumerate(words.most_common(8))], ring=False)
+                mix = insp._section_layout.itemAt(insp._section_layout.count() - 1).widget()
+                mix.setObjectName("instructionMix")
+                mix.setAccessibleName(" · ".join(f"{word} {count}" for word, count in words.most_common(8)))
+        if info["colours"] and str(path).lower().endswith(".css"):
+            palette = "\n".join(dict.fromkeys(row[1] for row in info["colours"]))
+            insp.file_actions([("Copy Colours", lambda: self._copy_text(palette, "Colours copied"))])
         insp.section("File")
         if stats.get("indent"):
             insp.kv("Indentation", stats["indent"])
         if stats.get("longest") is not None:
             insp.kv("Longest line", f"{stats['longest']:,} columns")
-        if stats.get("comment_lines"):
-            insp.kv("Comments", views.plural(stats["comment_lines"], "line"))
+            insp._add(gauges.Gauge(stats["longest"], (80, 120), insp.theme,
+                                   f"Longest line {stats['longest']:,} columns, marks at 80 and 120"))
         if stats.get("blank_lines") is not None:
-            insp.kv("Blank lines", f"{stats['blank_lines']:,}")
+            blank, comments = stats["blank_lines"], stats.get("comment_lines") or 0
+            mix = insp.stack([("Code", max(0, lines - blank - comments), f"{max(0, lines - blank - comments):,}",
+                               views.palette.BLAZE),
+                              ("Comments", comments, f"{comments:,}", views.palette.AMBER),
+                              ("Blank", blank, f"{blank:,}", insp.theme["text_faint"])], ring=False)
+            if mix:  # an empty file has no lines to share out
+                mix.setObjectName("lineMix")
         if stats.get("words") is not None:
             insp.kv("Words", f"{stats['words']:,}")
         if st is not None:
@@ -5834,11 +5909,17 @@ class QuickView(QWidget):
     FOLDER_MAX_LISTED = 5000
 
     @staticmethod
-    def _list_folder(path, *, nested=False):
+    def _list_folder(path, *, nested=False, hidden_files=None):
+        from qv.preview.listing import matcher
+
         entries, hidden = [], 0
+        hide, pinned = matcher(SETTINGS["folder_hide"]), matcher(SETTINGS["folder_pin"])
+        folders_first = SETTINGS["folders_first"] == "on"
+        if hidden_files is None:
+            hidden_files = SETTINGS["show_hidden"] == "on"
         with os.scandir(path) as it:
             for entry in it:
-                if SETTINGS["show_hidden"] == "off" and entry.name.startswith("."):
+                if not hidden_files and entry.name.startswith(".") or hide(entry.name):
                     hidden += 1
                     continue
                 try:
@@ -5853,9 +5934,9 @@ class QuickView(QWidget):
 
         order = SETTINGS["folder_sort"]
         def sort_key(e):
-            key = {"name": e[0].lower(), "modified": -e[3], "size": -(e[2] or 0),
+            key = {"name": views.natural(e[0]), "modified": -e[3], "size": -(e[2] or 0),
                    "kind": os.path.splitext(e[0])[1].lower()}[order]
-            return not e[1], key, e[0].lower()
+            return not pinned(e[0]), folders_first and not e[1], key, views.natural(e[0])
         entries.sort(key=sort_key)
         return entries, hidden
 
@@ -5924,11 +6005,15 @@ class QuickView(QWidget):
             status_left.append(f"{views.plural(hidden, 'hidden item')} not listed")
         if len(entries) > len(listed):
             status_left.append(f"first {len(listed):,} listed")
-        shell.status.set_parts(status_left, [])
+        self._folder_entries = (path, listed, stats, status_left)
+        self._folder_status = (status_left, [])
+        self._show_folder_status()
         self._zoom_bar(shell.zoom, (50, 200), self._folder_zoom, self._zoom_folder)
         gallery.controls(self, shell, SETTINGS, photos, chart_modes, chart_mode)
 
-        self._folder_entries = (path, listed, stats, status_left)
+        from qv.preview import history
+
+        self._folder_memory = history.visit(path, entries, SETTINGS)
 
         def filter_folder():
             if self._shell is shell:
@@ -5942,6 +6027,8 @@ class QuickView(QWidget):
                             for name, directory, *_ in listed}
         shell.nested_types = {}
         shell.filters = navigation.FileFilters(self, set(shell.file_types.values()), filter_folder)
+        shell.filters.deep.setVisible(True)
+        shell.set_pills(navigation.FilterPills(shell.filters, self.theme))
         if listed:
             self._add_browse(shell.filters)
         else:
@@ -6003,15 +6090,7 @@ class QuickView(QWidget):
             if self._folder_sizes is not None:
                 view.set_sizes(self._folder_sizes)
         else:
-            query = shell.filters.name.text().casefold()
-            types = shell.filters.types
-            if query or types:
-                listed = [entry for entry in listed if query in entry[0].casefold()
-                          and (not types or shell.file_types[entry[0]] in types
-                               or not types.isdisjoint(shell.nested_types.get(entry[0], ())))]
-            if shell.filters.ages:
-                listed = [entry for entry in listed if self._matches_folder_age(path, entry)]
-            view = self._folder_items(path, listed)
+            view = self._folder_items(path, self._filtered_folder_entries())
         if shell.current_mode == "Filmstrip":
             body = QWidget()
             layout = QVBoxLayout(body)
@@ -6037,8 +6116,93 @@ class QuickView(QWidget):
             view.setCurrentItem(view.topLevelItem(0) if isinstance(
                 view, QTreeWidget) else view.item(0))
         self._folder_view = view
+        view.setSelectionMode(QAbstractItemView.ExtendedSelection)
+        view.itemSelectionChanged.connect(self._show_folder_status)
         self._zoom_folder(self._folder_zoom)
         view.setFocus()
+
+    def _filtered_folder_entries(self):
+        path, listed, _stats, _left = self._folder_entries
+        shell = self._shell
+        query = shell.filters.name.text().casefold()
+        types, suffixes = shell.filters.types, shell.filters.suffixes
+        if suffixes or query and shell.filters.deep.isChecked():
+            from qv.preview import listing
+
+            def of_type(name, is_dir):
+                suffix = os.path.splitext(name)[1].casefold() or "No Extension"
+                return not suffixes or not is_dir and suffix in suffixes
+
+            listed = listing.search(path, query, self.show_hidden_files(),
+                                    listing.matcher(SETTINGS["folder_hide"]), of_type)
+            for name, directory, *_ in listed:
+                shell.file_types[name] = views.category_of(name, _guess_mime(name), directory)
+        if query or types:
+            listed = [entry for entry in listed if query in entry[0].casefold()
+                      and (not types or shell.file_types[entry[0]] in types
+                           or not types.isdisjoint(shell.nested_types.get(entry[0], ())))]
+        if shell.filters.ages:
+            listed = [entry for entry in listed if self._matches_folder_age(path, entry)]
+        for key, (low, high) in shell.filters.ranges.items():
+            column = {"Size": 2, "Date": 3}[key]
+            listed = [entry for entry in listed
+                      if not entry[1] and entry[column] is not None and low <= entry[column] <= high]
+        return listed
+
+    def _range_sliders(self, insp, listed):
+        """Drag to keep only the files of a size or date."""
+        def stamp(value):
+            return time.strftime("%d %b %Y", time.localtime(value))
+
+        kinds = {}
+        for key, column, shown in (("Size", 2, views.human_size), ("Date", 3, stamp)):
+            values = sorted({entry[column] for entry in listed if not entry[1] and entry[column] is not None})
+            if len(values) > 2:  # two files need no slider
+                kinds[key] = (values, shown)
+        if not kinds:
+            return
+        insp.section("Range", hint="Drag to filter the files in this folder")
+        filters = self._shell.filters
+
+        def draw(key):
+            values, shown = kinds[key]
+            slider = None
+
+            def changed(picked):
+                label = f"{shown(picked[0])} – {shown(picked[1])}" if picked else ""
+                focused = slider.hasFocus()
+                filters.set_range(key, picked, label)
+                if focused:  # rebuilding the listing takes the keyboard
+                    slider.setFocus()
+
+            slider = gauges.RangeSlider(values, shown, self.theme, changed, filters.ranges.get(key))
+            filters.changed.connect(lambda s=slider: self._sync_range(s, key, filters))
+            insp._add(slider)
+
+        insp.breakdown("Range By", tuple(kinds), draw)
+
+    @staticmethod
+    def _sync_range(slider, key, filters):
+        import shiboken6
+
+        if shiboken6.isValid(slider) and key not in filters.ranges:
+            slider.reset()
+
+    def _folder_trend(self, insp, path, scan):
+        total, changed = scan["total"], scan["changed"]
+        week = sum(changed[:7])
+        insp.section("Size Over Time", hint="By each file's modified date, over twelve weeks")
+        points = [total - sum(changed[:days]) for days in range(len(changed) - 1, -1, -1)]
+        label = f"{views.human_size(total)}, {views.human_size(week)} changed this week"
+        insp.note(label)
+        insp._add(gauges.Trend(points, self.theme, label))
+        try:
+            disk = shutil.disk_usage(path)
+        except OSError:
+            return
+        insp._add(gauges.Rings([("Disk Used", disk.used / disk.total if disk.total else 0, theme.SCARLET),
+                                ("This Folder", min(1, total / disk.used) if disk.used else 0, theme.ORANGE),
+                                ("Changed This Week", week / total if total else 0, theme.AMBER)], self.theme))
 
     def _matches_folder_age(self, folder, entry):
         scan = self._folder_scan_data
@@ -6079,11 +6243,13 @@ class QuickView(QWidget):
         if nested_tree or self._shell.current_mode in ("List", "Tree"):
             is_tree = nested_tree or self._shell.current_mode == "Tree"
             show_totals = is_tree and not nested_tree
-            view = QTreeWidget()
+            view = views.FolderTree()
             columns = ["Name", "Size", "Kind", "Modified"]
             if show_totals:
                 columns.append("Items")
             view.setColumnCount(len(columns))
+            view.setItemDelegateForColumn(1, views.SizeBarDelegate(self.theme, view))
+            view.setProperty("foldersFirst", SETTINGS["folders_first"] == "on")
             view.setHeaderLabels(columns)
             view.folder_totals = show_totals
             view.setRootIsDecorated(is_tree)
@@ -6096,6 +6262,10 @@ class QuickView(QWidget):
             for col in range(1, len(columns)):
                 header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
 
+            from qv.preview.listing import matcher
+
+            pinned = matcher(SETTINGS["folder_pin"])
+
             def add_entries(parent, base_path, items_list):
                 for name, is_dir, size, mtime in items_list:
                     icon, kind, _ = file_info(name, is_dir)
@@ -6103,6 +6273,7 @@ class QuickView(QWidget):
                         name, views.human_size(size) if size is not None else "",
                         kind, friendly_time(mtime) if mtime else ""])
                     item.setData(0, views.DIR_ROLE, is_dir)
+                    item.setData(0, views.PIN_ROLE, pinned(os.path.basename(name)))
                     item.setData(1, views.SORT_ROLE, size or 0)
                     item.setData(2, views.SORT_ROLE, kind.lower())
                     item.setData(3, views.SORT_ROLE, mtime or 0)
@@ -6119,7 +6290,7 @@ class QuickView(QWidget):
                         item.setForeground(0, QColor(self.theme["text_faint"]))
                     item.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
                     item.setForeground(2, QColor(self.theme["text_faint"]))
-                    item.setForeground(3, QColor(self.theme["text_faint"]))
+                    item.setForeground(3, QColor(self._age_tint(mtime)))
                     if is_tree and is_dir:
                         placeholder = QTreeWidgetItem(item, [""])
                         placeholder.setData(0, Qt.UserRole, None)
@@ -6147,12 +6318,22 @@ class QuickView(QWidget):
                     if filters and filters.ages:
                         sub_entries = [entry for entry in sub_entries if self._matches_folder_age(subpath, entry)]
                     add_entries(item, subpath, sub_entries)
+                    self._set_size_bars(item)
 
                 view.itemExpanded.connect(expand_dir)
 
+            self._set_size_bars(view.invisibleRootItem())
             column = ("name", "size", "kind", "modified").index(SETTINGS["folder_sort"])
-            header.setSortIndicator(column, Qt.DescendingOrder if column in (1, 3) else Qt.AscendingOrder)
-            if column == 0:
+            order = Qt.DescendingOrder if column in (1, 3) else Qt.AscendingOrder
+            remembered = None if nested_tree else gallery.sort_memory(self.current_path, SETTINGS)
+            if remembered:
+                column, order = remembered[0], Qt.SortOrder(remembered[1])
+            header.setSortIndicator(column, order)
+            if not nested_tree:
+                folder = self.current_path
+                header.sortIndicatorChanged.connect(lambda c, o: gallery.sort_memory(
+                    folder, SETTINGS, (c, o.value)))
+            if column == 0 and order == Qt.AscendingOrder:
                 # Already sorted by name. Defer Qt's per-item comparisons to the first click.
                 header.setSectionsClickable(True)
                 header.setSortIndicatorShown(True)
@@ -6219,6 +6400,8 @@ class QuickView(QWidget):
             view.setIconSize(QSize(side, side))
             font = max(10, round(12 * percent / 100))
             view.setStyleSheet(f"QTreeView {{ font-size: {font}px; }}")
+            if isinstance(view, views.FolderTree):
+                view.fit_columns()
         if view.currentItem() is not None:
             view.scrollToItem(view.currentItem())
 
@@ -6228,6 +6411,12 @@ class QuickView(QWidget):
         if isinstance(item, QTreeWidgetItem):
             return item.data(0, Qt.UserRole)
         return item.data(Qt.UserRole)
+
+    def _open_recent(self, folder):
+        self._folder_back.append(self.current_path)
+        self._lock_panel_size = True
+        self.selection, self.sel_index = [folder], 0
+        self.show_file(folder)
 
     def _open_folder_child(self, target):
         if not target:
@@ -6316,6 +6505,27 @@ class QuickView(QWidget):
             on_frame, on_done, self,
         )
 
+    @staticmethod
+    def show_hidden_files():
+        return SETTINGS["show_hidden"] == "on"
+
+    def _age_tint(self, mtime):
+        """The age chips' colours, so a date reads the same in both places."""
+        days = (time.time() - mtime) / 86400
+        if not mtime or days >= 30:
+            return self.theme["text_faint"]
+        return theme.SCARLET if days < 1 else theme.BLAZE if days < 7 else theme.ORANGE
+
+    @staticmethod
+    def _set_size_bars(parent):
+        """Each row's bar is its share of the largest sibling."""
+        rows = [parent.child(i) for i in range(parent.childCount())]
+        sizes = [row.data(1, views.SORT_ROLE) or 0 for row in rows]
+        top = max(sizes, default=0) or 1
+        for row, size in zip(rows, sizes):
+            if row.text(1):
+                row.setData(1, views.FRACTION_ROLE, size / top)
+
     def _set_folder_row_total(self, item):
         scan = self._folder_scan_data
         if scan is None:
@@ -6356,6 +6566,11 @@ class QuickView(QWidget):
                 if item.data(0, views.DIR_ROLE):
                     self._set_folder_row_total(item)
                 iterator += 1
+            self._set_size_bars(view.invisibleRootItem())
+            iterator = QTreeWidgetItemIterator(view)
+            while item := iterator.value():
+                self._set_size_bars(item)
+                iterator += 1
             if sorting:
                 view.setSortingEnabled(True)
         path, _listed, stats, left = self._folder_entries
@@ -6368,7 +6583,8 @@ class QuickView(QWidget):
         if result["folders"]:
             right.insert(0, f"{views.plural(result['files'], 'file')} in "
                          f"{views.plural(result['folders'], 'folder')}")
-        self._shell.status.set_parts(left, right)
+        self._folder_status = (left, right)
+        self._show_folder_status()
         self._shell.nested_types = result.get("nested_types", {})
         self._shell.filters.add_types(result["by_cat"])
         self._shell.filters.add_ages(band for band, count in zip(FOLDER_AGE_BANDS, result.get("ages", ())) if count)
@@ -6376,10 +6592,65 @@ class QuickView(QWidget):
         if self._shell.filters.types and self._shell.nested_types and self._folder_view:
             self._shell.filters.refresh()
 
+    def _show_folder_status(self):
+        """The folder's own counts, or the totals of a multiple selection."""
+        if self._shell is None or self._folder_entries is None:
+            return
+        left, right = self._folder_status
+        view = self._folder_view
+        chosen = view.selectedItems() if isinstance(view, (QTreeWidget, QListWidget)) else []
+        if len(chosen) > 1:
+            size, times = 0, []
+            totals = (self._folder_scan_data or {}).get("folder_totals", {})
+            for item in chosen:
+                full = self._folder_item_path(item)
+                try:
+                    st = os.stat(full)
+                except OSError:
+                    continue
+                times.append(st.st_mtime)
+                size += totals.get(full, (0,))[0] if stat.S_ISDIR(st.st_mode) else st.st_size
+            left = [f"<b>{len(chosen):,}</b> selected", views.human_size(size)]
+            if times:
+                left.append(f"{friendly_time(min(times))} – {friendly_time(max(times))}")
+        try:
+            right = [*right, f"{views.human_size(shutil.disk_usage(self._folder_entries[0]).free)} free"]
+        except OSError:
+            pass
+        self._shell.status.set_parts(left, right)
+
+    def _select_rows(self, rule):
+        view = self._folder_view
+        if not isinstance(view, (QTreeWidget, QListWidget)):
+            return
+        folder = self._folder_entries[0]
+        wanted = {os.path.join(folder, e[0]) for e in self._filtered_folder_entries() if rule(e)}
+        items = ([view.topLevelItem(i) for i in range(view.topLevelItemCount())]
+                 if isinstance(view, QTreeWidget) else [view.item(i) for i in range(view.count())])
+        view.blockSignals(True)
+        for item in items:
+            item.setSelected(self._folder_item_path(item) in wanted)
+        view.blockSignals(False)
+        view.viewport().update()
+        self._show_folder_status()
+
     def _folder_inspector(self, path: str, scan):
         insp = self._shell.inspector
         insp.clear()
         _p, listed, _stats, _left = self._folder_entries
+        def opener(full):
+            # A file deeper down opens with back pointing at its own folder.
+            return lambda: self._open_folder_child(full)
+
+        if scan and (scan.get("unreadable") or scan.get("broken_links") or not scan["complete"]):
+            insp.section("Warnings")
+            if scan.get("unreadable"):
+                insp.kv("Unreadable Folders", f"{scan['unreadable']:,}")
+            if scan.get("broken_links"):
+                insp.kv("Broken Links", f"{scan['broken_links']:,}")
+                insp.items([(None, os.path.relpath(full, path), "", opener(full)) for full in scan["broken"]])
+            if not scan["complete"]:
+                insp.note("Totals are partial: the scan did not read everything.")
         if scan is None:
             insp.section("Contents", "counting…")
             by_cat = {}
@@ -6390,54 +6661,82 @@ class QuickView(QWidget):
         else:
             insp.section("Contents", hint="Compare categories by size or count and filter the listing")
             by_cat = scan["by_cat"]
-        if by_cat:
-            insp.contents(by_cat, self._shell.filters.chips, ("Size", "Count"))
-        else:
-            insp.note("This folder is empty.")
+        def contents(metric):
+            if by_cat:
+                insp.contents(by_cat, self._shell.filters.chips, ("Size", "Count"), metric)
+            else:
+                insp.note("This folder is empty.")
+
+        pages = {"Kind": contents}
+        if scan and scan.get("folder_totals"):
+            inside = sorted(((folder, tally[0]) for folder, tally in scan["folder_totals"].items()
+                             if os.path.dirname(folder) == scan["path"] and folder != scan["path"]),
+                            key=lambda pair: -pair[1])[:8]
+            if inside:
+                def by_folder(metric):
+                    counts = scan["folder_totals"]
+                    rows = [(os.path.basename(folder), size if metric == "Size" else counts[folder][1],
+                             views.human_size(size) if metric == "Size" else views.plural(counts[folder][1], "file"))
+                            for folder, size in inside]
+                    rest = scan["total" if metric == "Size" else "files"] - sum(row[1] for row in rows)
+                    if rest > 0:
+                        rows.append(("Elsewhere", rest, views.human_size(rest) if metric == "Size"
+                                     else views.plural(rest, "file")))
+                    paths = {os.path.basename(folder): folder for folder, _ in inside}
+                    insp.stack([(*row, views.CATEGORIES[i % len(views.CATEGORIES)][1]) for i, row in enumerate(rows)],
+                               on_select=lambda name: self._open_folder_child(paths.get(name)),
+                               by_count=metric == "Count")
+
+                pages["Folder"] = by_folder
+        if scan and any(scan.get("ages", ())):
+            counts, sizes = scan["ages"], scan["age_sizes"]
+            colours = (theme.SCARLET, theme.BLAZE, theme.ORANGE, self.theme["text_muted"])
+
+            def age_bars(metric):
+                amounts = sizes if metric == "Size" else counts
+                insp.stack([(f"{name}  ·  {count:,}", amount,
+                             views.human_size(size) if metric == "Size" else views.plural(count, "file"), colour)
+                            for name, colour, count, size, amount in zip(FOLDER_AGE_BANDS, colours, counts, sizes, amounts)
+                            if count], self._shell.filters.age_chips, by_count=metric == "Count")
+                insp._section_layout.addWidget(gauges.Activity(scan["activity"], self.theme))
+
+            pages["Age"] = age_bars
+        if scan and scan.get("extensions"):
+            def extensions(metric):
+                col = int(metric == "Count")
+                types = sorted(scan["extensions"].items(), key=lambda pair: -pair[1][col])
+                rows = [(f"{suffix}  ·  {count:,}", (size, count)[col],
+                         views.plural(count, "file") if col else views.human_size(size))
+                        for suffix, (size, count) in types[:7]]
+                rest = sum(pair[1][col] for pair in types[7:])
+                if rest:
+                    rows.append(("Other", rest, views.plural(rest, "file") if col else views.human_size(rest)))
+                filters = self._shell.filters
+                filters.add_suffixes(suffix for suffix, _ in types[:7])
+                insp.stack([(*row, views.CATEGORIES[i % len(views.CATEGORIES)][1]) for i, row in enumerate(rows)],
+                           filters.suffix_chips, by_count=bool(col))
+
+            pages["Type"] = extensions
+        insp.overview(pages)
+        self._range_sliders(insp, listed)
+        if scan and scan.get("files"):
+            self._folder_trend(insp, path, scan)
 
         if scan and scan.get("files"):
             insp.kv("Average Size", views.human_size(scan["total"] / scan["files"]))
             if scan.get("empty"):
                 insp.kv("Empty Files", f"{scan['empty']:,}")
-        if scan and any(scan.get("ages", ())):
-            counts, sizes = scan["ages"], scan["age_sizes"]
-            colours = (theme.SCARLET, theme.BLAZE, theme.ORANGE, self.theme["text_muted"])
-            insp.section("Age", hint="Filter files by when they were last modified")
-
-            def age_bars(metric):
-                amounts = sizes if metric == "Size" else counts
-                insp.stack([(name, amount, f"{views.plural(count, 'file')} · {views.human_size(size)}", colour)
-                            for name, colour, count, size, amount in zip(FOLDER_AGE_BANDS, colours, counts, sizes, amounts)
-                            if count], self._shell.filters.age_chips, ring=False)
-
-            insp.breakdown("File Age", ("Count", "Size"), age_bars)
-
-        def opener(full):
-            # A file deeper down opens with back pointing at its own folder.
-            return lambda: self._open_folder_child(full)
 
         if scan is None:
+            insp._add(gauges.LoadingDots(f"Counting {len(listed):,} items and what is inside them…", self.theme,
+                                         SETTINGS["reduced_motion"] != "on"))
             insp._add(preview_layout.LoadingRows(self.theme))
         if scan and scan.get("project"):
             insp.section("Project Storage", hint="Storage grouped by directory name")
             insp.items([(None, group, views.human_size(size), None)
                         for group, size in sorted(scan["project"].items(), key=lambda row: -row[1])])
-        if scan and scan.get("extensions"):
-            insp.section("File Types", hint="Top extensions by size or count")
-
-            def extensions(metric):
-                col = int(metric == "Count")
-                types = sorted(scan["extensions"].items(), key=lambda pair: -pair[1][col])[:8]
-                peak = types[0][1][col] or 1
-                for suffix, (size, count) in types:
-                    row, meter = insp.meter_row(suffix, f"{count:,} · {views.human_size(size)}",
-                                                (size, count)[col] / peak, colour=self.theme["text_muted"])
-                    insp._add(row)
-                    meter.setAccessibleName(f"{suffix} · {metric} · {(size, count)[col] / peak:.1%} of largest")
-
-            insp.breakdown("Rank File Types", ("Size", "Count"), extensions)
         if scan and scan["largest"]:
-            insp.section("Storage")
+            insp.section("Largest Files")
 
             def ranks(scope):
                 data = scan["source_rankings"] if scope == "Project Files" else scan
@@ -6445,12 +6744,21 @@ class QuickView(QWidget):
                 peak = entries[0][0] or 1
                 rows = [((self._file_icon(full), os.path.relpath(full, path), views.human_size(size), opener(full)),
                          (size / peak, self.theme["text_muted"])) for size, full in entries]
-                insp.ranking("Largest", rows)
+                insp.ranking(rows)
 
             if scan.get("project") and scan.get("source_rankings", {}).get("largest"):
                 insp.breakdown("Ranked Files", ("Project Files", "All Files"), ranks)
             else:
                 ranks("All Files")
+        _, changes = self._folder_memory
+        if changes and any(changes.values()):
+            insp.section("Since Last Visit")
+            for label, names in changes.items():
+                if not names:
+                    continue
+                insp.kv(label, f"{len(names):,}")
+                insp.items([(None, name, "", None if label == "Removed" else opener(os.path.join(path, name)))
+                            for name in names[:5]])
         from qv.preview import launch
         clone, install = launch.project_actions(self, self._shell, path)
         self._path_actions(insp, path, scan, clone=clone)
@@ -6630,7 +6938,7 @@ class QuickView(QWidget):
         sub = f"from {views.human_size(archive_size)} packed"
         if saved is not None:
             sub += f", {saved:.1f}% saved"
-        insp.big(views.human_size(total) if known_size else "Unknown", sub, saved=saved)
+        insp.big(views.human_size(total) if known_size else "Unknown", sub, saved=saved or None)
         if files:
             metrics = ["Count"]
             if all(row[1] is not None for row in files):
@@ -6712,7 +7020,7 @@ class QuickView(QWidget):
         data = self._archive_data
         path, rows, has_packed = data["path"], data.get("filtered", data["rows"]), data["has_packed"]
         flat = self._shell.current_mode == "Flat List"
-        tree = QTreeWidget()
+        tree = views.FolderTree(priority=(1, 2, 3) if has_packed else (1,))
         tree.setColumnCount(4)
         tree.setHeaderLabels(["Name", "Size", "Packed", "Saved"])
         tree.setFrameShape(QFrame.NoFrame)
@@ -6999,6 +7307,12 @@ class QuickView(QWidget):
                     for label, callback in group:
                         add(label, callback)
         add("Copy Path", lambda: self._copy_path(path))
+        from qv.preview import history
+        if folders := history.recent(path, SETTINGS):
+            recent = menu.addMenu("Recent Folders")
+            for folder in folders:
+                recent.addAction(os.path.basename(folder) or folder,
+                                 lambda folder=folder: self._open_recent(folder))
         menu.addSeparator()
         add("Quick Actions", self.show_actions).setShortcut(self._actions_key.key())
         add("Preview Details", self._show_preview_details)
@@ -7043,7 +7357,8 @@ class QuickView(QWidget):
         if self.current_kind == "folder" and SETTINGS["action_order"] == "default":
             by_label = dict(item for group in groups[2:] for item in group)
             if "Copy Listing" in by_label:
-                pairs = [("Copy Listing", "Copy File"), ("Create Archive", "Find Duplicates")]
+                pairs = [("Copy Listing", "Copy File"), ("Create Archive", "Find Duplicates"),
+                         ("Copy Tree", "Export Listing…")]
                 if "Repository" in by_label:
                     pairs.insert(0, ("Repository", "Clone Repository…"))
                 paired = [[(name, by_label.pop(name)) for name in pair if name in by_label] for pair in pairs]
@@ -8074,6 +8389,10 @@ class QuickView(QWidget):
         insp.ratio("ASCII Text", "Other", printable, len(data))
         insp.kv("Distinct Bytes", f"{len(set(data))} of 256")
         insp.kv("Zero Bytes", f"{data.count(0):,}")
+        counts = [0] * 32
+        for byte, count in collections.Counter(data).items():
+            counts[byte // 8] += count
+        insp._add(gauges.Histogram(counts, 0, 255, insp.theme))
         insp.file_actions([("Copy Hex", lambda: self._copy_text(data.hex(" "), "Sample copied"))])
 
     def show_fallback(self, path: str, mime: str):
@@ -8088,7 +8407,7 @@ class QuickView(QWidget):
                 readable = "\0" not in text and sum(c.isprintable() or c.isspace() for c in text) >= len(text)*.94
             except UnicodeDecodeError:
                 readable = False
-            modes = ("Text", "Hex") if readable else ("Hex", "Text")
+            modes = ("Text", "Hex") if readable else ("Overview", "Hex", "Text")
         shell = self._make_shell(self._file_icon(path), modes)
         shell.bar.set_stats([("Size", human_size(info.size())), ("Type", mime)])
         if data:
@@ -8097,9 +8416,19 @@ class QuickView(QWidget):
             body = QPlainTextEdit()
             body.setReadOnly(True)
             body.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
-            shell.set_body(body)
+            if "Overview" in modes:
+                from qv.preview.launch import binary_page, program
+                pages = QStackedWidget()
+                pages.addWidget(binary_page(shell, self._file_icon(path), path, mime, data))
+                pages.addWidget(body)
+                shell.set_body(pages)
+                program(self, shell, path, data)
+            else:
+                shell.set_body(body)
 
             def display(mode):
+                if "Overview" in modes:
+                    pages.setCurrentIndex(0 if mode == "Overview" else 1)
                 if mode == "Text":
                     body.setPlainText(data.decode("utf-8", "replace").replace("\0", "·"))
                 else:
@@ -8310,6 +8639,7 @@ def main():
     viewer = QuickView()
     viewer.create_tray()
     viewer.watch_settings()
+    restore_accessibility(SETTINGS, viewer._has_dolphin)
     from qv.desktop import widget
     widget.register(viewer)
 

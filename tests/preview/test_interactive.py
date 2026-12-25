@@ -208,7 +208,7 @@ class Interactive(unittest.TestCase):
         path.write_text("#!/bin/bash\nfoo() { :; }")
         with (
             patch.object(self.w, "_launch") as launch,
-            patch("shutil.which", return_value="/usr/bin/xdg-terminal-exec"),
+            patch("shutil.which", return_value="/usr/bin/found"),
         ):
             self.w.show_files([str(path)])
             self.w._render_job.frame(
@@ -226,10 +226,16 @@ class Interactive(unittest.TestCase):
                 path.write_text("changed")
                 run.click()
             launch.assert_called_once_with(
-                ["xdg-terminal-exec", "--hold", "--", "/bin/bash", "%f"],
+                ["konsole", "--hold", "-e", "/bin/bash", "%f"],
                 str(path),
                 dismiss=False,
             )
+
+    def test_a_desktop_without_konsole_uses_its_default_terminal(self):
+        from qv.preview import launch
+
+        with patch("shutil.which", side_effect=lambda name: None if name == "konsole" else name):
+            self.assertEqual(launch._terminal()[0], "xdg-terminal-exec")
 
     def test_remote_images_require_opt_in(self):
         from qv.app import profiles
@@ -284,13 +290,15 @@ class Interactive(unittest.TestCase):
         app.processEvents()
         self.assertIsNotNone(shell.path_bar.findChild(QSlider))
         self.assertFalse(self.button(self.root.parent.name).icon().isNull())
-        self.assertTrue(shell.segmented.picker.isVisibleTo(shell))
+        self.w.panel.setFixedWidth(1400)
+        app.processEvents()
+        self.assertFalse(shell.segmented.picker.isVisibleTo(shell))  # icon tabs fit
         heads = {
             b.accessibleName()
             for b in shell.inspector.findChildren(QPushButton, "inspHead")
         }
         self.assertTrue(
-            {"Age", "Storage", "Actions", "Properties", "Permissions"} <= heads, heads
+            {"Contents", "Largest Files", "Actions", "Properties", "Permissions"} <= heads, heads
         )
         shell.activate_mode("List")
         self.assertIn("Zsh", shell.body().topLevelItem(0).text(2))
@@ -316,24 +324,25 @@ class Interactive(unittest.TestCase):
         app.processEvents()
         inspector = self.w._shell.inspector
         heads = {b.accessibleName(): b for b in inspector.findChildren(QPushButton, "inspHead")}
-        self.assertTrue({"Age", "Storage", "Largest"} <= heads.keys())
+        self.assertTrue({"Contents", "Largest Files"} <= heads.keys())
+        self.button("Age").click()
         labels = {l.text() for l in inspector.findChildren(QLabel)}
-        self.assertTrue({"Last 24 Hours", "Over 30 Days"} <= labels)
+        self.assertTrue({"Last 24 Hours  ·  1", "Over 30 Days  ·  1"} <= labels)
+        self.button("Type").click()
+        app.sendPostedEvents(None, q.QEvent.DeferredDelete)
+        app.processEvents()  # lays out and shows the rows just built
         bars = inspector.findChildren(q.views.Bar)
         meters = [bar for bar in bars if "of the largest file" in bar.toolTip()]
         self.assertEqual(len(meters), 2)
-        types = [bar for bar in bars if "Size" in bar.accessibleName()]
+        types = [b for b in inspector.findChildren(QPushButton, "inspItem")
+                 if b.accessibleName().startswith(".")]
         self.assertEqual(len(types), 2)
-        heads["Largest"].click()
+        heads["Largest Files"].click()
         self.assertTrue(all(not bar.isVisibleTo(inspector) for bar in meters))
         self.assertTrue(all(bar.isVisibleTo(inspector) for bar in types))
         self.assertNotIn("Newest", heads)
         self.assertNotIn("Oldest", heads)
-        heads["Storage"].click()
-        self.assertFalse(heads["Largest"].isVisibleTo(inspector))
-        heads["Storage"].click()
-        self.assertFalse(meters[0].isVisibleTo(inspector))
-        heads["Largest"].click()
+        heads["Largest Files"].click()
         self.assertTrue(meters[0].isVisibleTo(inspector))
 
     def test_age_filter_keeps_matching_descendants_and_tree_totals(self):
@@ -360,8 +369,9 @@ class Interactive(unittest.TestCase):
         self.assertIn("8", tree.topLevelItem(0).text(1))
         self.assertIn("2 files", tree.topLevelItem(0).toolTip(1))
         self.assertIn("8", tree.topLevelItem(0).child(0).text(1))
+        self.button("Age").click()
         age = next(button for button in shell.inspector.findChildren(QPushButton)
-                   if button.accessibleName() == "Over 30 Days")
+                   if button.accessibleName().startswith("Over 30 Days"))
         age.setFocus()
         shortcut = QKeyEvent(q.QEvent.ShortcutOverride, q.Qt.Key_Space, q.Qt.NoModifier)
         shortcut.ignore()
@@ -461,7 +471,7 @@ class Interactive(unittest.TestCase):
         heads = {b.accessibleName(): b for b in inspector.findChildren(QPushButton, "inspHead")}
         self.assertIn("by size", heads["Contents"].toolTip())
         self.assertNotIn("Partial Scan", self.w._shell.status.toolTip())
-        for category in ("Contents", "File Types", "Age", "Storage"):
+        for category in ("Contents", "Largest Files"):
             self.assertFalse(heads[category].findChildren(q.QLabel, "inspNote"))
         heads["Properties"].click()
         permissions = heads["Permissions"]
@@ -475,7 +485,7 @@ class Interactive(unittest.TestCase):
         self.assertTrue(heads["Actions"].isVisibleTo(inspector))
         heads["Properties"].click()
         self.assertTrue(apply.isVisibleTo(inspector))
-        categories = ["Contents", "File Types", "Age", "Storage", "Properties", "Permissions", "Actions"]
+        categories = ["Contents", "Largest Files", "Properties", "Permissions", "Actions"]
         icons = [heads[name].icon().pixmap(16).toImage() for name in categories]
         for index, icon in enumerate(icons):
             self.assertFalse(icon.isNull(), categories[index])
@@ -551,7 +561,8 @@ class Interactive(unittest.TestCase):
         path.write_bytes(b"\x00\xfe\x83\x14plain")
         self.w.show_files([str(path)])
         self.assertIn("Hex", self.w._shell.available_modes)
-        self.assertIn("00 fe 83 14", self.w._shell.body().toPlainText().lower())
+        self.w._shell.activate_mode("Hex")  # it opens on the page of facts
+        self.assertIn("00 fe 83 14", self.w._shell.body().currentWidget().toPlainText().lower())
         labels = [label.text() for label in self.w._shell.inspector.findChildren(q.QLabel)]
         for text in ("Byte Sample", "Distinct Bytes", "9 of 256", "Zero Bytes", "1"):
             self.assertIn(text, labels)

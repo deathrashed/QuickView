@@ -24,24 +24,29 @@ and only draws them.
 import html
 import math
 import os
+import re
 from collections import Counter
 from contextlib import contextmanager
 from string import Template
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QFont, QIcon, QPainter
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFontMetrics, QColor, QFont, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
+    QStyleOptionButton, QStylePainter,
     QApplication, QButtonGroup, QComboBox, QFrame, QGridLayout, QHeaderView, QHBoxLayout, QLabel,
     QMenu, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate,
-    QStackedLayout, QStyleOptionViewItem, QTabWidget, QToolButton, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QStackedLayout, QStyleOptionViewItem, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
+from qv.desktop import config
 from qv.desktop import theme as palette
 from qv.desktop.theme import ICONS, POPUPS, STEPPERS, checkbox_style, icon as control_icon, interface_style
-from qv.preview import action_ui, layout as preview_layout
+from qv.preview import action_ui, gauges, layout as preview_layout
 from qv.preview.code_view import CodeView as CodeView
 from qv.preview.image_views import ImageCanvas as ImageCanvas, ImageView as ImageView
+from qv.preview.tool_panel import ToolPanel
 
+QWIDGETSIZE_MAX = 16777215  # Qt's "no limit", not exposed by PySide
 SIDE_WIDTH = 344
 
 
@@ -62,7 +67,7 @@ class PinButton(QPushButton):
 
 class Toast(QLabel):
     colours = {"success": palette.TURBO, "failure": palette.SCARLET, "error": palette.BLAZE,
-               "followup": palette.ORANGE, "info": palette.AMBER}
+               "followup": palette.ORANGE, "info": palette.AMBER, "busy": palette.AMBER}
 
     def __init__(self, panel):
         super().__init__(panel)
@@ -72,6 +77,12 @@ class Toast(QLabel):
         self.setAlignment(Qt.AlignCenter)
         self.timer = QTimer(self, singleShot=True)
         self.timer.timeout.connect(self.hide)
+        self.spin = QTimer(self, interval=60)
+        self.spin.timeout.connect(self.update)
+        self.angle = 0
+        self.drop = QPropertyAnimation(self, b"pos", self)
+        self.drop.setEasingCurve(QEasingCurve.OutBack)
+        self.drop.setDuration(220)
         self.hide()
         panel.installEventFilter(self)
 
@@ -80,16 +91,30 @@ class Toast(QLabel):
         self.setAccessibleName(note)
         self.setAccessibleDescription("Follow Up" if outcome == "followup" else outcome.title())
         symbol = {"success": "circle-check", "info": "info", "followup": "clock-arrow-up"}.get(outcome, "circle-alert")
-        self.symbol = control_icon(symbol, self.colours[outcome])
+        busy = outcome == "busy"
+        self.symbol = QIcon() if busy else control_icon(symbol, self.colours[outcome])
         self.setStyleSheet(
             f"background: {theme['surface']}; color: {theme['text']};"
-            f"border: 1px solid {theme['border']}; border-radius: 10px;"
+            f"border: 1px solid {theme['border']}; border-radius: {theme['radius_btn']};"
             f"border-left: 3px solid {self.colours[outcome]};"
             "padding: 9px 14px 9px 38px; font-size: 13px; font-weight: 600;")
+        from qv.app.window import SETTINGS
+
+        self.drop.stop()
         self._position()
+        appearing = self.isHidden()
         self.show()
         self.raise_()
-        self.timer.start(4500 if outcome in ("error", "failure", "followup") else 2300)
+        if appearing and SETTINGS["reduced_motion"] != "on":
+            self.drop.setStartValue(self.pos() - QPoint(0, 18))
+            self.drop.setEndValue(self.pos())
+            self.drop.start()
+        if busy:  # it stays until the work reports back
+            self.timer.stop()
+            self.spin.start()
+        else:
+            self.spin.stop()
+            self.timer.start(4500 if outcome in ("error", "failure", "followup") else 2300)
         if hasattr(QtGui, "QAccessibleAnnouncementEvent") and QtGui.QAccessible.isActive():
             QtGui.QAccessible.updateAccessibility(QtGui.QAccessibleAnnouncementEvent(
                 self, f"{self.accessibleDescription()}. {note}"))
@@ -97,7 +122,18 @@ class Toast(QLabel):
     def paintEvent(self, event):
         super().paintEvent(event)
         with QPainter(self) as painter:
-            self.symbol.paint(painter, QRect(12, (self.height() - 17) // 2, 17, 17))
+            box = QRect(13, (self.height() - 16) // 2, 16, 16)
+            if not self.spin.isActive():
+                self.symbol.paint(painter, box)
+                return
+            self.angle = (self.angle + 24) % 360
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(QPen(QColor(self.colours["busy"]), 2.5, Qt.SolidLine, Qt.RoundCap))
+            painter.drawArc(box, -self.angle * 16, 250 * 16)
+
+    def hideEvent(self, event):
+        self.spin.stop()
+        super().hideEvent(event)
 
     def _position(self):
         panel = self.parentWidget()
@@ -109,13 +145,11 @@ class Toast(QLabel):
         self.setText(metrics.elidedText(text, Qt.ElideRight, 2 * available))
         width = available + 58 if wrap else self.sizeHint().width()
         self.resize(width, self.heightForWidth(width) if wrap else self.sizeHint().height())
-        bottom = panel.height()
+        top = 0
         shell = getattr(self.window(), "_shell", None)
-        if shell and shell.isVisibleTo(panel):
-            for row in (shell.status, getattr(shell, "path_bar", None)):
-                if row and row.isVisibleTo(panel) and row.height():
-                    bottom = min(bottom, row.mapTo(panel, row.rect().topLeft()).y())
-        self.move((panel.width() - self.width()) // 2, max(0, bottom - self.height() - 12))
+        if shell and shell.isVisibleTo(panel) and shell.bar.isVisibleTo(panel):
+            top = shell.bar.mapTo(panel, shell.bar.rect().bottomLeft()).y()
+        self.move((panel.width() - self.width()) // 2, top + 10)
 
     def eventFilter(self, obj, event):
         if not self.isHidden() and event.type() in (QEvent.Resize, QEvent.Move, QEvent.Show, QEvent.Hide):
@@ -127,8 +161,8 @@ CHART_COLOURS = (palette.BLAZE, "#a3a3a3", palette.SCARLET, palette.ORANGE, "#78
                  palette.AMBER, palette.GRENADIER, "#cccccc", palette.STONE)
 FIRE_RAMP = (palette.AMBER, palette.ORANGE, palette.BLAZE, palette.SCARLET, palette.GRENADIER)
 CATEGORIES = (
-    ("Images", palette.BLAZE), ("Video", palette.GRENADIER), ("Audio", palette.AMBER),
-    ("Documents", palette.ORANGE), ("Code", palette.SCARLET), ("Data", "#a3a3a3"),
+    ("Images", palette.BLAZE), ("Video", palette.SCARLET), ("Audio", palette.GRENADIER),
+    ("Documents", "#ececec"), ("Code", palette.AMBER), ("Data", "#a3a3a3"),
     ("Archives", "#858585"), ("Folders", "#c2c2c2"), ("Other", "#646464"),
 )
 CATEGORY_COLOUR = dict(CATEGORIES)
@@ -212,7 +246,7 @@ STYLE = Template(POPUPS + STEPPERS + """
     #infoBar { background-color: $bg; border-bottom: 1px solid $line; }
     #infoIcon {
         background-color: $surface; border: 1px solid $line;
-        border-radius: 7px;
+        border-radius: $radius_btn;
     }
     #statCap { color: $text_muted; font-size: 10px; }
     #statVal { color: $text_bright; font-size: 13px; font-weight: 600; }
@@ -223,13 +257,26 @@ STYLE = Template(POPUPS + STEPPERS + """
     }
     #modeMarker { background: $ring; border-radius: 1px; }
     #seg QPushButton {
-        background: transparent; color: $text_faint; border: 1px solid transparent;
-        border-radius: 4px; padding: 2px 12px; font-size: 12px;
+        background: transparent; color: $text_soft; border: 1px solid transparent;
+        border-radius: $radius_btn; padding: 2px 12px; font-size: 12px;
         font-weight: 500;
     }
-    #seg QPushButton:enabled:hover:!checked:!pressed { background-color: $btn; color: $text_bright; }
+    #seg QPushButton:enabled:hover:!checked:!pressed { background-color: $tint; color: $text_bright; }
     #seg QPushButton:disabled { color: $text_muted; }
-    #seg QPushButton:checked { background-color: $btn_hover; color: $text_bright; font-weight: 600; }
+    #previewTools QPushButton[compact="true"] { padding: 0; text-align: center; }
+    #typeChip { background: transparent; color: $text; border: 1px solid $line; border-radius: $radius_btn;
+        font-size: 11px; padding: 2px 8px; text-align: left; }
+    #typeChip:hover, #typeChip:checked { background: $tint; border-color: $tint_line; color: $text_bright; }
+    #toolPanel { background: transparent; border: none; }
+    #toolRow { background: transparent; color: $text; border: 1px solid transparent; border-radius: $radius_btn;
+        padding: 5px 12px; text-align: left; font-size: 12px; }
+    #toolRow:hover, #toolRow:checked { background: $tint; border-color: $tint_line; color: $text_bright; }
+    #toolPanel QToolButton { background: $btn; color: $text; border: 1px solid transparent;
+        border-radius: $radius_btn; font-size: 11px; padding: 4px 2px; }
+    #toolPanel QToolButton:hover, #toolPanel QToolButton:checked { background: $tint;
+        border-color: $tint_line; color: $text_bright; }
+    #toolPanel QToolButton::menu-indicator { image: none; }
+    #seg QPushButton:checked { background-color: $tint; border-color: $tint_line; color: $text_bright; font-weight: 600; }
     QComboBox {
         background: $btn; color: $text; border: 1px solid $line;
         border-radius: $radius_btn; padding: 4px 8px; font-size: 12px;
@@ -239,15 +286,15 @@ STYLE = Template(POPUPS + STEPPERS + """
     QComboBox::drop-down { width: 22px; border: none; }
     QComboBox::down-arrow { image: url("@chevron@"); width: 14px; height: 14px; }
     QComboBox#archiveEncoding, QComboBox#viewMode {
-        padding: 5px 22px 5px 10px; border-radius: 8px;
+        padding: 5px 22px 5px 10px; border-radius: $radius_btn;
     }
     QTreeWidget::item:selected, QListWidget::item:selected { background: $sel_tree; color: $sel_text; }
-    #gallerySize { border-radius: 5px; padding: 1px 3px 1px 6px; }
+    #gallerySize { border-radius: $radius_btn; padding: 1px 3px 1px 6px; }
     #gallerySize::drop-down { width: 16px; }
     #gallerySize::down-arrow { width: 12px; height: 12px; }
-    #zoomTools QPushButton { background: $btn; color: $text; border-radius: 5px; padding: 2px 7px; }
-    #zoomTools QPushButton:hover { background: $btn_hover; }
-    #fontSample { border: 1px solid $line; border-radius: 8px; padding: 9px 12px; background: $bg_alt; color: $text; }
+    #zoomTools QPushButton { background: $btn; color: $text; border-radius: $radius_btn; padding: 2px 7px; }
+    #zoomTools QPushButton:hover { background: $tint; }
+    #fontSample { border: 1px solid $line; border-radius: $radius_btn; padding: 9px 12px; background: $bg_alt; color: $text; }
     #fontSample:focus { border-color: $slider_handle; }
     QSpinBox#freezeCount { min-width: 30px; background: $surface_alt; color: $text;
         border: 1px solid $input_border; border-radius: $radius_btn; }
@@ -259,7 +306,7 @@ STYLE = Template(POPUPS + STEPPERS + """
     #outlineSearch, #keySearch { placeholder-text-color: $text_faint; }
     #outlineSearch:focus, #keySearch:focus { border-color: $ring; }
     #databasePager:disabled { color: $text_faint; }
-    #splitSource:checked { background: $sel_tree; color: $sel_text; }
+    #splitSource:checked { background: $tint; border-color: $tint_line; }
     #rangeMinimum:focus, #rangeMaximum:focus, #splitSource:focus {
         border-color: $text_dim;
     }
@@ -271,52 +318,52 @@ STYLE = Template(POPUPS + STEPPERS + """
     QTreeWidget#dataTree { alternate-background-color: $bg_alt; }
     #barBtn {
         background-color: $btn; color: $text_soft;
-        border: 1px solid $line; border-radius: 7px;
+        border: 1px solid $line; border-radius: $radius_btn;
         font-size: 13px; padding: 0;
     }
     #barBtn[flat="true"] { background: transparent; border-color: transparent; }
-    #barBtn:hover { background-color: $btn_hover; border-color: $scroll_handle; }
-    #barBtn:checked { background-color: $btn_hover; color: $text_bright; }
+    #barBtn:hover { background-color: $tint; border-color: $tint_line; }
+    #barBtn:checked { background-color: $tint; border-color: $tint_line; color: $text_bright; }
     #barBtn:pressed, #seg QPushButton:pressed { background-color: $bg; color: $text; }
 
     #banner { border-bottom: 1px solid $line; }
     #banner[kind="warn"] { background-color: $warn_bg; }
     #banner[kind="info"] { background-color: $bg_alt; }
     #banner QLabel { color: $text; font-size: 12px; }
-    #banner #bannerNote { background: $surface; color: $text; padding: 2px 6px; border-radius: 6px; }
-    #dismissInfo { background: transparent; border: 1px solid transparent; border-radius: 5px; }
-    #dismissInfo:hover { background: $btn_hover; }
+    #banner #bannerNote { background: $surface; color: $text; padding: 2px 6px; border-radius: $radius_btn; }
+    #dismissInfo { background: transparent; border: 1px solid transparent; border-radius: $radius_btn; }
+    #dismissInfo:hover { background: $tint; }
     #dismissInfo:focus { border-color: $ring; }
 
     #statusBar { background-color: $bg; border-top: 1px solid $line; }
     #statusBar QLabel { color: $text_faint; font-size: 11px; }
     #statusBar QPushButton {
-        background: $btn; color: $text; border: none; border-radius: 4px;
+        background: $btn; color: $text; border: none; border-radius: $radius_btn;
         padding: 2px 9px; font-size: 11px;
     }
-    #statusBar QPushButton:hover { background: $btn_hover; }
+    #statusBar QPushButton:hover { background: $tint; }
     #statusSep { background-color: $line; }
 
     #inspector { background-color: $bg_alt; border: none;
                  border-left: 1px solid $line; }
-    #inspector QCheckBox { spacing: 0; padding: 3px; border: 1px solid transparent; border-radius: 6px; }
+    #inspector QCheckBox { spacing: 0; padding: 3px; border: 1px solid transparent; border-radius: $radius_btn; }
     #inspector QCheckBox:focus { border-color: $text_dim; }
     #inspBody { background-color: $bg_alt; }
     QLabel#inspCount { color: $text; font-size: 12px; }
-    #inspHead { border: 1px solid transparent; border-radius: 6px;
+    #inspHead { border: 1px solid transparent; border-radius: $radius_btn;
         padding: 0 4px; text-align: left; background: transparent; }
     #distribution { background: transparent; color: $text_bright; font-size: 12px; font-weight: 600;
         border: none; text-align: left; padding: 3px 4px; }
-    #logLevel { background: transparent; border: 1px solid $line; border-radius: 6px;
+    #logLevel { background: transparent; border: 1px solid $line; border-radius: $radius_btn;
         font-size: 12px; color: $text; padding: 3px 0; }
-    #logLevel:checked { color: $text_bright; font-weight: 600; }
+    #logLevel:checked { background: $tint; border-color: $tint_line; color: $text_bright; font-weight: 600; }
     #inspTitle { color: $text_bright; font-size: 13px; font-weight: 600; }
     #inspTitle[nested="true"] { font-size: 12px; }
     #inspHead QLabel { background: transparent; border: none; }
     #inspectorDivider { background: $bg_alt; }
     #inspectorDivider:hover, #inspectorDivider:focus { background: $active; }
     #statBadge { background: $surface_head; color: $text; border: 1px solid $line;
-        border-radius: 8px; padding: 3px 7px; font-size: 11px; }
+        border-radius: $radius_btn; padding: 3px 7px; font-size: 11px; }
     #inspNote { color: $text_muted; font-size: 12px; }
     #inspKey { color: $text_faint; font-size: 12px; }
     #inspVal { color: $text_bright; font-size: 12px; font-weight: 500; }
@@ -324,43 +371,43 @@ STYLE = Template(POPUPS + STEPPERS + """
     #inspSub { color: $text_faint; font-size: 12px; }
     #inspRule { background-color: $line; }
     #inspCard {
-        background-color: $surface; border-radius: 6px;
+        background-color: $surface; border-radius: $radius_btn;
         color: $text_faint; font-size: 11px; padding: 7px 9px;
     }
     #inspField {
-        background-color: $bg; border: 1px solid $line; border-radius: 6px;
+        background-color: $bg; border: 1px solid $line; border-radius: $radius_btn;
         color: $text; font-family: monospace; font-size: 11px;
         padding: 6px 8px;
     }
-    #nodePath { background: $surface; border: 1px solid $line; border-radius: 6px; }
+    #nodePath { background: $surface; border: 1px solid $line; border-radius: $radius_btn; }
     #nodePath QPushButton { background: transparent; color: $text_dim; border: none; padding: 3px 4px; font-size: 12px; }
     #nodePath QPushButton::menu-indicator { image: none; width: 0; }
     #nodePath QLabel { font-size: 11px; }
     #nodePath QLabel#nodeName { color: $text_bright; font-size: 12px; border: none;
         border-bottom: 2px solid $ring; padding: 0 2px; }
-    #inspItem { background: transparent; border: 1px solid transparent; border-radius: 5px; padding: 0; }
+    #inspItem { background: transparent; border: 1px solid transparent; border-radius: $radius_btn; padding: 0; }
     #inspItem QLabel { background: transparent; }
     #inspBadge {
-        background-color: $surface; color: $text_faint; border-radius: 4px;
+        background-color: $surface; color: $text_faint; border-radius: $radius_btn;
         font-family: monospace; font-size: 10px; font-weight: 700;
     }
     #inspSym { color: $text; font-size: 12px; }
     #inspLine { color: $text_muted; font-size: 11px; }
     #inspCopy, #applyPermissions {
-        background-color: $btn; border: 1px solid $line; border-radius: 6px;
+        background-color: $btn; border: 1px solid $line; border-radius: $radius_btn;
         color: $text_soft; padding: 0;
     }
     #applyPermissions { min-height: 26px; font-size: 12px; color: $text; }
     #inspAction, #addCue {
-        background: $surface_alt; color: $text; border: 1px solid $line; border-radius: 5px;
+        background: $surface_alt; color: $text; border: 1px solid $line; border-radius: $radius_btn;
         text-align: left; font-size: 12px; padding: 1px 7px; min-height: 20px;
     }
     #inspAction[popup="true"] {
         background-image: url("@drop@"); background-repeat: no-repeat;
         background-position: right center; background-origin: content;
     }
-    #inspAction[primary="true"] { background-color: $btn; color: $text_bright; font-weight: 600; }
-    #inspAction:enabled:hover, #addCue:enabled:hover { background-color: $btn_hover; }
+    #inspAction[primary="true"] { color: $text_bright; font-weight: 600; }
+    #inspAction:enabled:hover, #addCue:enabled:hover { background-color: $tint; border-color: $tint_line; }
     #inspAction:pressed, #addCue:pressed { background-color: $surface; }
     #inspAction[emphasis="true"] { color: $active; border-color: $active; text-align: center; }
     #inspCopy { background: transparent; border-color: transparent; }
@@ -467,6 +514,42 @@ class PreviewTabs(QTabWidget):
         return super().event(event)
 
 
+MODE_ICONS = {
+    "Grid": "blocks", "List": "menu", "Tree": "list-tree", "Sunburst": "chart-pie", "Filmstrip": "film",
+    "Treemap": "app-window", "Image": "image", "Source": "code-xml", "Layers": "layers",
+    "Histogram": "chart-no-axes-column-decreasing", "EXIF": "camera", "Channels": "palette",
+    "Pages": "files", "Text": "file-text", "Details": "info", "OCR": "scan-search", "Table": "blocks",
+    "Chart": "chart-no-axes-column-decreasing", "Play": "play", "Streams": "layers", "Storyboard": "film",
+    "Spectrogram": "activity", "Formatted": "eye", "Structure": "list-tree", "Changes": "git-branch",
+    "Headers": "menu", "Attachments": "package", "Message": "file-text", "Outline": "list-tree",
+    "Graph": "git-merge", "Slides": "app-window", "Notes": "pencil", "Hex": "hash", "Split": "flip-horizontal",
+    "Slider": "arrow-right-left", "Overlay": "layers", "Difference": "replace",
+    "Overview": "info", "Flat List": "menu", "Canvas": "app-window",
+}
+
+
+class ModeTab(QPushButton):
+    """A view tab, showing its icon and name.
+
+    text() stays the view's name, which is what switching goes by."""
+
+    def __init__(self, name, colour):
+        super().__init__(name)
+        self.setToolTip(name)
+        self.setAccessibleName(name)
+        if name in MODE_ICONS:
+            self.setIcon(control_icon(MODE_ICONS[name], colour))
+
+    def sizeHint(self):
+        hint = super().sizeHint()
+        if not self.icon().isNull():  # room for the gap beside the icon
+            hint.setWidth(hint.width() + 6)
+        return hint
+
+    def minimumSizeHint(self):
+        return self.sizeHint()
+
+
 class Segmented(QFrame):
     """Show exclusive view buttons, or the same choices in a compact menu."""
 
@@ -517,6 +600,11 @@ class Segmented(QFrame):
         marker.show()
         self.slide.start()
 
+    def relayout(self):
+        self._row.layout().invalidate()
+        self._row.layout().activate()
+        self.updateGeometry()
+
     def fit(self):
         self.layout().setCurrentWidget(
             self.picker if self.width() < self._row.sizeHint().width() else self._row)
@@ -544,6 +632,336 @@ class Segmented(QFrame):
         return super().event(event)
 
 
+# Sidebar actions that work on what is shown, so they sit on it instead.
+PREVIEW_ACTIONS = frozenset({
+    "Format Code", "Compare Formatting", "Next Function", "Previous Change", "Next Change",
+    "Next Exception", "Next Paragraph", "Next Code Block", "Previous Key", "Next Key",
+    "Edit Inline", "Edit Image", "Copy Image", "Copy Contents",
+})
+
+
+RUNS = ("Run Script", "Run Program")
+
+
+class PreviewTools(QWidget):
+    """The preview's buttons, a group in the header beside the view switch.
+
+    Placed by hand: what does not fit moves into the panel below, which the buttons share."""
+
+    GAP, PAD, HIGH = 6, 4, 32
+
+    def __init__(self, theme, labels="icons", host=None, duration=0):
+        super().__init__(host)
+        self.colours, self.labels = theme, labels
+        self.duration, self.host = duration, host
+        self.opened = None  # the button whose panel a click opened
+        self.pill = QFrame(self, objectName="previewTools")
+        self.pill.installEventFilter(self)
+        self.stash = QWidget(self)  # buttons waiting in the menu
+        self.stash.hide()
+        self.more = QPushButton(self.pill, objectName="barBtn")
+        self.more.setIcon(control_icon("ellipsis", theme["text"]))
+        self.more.setFixedSize(30, 26)
+        self.more.setToolTip("More Buttons")
+        self.more.setAccessibleName("More Buttons")
+        self.more.clicked.connect(self.show_panel)
+        self.more.hide()
+        self.panel = None
+        self.items = []
+        self.actions_by_label = {}
+        self.presenting = False
+        self._arranging = False
+        self.pill.setStyleSheet(
+            f"#previewTools {{ border: 1px solid {theme['line']}; background: {theme['bg_alt']}; border-radius: {theme['radius_btn']}; }}")
+        self.more.installEventFilter(self)
+        self.hide()
+
+    def add(self, widget, first=False):
+        self._move(widget, self.pill)
+        self.items.insert(0 if first else len(self.items), widget)
+        widget.installEventFilter(self)
+        self.sync()
+
+    def action(self, label, callback, icon=None):
+        self.drop(label)
+        same = next((w for w in self.items if isinstance(w, QPushButton) and w.text() == label), None)
+        if same is not None:  # the preview already has its own
+            return same
+        button = action_ui.button(label, self.colours, icon)
+        button.clicked.connect(callback)
+        self.actions_by_label[label] = button
+        self.add(button)
+        return button
+
+    def drop(self, *labels):
+        for label in labels or tuple(self.actions_by_label):
+            button = self.actions_by_label.pop(label, None)
+            if button is not None:
+                self.items.remove(button)
+                button.hide()
+                button.deleteLater()
+        self.sync()
+
+    def sync(self):
+        shown = not self.presenting and any(not w.isHidden() for w in self.items)
+        self.setVisible(shown)
+        if not shown:
+            self.close_panel()
+        self.updateGeometry()
+        if shown:
+            self.arrange()
+
+    def _move(self, widget, parent):
+        if widget.parentWidget() is parent:
+            return
+        hidden = widget.testAttribute(Qt.WA_WState_ExplicitShowHide) and widget.isHidden()
+        widget.setParent(parent)
+        widget.setVisible(not hidden)
+
+    def _look(self, button):
+        """The icon and words a button is painted with; its text() is left alone."""
+        name = button.text().replace("&&", "&").strip()
+        icon = button.icon()
+        if icon.isNull() and (name in action_ui.ICONS or name.partition(" ")[0] in action_ui.PREFIXES):
+            icon = control_icon(action_ui.symbol(name), self.colours["text"])
+        if name in RUNS:  # it runs code, so it always says so
+            return icon, name
+        if icon.isNull():
+            return icon, name
+        if self.labels == "icons":
+            return icon, ""
+        name = name or button.accessibleName()
+        return (QIcon(), name) if self.labels == "text" and name else (icon, name)
+
+    def _size(self, widget):
+        hint = widget.sizeHint()
+        width = max(min(hint.width(), widget.maximumWidth()), widget.minimumWidth())
+        height = max(min(hint.height(), widget.maximumHeight()), widget.minimumHeight())
+        if isinstance(widget, QPushButton):
+            icon, text = self._look(widget)
+            if not text:
+                width = 30
+            else:
+                width = widget.fontMetrics().horizontalAdvance(text) + 26
+                width += (0 if icon.isNull() else widget.iconSize().width() + 6) + (14 if widget.menu() else 0)
+            height = 26
+        return width, height
+
+    def _shown(self):
+        return [w for w in self.items if not w.isHidden()]
+
+    def _span(self, widgets):
+        return sum(self._size(w)[0] for w in widgets) + self.GAP * max(0, len(widgets) - 1)
+
+    def sizeHint(self):
+        return QSize(self._span(self._shown()) + 2 * self.PAD, self.HIGH)
+
+    def minimumSizeHint(self):
+        if not self.items:
+            return QSize(0, self.HIGH)
+        kept = [w for w in self._shown() if not isinstance(w, QPushButton) or w.text() in RUNS]
+        width = 30 + (self.GAP + self._span(kept) if kept else 0)
+        return QSize(min(width + 2 * self.PAD, self.sizeHint().width()), self.HIGH)
+
+    def fill_panel(self):
+        """The buttons there was no room for, as tiles."""
+        content = QWidget(self)
+        content.hide()
+        grid = QGridLayout(content)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(6)
+        waiting = [w for w in self._shown() if w.parentWidget() is self.stash]
+        for index, widget in enumerate(waiting):
+            name = self._name(widget)
+            icon = widget.icon()
+            if icon.isNull():
+                icon = control_icon(action_ui.symbol(name), self.colours["text"])
+            tile = QToolButton(content, text=name, toolTip=widget.toolTip() or name)
+            tile.setIcon(icon)
+            tile.setIconSize(QSize(18, 18))
+            tile.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            tile.setFixedSize(92, 64)
+            tile.setAccessibleName(name)
+            if tile.fontMetrics().horizontalAdvance(name) > 82:
+                tile.setText(name.replace(" ", "\n", 1))
+            tile.setEnabled(widget.isEnabled())
+            tile.setCheckable(widget.isCheckable())
+            tile.setChecked(widget.isChecked())
+            if widget.menu():
+                tile.setMenu(widget.menu())
+                tile.setPopupMode(QToolButton.InstantPopup)
+            else:
+                tile.clicked.connect(widget.click)
+                tile.clicked.connect(self.close_panel)
+            grid.addWidget(tile, index // 3, index % 3)
+        return content
+
+    def _menu_rows(self, menu):
+        content = QWidget(self)
+        content.hide()
+        rows = QVBoxLayout(content)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(2)
+        menu.aboutToShow.emit()  # some menus fill themselves only now
+        for action in menu.actions():
+            if action.isSeparator() or not action.isVisible():
+                continue
+            row = QPushButton(action.text(), content, objectName="toolRow")
+            row.setIcon(action.icon())
+            row.setEnabled(action.isEnabled())
+            row.setCheckable(action.isCheckable())
+            row.setChecked(action.isChecked())
+            row.clicked.connect(self.close_panel)
+            row.clicked.connect(lambda _=False, a=action: a.trigger())
+            rows.addWidget(row)
+        return content
+
+    @staticmethod
+    def _name(widget):
+        return widget.text().replace("&&", "&").strip() or widget.accessibleName()
+
+    def _pour(self, content, button):
+        if self.panel is None:
+            self.panel = ToolPanel(self.host, self.colours)
+            self.panel.installEventFilter(self)
+        self.panel.pour(content, button, self.mapTo(self.host, self.rect().bottomLeft()).y(), self.duration)
+
+    def open_panel(self, button, content):
+        self._pour(content, button)
+        if self.opened is None:
+            QApplication.instance().installEventFilter(self)
+        self.opened = button
+        self.panel.setFocus()
+
+    def close_panel(self):
+        if self.opened is not None:
+            QApplication.instance().removeEventFilter(self)
+            self.opened = None
+        if self.panel is not None:
+            self.panel.drain(self.duration)
+
+    def show_panel(self):
+        if self.opened is self.more:
+            self.close_panel()
+        else:
+            self.open_panel(self.more, self.fill_panel())
+
+    def _point_at(self, button):
+        """Name the icon under the pointer, unless a click holds the panel open."""
+        if self.opened is not None or not button.isEnabled():
+            return
+        if self._look(button)[1] if button is not self.more else False:
+            self.close_panel()
+        else:
+            name = self._name(button)
+            if name:
+                self._pour(QLabel(name, objectName="inspVal"), button)
+
+    def event(self, event):
+        if event.type() == QEvent.Leave and self.opened is None:
+            self.close_panel()
+        return super().event(event)
+
+    def arrange(self):
+        if self._arranging or self.width() <= 0:
+            return
+        self._arranging = True
+        try:
+            shown = self._shown()
+            for widget in shown:
+                if isinstance(widget, QPushButton):
+                    # Its width follows what it shows here, not what its owner fixed it to.
+                    if widget.minimumWidth() or widget.maximumWidth() < QWIDGETSIZE_MAX:
+                        widget.setMinimumWidth(0)
+                        widget.setMaximumWidth(QWIDGETSIZE_MAX)
+                    compact = not self._look(widget)[1]
+                    if widget.property("compact") != compact:
+                        widget.setProperty("compact", compact)
+                        widget.style().unpolish(widget)
+                        widget.style().polish(widget)
+                    widget.update()
+            self._line(shown)
+        finally:
+            self._arranging = False
+
+    def _line(self, shown):
+        room = self.width() - 2 * self.PAD
+        placed = list(shown)
+        if self._span(placed) > room:
+            room -= 30 + self.GAP
+            # From the end; page pickers cannot live in a menu, and Run Script stays in sight.
+            for widget in reversed(shown):
+                if self._span(placed) <= room:
+                    break
+                if isinstance(widget, QPushButton) and widget.text() not in RUNS:
+                    placed.remove(widget)
+            if self._span(placed) > room:  # not even these: the menu names them
+                placed = [w for w in placed if not isinstance(w, QPushButton)]
+        for widget in shown:
+            self._move(widget, self.pill if widget in placed else self.stash)
+        x = self.PAD
+        for widget in placed:
+            width, height = self._size(widget)
+            widget.setGeometry(x, (self.HIGH - height) // 2, width, height)
+            x += width + self.GAP
+        self.more.setVisible(len(placed) < len(shown))
+        self.more.move(x, (self.HIGH - 26) // 2)
+        self.pill.setGeometry(0, 0, self.width(), self.HIGH)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.arrange()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.arrange()
+
+    def eventFilter(self, widget, event):
+        kind = event.type()
+        if self.opened is not None and self._dismisses(widget, event):
+            return True
+        if widget is self.pill:
+            if kind == QEvent.LayoutRequest:
+                self.arrange()
+        elif widget is self.more or widget in self.items:
+            if kind in (QEvent.ShowToParent, QEvent.HideToParent):
+                if not self._arranging:
+                    self.sync()
+            elif kind == QEvent.Enter and isinstance(widget, QPushButton):
+                self._point_at(widget)
+            elif kind == QEvent.ToolTip and isinstance(widget, QPushButton) and not self._look(widget)[1]:
+                return True  # the panel already names it
+            elif (kind == QEvent.MouseButtonPress and isinstance(widget, QPushButton)
+                    and widget.menu() and event.button() == Qt.LeftButton and widget.isEnabled()):
+                if self.opened is widget:
+                    self.close_panel()
+                else:
+                    self.open_panel(widget, self._menu_rows(widget.menu()))
+                return True
+            elif kind == QEvent.Paint and isinstance(widget, QPushButton) and widget is not self.more:
+                option = QStyleOptionButton()
+                widget.initStyleOption(option)
+                option.icon, option.text = self._look(widget)
+                option.text = option.text.replace("&", "&&")
+                QStylePainter(widget).drawControl(QStyle.CE_PushButton, option)
+                return True
+        return False
+
+    def _dismisses(self, widget, event):
+        """Escape or a press elsewhere closes a clicked-open panel; True if that used the key."""
+        kind = event.type()
+        if kind in (QEvent.ShortcutOverride, QEvent.KeyPress) and event.key() == Qt.Key_Escape:
+            event.accept()
+            if kind == QEvent.KeyPress:
+                self.close_panel()
+            return True
+        if kind == QEvent.MouseButtonPress and isinstance(widget, QWidget):
+            inside = any(w is widget or w.isAncestorOf(widget) for w in (self, self.panel))
+            if not inside:
+                self.close_panel()
+        return False
+
+
 class InfoBar(QFrame):
     """The stats strip: an icon, a row of captioned numbers, then controls."""
 
@@ -569,6 +987,7 @@ class InfoBar(QFrame):
         self._cells.setSpacing(12)
         self._stats = []
         self.selector = None
+        self.tools = None  # where buttons go, when the preview has its own row
         self._icon = icon
         lay.addLayout(self._cells)
         lay.addStretch(1)
@@ -634,8 +1053,13 @@ class InfoBar(QFrame):
     def _fit_stats(self):
         # Reserve controls at their natural widths, then fit whole cells.
         # All values remain available via the file icon on a narrow screen.
+        tools = self.tools if self.tools is not None and self.tools.parentWidget() is self else None
         remaining = (self.contentsRect().width() - self.layout().contentsMargins().left() * 2
                      - self._icon.width() - 14 - self._controls.sizeHint().width() - 12)
+        if tools is not None and not tools.isHidden():
+            # The controls' hint counts the buttons only up to the cap set below.
+            capped = min(tools.sizeHint().width(), tools.maximumWidth())
+            remaining += capped - tools.minimumSizeHint().width()
         selector = self.selector
         if selector and not selector.isHidden():
             remaining += min(selector.maximumWidth(), selector.sizeHint().width())
@@ -652,6 +1076,11 @@ class InfoBar(QFrame):
             holder.setVisible(remaining >= 0)
             if separator:
                 separator.setVisible(remaining >= 0)
+        if tools is not None:
+            spare = max(0, remaining)  # a hidden stat leaves this negative
+            width = tools.minimumSizeHint().width() + spare
+            if tools.maximumWidth() != width:
+                tools.setMaximumWidth(width)
 
     def event(self, event):
         if event.type() in (QEvent.Resize, QEvent.LayoutRequest, QEvent.Show) and hasattr(self, "_controls"):
@@ -661,6 +1090,9 @@ class InfoBar(QFrame):
     def add_control(self, widget):
         if isinstance(widget, Segmented):
             self.selector = widget
+        elif self.tools is not None:
+            self.tools.add(widget)
+            return
         self._controls.addWidget(widget, 0, Qt.AlignVCenter)
 
     def add_button(self, text: str, tip: str, checkable: bool = False,
@@ -672,7 +1104,9 @@ class InfoBar(QFrame):
         btn.setToolTip(tip)
         btn.setFixedSize(30, 26)
         btn.setCheckable(checkable)
-        if first:
+        if first and self.tools is not None:
+            self.tools.add(btn, first=True)
+        elif first:
             self._controls.insertWidget(0, btn, 0, Qt.AlignVCenter)
         else:
             self.add_control(btn)
@@ -866,10 +1300,9 @@ class StackBar(QWidget):
         if active == self.active:
             return
         self.active = active
-        for i, (row, label, shown, percentage) in enumerate(self.legend):
+        for i, (row, *_) in enumerate(self.legend):
             row.setProperty("highlight", i == active)
             row.update()
-            label.setText(percentage if i == active else shown)
         self.highlighted.emit()
         self.update()
 
@@ -1013,19 +1446,38 @@ class ContentsRing(LegendRing):
     def refresh(self):
         picked = [i for i, (button, *_) in enumerate(self.bar.legend)
                   if isinstance(button, QPushButton) and button.isChecked()]
-        if self.bar.active is not None:
-            picked = [self.bar.active]
+        lit = picked if self.bar.active is None else [self.bar.active]
         selected = [self.rows[i] for i in picked]
         total = sum(row[1] for row in selected) if selected else self.bar.total
         title = selected[0][0] if len(selected) == 1 else f"{len(selected)} Types" if selected else "All Types"
-        self.parts = [(v / self.bar.total, colour if not picked or i in picked else self.theme["line"])
+        self.parts = [(v / self.bar.total, colour if not lit or i in lit else self.theme["line"])
                       for i, (_, v, _, colour) in enumerate(self.rows)]
-        self.setText(f"{total / self.bar.total:.0%}")
+        # "100%" of everything says nothing, so with no row in hand name the biggest part.
+        named = lit or [max(range(len(self.rows)), key=lambda i: self.rows[i][1])]
+        share = sum(self.rows[i][1] for i in named) / self.bar.total
+        text = f"{share:.0%}"
+        if len(named) == 1:
+            name = self.rows[named[0]][0].partition("  ·  ")[0]
+            small = QFont(self.font())
+            small.setPixelSize(10)
+            name = QFontMetrics(small).elidedText(name, Qt.ElideRight, int(self.width() * 0.55))  # inside the hole
+            text += f"<br><span style='font-size: 10px'>{html.escape(name)}</span>"
+        self.setText(text)
+        # Only a filter adds the total line: a hover must not move anything.
+        for label in (self.title, self.amount):
+            if not selected:
+                label.hide()
+            elif label.parent():  # shown before it has one, it would open as a window
+                label.show()
         self.title.setText(title)
-        amount = plural(int(total), "item") if self.by_count else human_size(total)
+        if len(selected) == 1:
+            amount = selected[0][2]  # already in its own unit: bytes, items or rows
+        else:
+            amount = plural(int(total), "item") if self.by_count else human_size(total)
         self.amount.setText(amount)
         self.setAccessibleDescription(f"{title} · {amount} · {self.text()}")
         self.update()
+
 
 def _swatch(colour):
     dot = QLabel()
@@ -1149,9 +1601,13 @@ class Inspector(QScrollArea):
         self._section_layout = None
         self._sections = []
         self._collapsed = {"Properties"}
+        self.tools = None
+        self._closed_at_first = set()
         self._choices = {}
 
     def clear(self):
+        if self.tools is not None:
+            self.tools.drop()
         while self._lay.count():
             item = self._lay.takeAt(0)
             if item.widget() is not None:
@@ -1179,7 +1635,10 @@ class Inspector(QScrollArea):
             lay.addWidget(right)
         return self._add(row)
 
-    def section(self, title: str, note: str = "", *, hint: str = ""):
+    def section(self, title: str, note: str = "", *, hint: str = "", collapsed=False):
+        if collapsed and title not in self._closed_at_first:
+            self._closed_at_first.add(title)  # only until the reader opens it
+            self._collapsed.add(title)
         self._section_layout = None
         if self._sections:
             rule = QFrame()
@@ -1192,8 +1651,12 @@ class Inspector(QScrollArea):
         self.section(title)
         return self._dynamic_body(populate)
 
-    def switch(self, title, labels, change, initial=0):
-        strip = self._add(QFrame(objectName="seg", accessibleName=title))
+    def switch(self, title, labels, change, initial=0, *, trailing=None):
+        strip = QFrame(objectName="seg", accessibleName=title)
+        if trailing is None:
+            self._add(strip)
+        else:
+            self._row(strip, trailing)
         strip.setStyleSheet("#seg QPushButton { padding: 1px 2px; }")
         layout = QHBoxLayout(strip)
         layout.setContentsMargins(2, 2, 2, 2)
@@ -1225,6 +1688,57 @@ class Inspector(QScrollArea):
         refresh = self._dynamic_body(populate)
         self._section_layout = outer
         refresh(labels[index])
+
+    def overview(self, pages, title="Breakdown", *, measure=True):
+        """One body with a tab per page and, when `measure`, one Size or Count button for all."""
+        labels = list(pages)
+        outer = self._section_layout
+
+        def change(i):
+            self._choices[title] = labels[i]
+            refresh()
+
+        def populate():
+            current = self._choices.get(title)
+            page = pages[current if current in pages else labels[0]]
+            if measure:
+                page(self._choices["Measure"])
+            else:
+                page()
+
+        current = self._choices.get(title)
+        frame = self._measure_button(lambda: refresh()) if measure else None
+        self.switch(title, labels, change, labels.index(current) if current in pages else 0,
+                    trailing=frame)
+        self._section_layout = QVBoxLayout(self._add(QWidget()))
+        self._section_layout.setContentsMargins(0, 0, 0, 0)
+        self._section_layout.setSpacing(2)
+        refresh = self._dynamic_body(populate)
+        self._section_layout = outer
+        refresh()
+
+    def _measure_button(self, changed):
+        button = QPushButton()
+        button.setCursor(Qt.PointingHandCursor)
+        frame = QFrame(objectName="seg")  # framed like the tabs beside it
+        frame.setStyleSheet("#seg QPushButton { padding: 1px 4px; min-width: 0; }")
+        QHBoxLayout(frame).addWidget(button)
+        frame.layout().setContentsMargins(2, 2, 2, 2)
+
+        def name_button():
+            metric = self._choices.setdefault("Measure", "Size")
+            button.setText(metric)
+            button.setAccessibleName(f"Measure by {metric}")
+            button.setToolTip(f"Measured by {metric.lower()}. Click to switch.")
+
+        def measure():
+            self._choices["Measure"] = "Count" if self._choices["Measure"] == "Size" else "Size"
+            name_button()
+            changed()
+
+        name_button()
+        button.clicked.connect(measure)
+        return frame
 
     def _dynamic_body(self, populate):
         target = self._section_layout
@@ -1269,7 +1783,10 @@ class Inspector(QScrollArea):
         if title in ("Properties", "Actions"):
             colour = self.theme["text_soft"]
         elif self.theme["accent"] == palette.AMBER:
-            colour = palette.readable(palette.BLAZE if nested else palette.ORANGE, self.theme)
+            accents = (palette.ORANGE, palette.AMBER, palette.BLAZE, palette.SCARLET, palette.GRENADIER)
+            tone = palette.BLAZE if nested else accents[(len(self._sections) - 1) % len(accents)]
+            colour = palette.readable(tone, self.theme)
+        head.setProperty("accent", colour)
         head.setIcon(control_icon(symbol, colour))
         head.setIconSize(QSize(16, 16))
         layout = QHBoxLayout(head)
@@ -1315,17 +1832,16 @@ class Inspector(QScrollArea):
         finally:
             self._section_layout = parent
 
-    def ranking(self, title, rows):
-        """A collapsible list within Breakdown, with optional relative size meters."""
-        with self.subsection(title, plural(len(rows), "file")):
-            self._section_layout.setSpacing(2)
-            for item, meter in rows:
-                self.items([item])
-                if meter:
-                    fraction, colour = meter
-                    bar = Bar(fraction, colour, self.theme["slider_groove"], height=3)
-                    bar.setToolTip(f"{fraction:.1%} of the largest file")
-                    self._add(bar)
+    def ranking(self, rows):
+        """A list with optional relative size meters."""
+        self._section_layout.setSpacing(2)
+        for item, meter in rows:
+            self.items([item])
+            if meter:
+                fraction, colour = meter
+                bar = Bar(fraction, colour, self.theme["slider_groove"], height=3)
+                bar.setToolTip(f"{fraction:.1%} of the largest file")
+                self._add(bar)
 
     def kv(self, key: str, value, colour: str = None):
         k = QLabel(key)
@@ -1367,7 +1883,7 @@ class Inspector(QScrollArea):
 
     def _size_ring(self, ring):
         # Keep chart and legend on one line. Percentages remain in the tooltips.
-        space = self.width() - 240
+        space = self.width() - (270 if isinstance(ring, ContentsRing) else 240)  # leave the names room
         if ring.objectName() == "valueTypes":
             for row in ring.buttons:
                 row.findChild(QLabel, "inspNote").setVisible(self.width() >= 308)
@@ -1376,6 +1892,8 @@ class Inspector(QScrollArea):
             return
         ring.setFixedSize(size, size)
         ring.setStyleSheet(f"font-size: {max(10, size // 6)}px; font-weight: 600;")
+        if isinstance(ring, ContentsRing):
+            ring.refresh()
 
     def value_types(self, rows, *, on_select=None):
         total = sum(count for _, count in rows)
@@ -1469,7 +1987,8 @@ class Inspector(QScrollArea):
             line.addWidget(label)
             grid.addLayout(line, i // 2, i % 2, Qt.AlignRight if i % 2 else Qt.AlignLeft)
 
-    def contents(self, categories, chips, metrics):
+    def contents(self, categories, chips, metrics, metric=None):
+        """categories: {name: (size, ..., count)}. Draws `metric`, or a switch between `metrics`."""
         def draw(metric):
             column = metrics.index(metric)
             rows = []
@@ -1483,7 +2002,10 @@ class Inspector(QScrollArea):
             rows.sort(key=lambda row: -row[1])
             self.stack(rows, chips, by_count=metric == "Count")
 
-        self.breakdown("Measure Contents", metrics, draw)
+        if metric:
+            draw(metric)
+        else:
+            self.breakdown("Measure Contents", metrics, draw)
 
     def stack(self, rows, chips=None, *, by_count=False, on_select=None, selected=None, ring=True):
         """rows: [(label, amount, shown, colour)], a breakdown of a whole."""
@@ -1499,10 +2021,12 @@ class Inspector(QScrollArea):
         for label, amount, shown, colour in rows:
             name = FitLabel(label) if on_select or chips else QLabel(label)
             name.setObjectName("inspKey")
+            percent = f"{amount / bar.total:.1%}" if bar.total else shown
+            if ring and bar.total:
+                shown = f"{shown} · {amount / bar.total:.0%}"
             val = QLabel(shown)
             val.setObjectName("inspVal")
             chip = chips.get(label.partition("  ·  ")[0]) if chips else None
-            percent = f"{amount / bar.total:.1%}" if bar.total else shown
             action = chip.click if chip else None
             if on_select:
                 action = lambda key=label: on_select(key)
@@ -1527,8 +2051,9 @@ class Inspector(QScrollArea):
             lay.addWidget(name, 1)
             lay.addWidget(val)
             legend.append(row)
-        if ring and chips and bar.total:
+        if ring and (chips or on_select) and bar.total:
             ring = ContentsRing(bar, rows, self.theme, by_count)
+            bar.setObjectName("shareBar")
             summary = self._row(ring.title, ring.amount)
             summary.layout().insertWidget(1, bar, 1)
             details = QWidget()
@@ -1540,10 +2065,49 @@ class Inspector(QScrollArea):
                 layout.addWidget(row)
             self._row(details, ring)
             self._size_ring(ring)
+            blocks = gauges.Blocks(rows, self.theme)
+            self._add(blocks)
+            self._chart_switch(ring, bar, blocks)
         else:
             self._add(bar)
             for row in legend:
                 self._add(row)
+        return bar
+
+    def ranked(self, rows, name, title, hint=""):
+        """The largest first: rows of (label, size, words for the size)."""
+        self.section(title, hint=hint)
+        box = QWidget(objectName=name)
+        lines = QVBoxLayout(box)
+        lines.setContentsMargins(0, 0, 0, 0)
+        lines.setSpacing(2)
+        box.rows = sorted(rows, key=lambda row: -row[1])[:8]
+        top = box.rows[0][1] or 1
+        for label, size, shown in box.rows:
+            row, _ = self.meter_row(label, shown, size / top, colour=palette.AMBER)
+            lines.addWidget(row)
+        box.setAccessibleName(", ".join(f"{label} · {shown}" for label, _, shown in box.rows))
+        self._add(box)
+
+    def _chart_switch(self, ring, bar, blocks):
+        """Ring, bar or treemap, remembered for the next preview."""
+        from qv.app.window import SETTINGS
+
+        styles = ("ring", "bars", "treemap")
+
+        def show(style):
+            ring.setVisible(style == "ring")
+            bar.setVisible(style == "bars")  # the ring and the treemap already say it
+            blocks.setVisible(style == "treemap")
+
+        def choose(index):
+            SETTINGS["breakdown_chart"] = styles[index]
+            config.save({"breakdown_chart": styles[index]}, config.CONFIG_FILE)
+            show(styles[index])
+
+        style = SETTINGS["breakdown_chart"] if SETTINGS["breakdown_chart"] in styles else "ring"
+        self.switch("Chart", ("Ring", "Bars", "Treemap"), choose, styles.index(style))
+        show(style)
 
     def items(self, rows):
         """rows: [(QIcon or None, name, value, callback or None)]."""
@@ -1743,15 +2307,20 @@ class Inspector(QScrollArea):
         return btn
 
     def file_actions(self, actions, open_menu=None, *, icons=None, groups=None):
+        buttons = {}
+        if self.tools is not None:
+            for label, callback in actions:
+                if label in PREVIEW_ACTIONS and callback is not None:
+                    buttons[label] = self.tools.action(label, callback, icons.get(label) if icons else None)
+            actions = [pair for pair in actions if pair[0] not in buttons]
         if not actions:
-            return {}
+            return buttons
         rows = self._add(action_ui.ActionGrid())
         if open_menu:
             rows.setObjectName("fileActions")
         limit = 6
         if groups and len(actions) > limit and groups[actions[5][0]] == groups[actions[6][0]] != groups[actions[4][0]]:
             limit += 1  # Keep the last pair together.
-        buttons = {}
         visible = []
         for label, callback in actions[:limit]:
             button = action_ui.button(label, self.theme, icons.get(label) if icons else None)
@@ -1825,6 +2394,9 @@ class Shell(QWidget):
         self._body.setContentsMargins(0, 0, 0, 0)
         main = QVBoxLayout()
         main.setSpacing(0)
+        self.tools = PreviewTools(theme, prefs.get("button_labels", "icons"), self, self.duration)
+        self._above = QVBoxLayout()
+        main.addLayout(self._above)
         main.addLayout(self._body, 1)
         middle.addLayout(main, 1)
         self._side_lay = QVBoxLayout()
@@ -1845,7 +2417,7 @@ class Shell(QWidget):
         outer.addWidget(self.zoom)
 
         self.segmented = None
-        self._modes = {name: QPushButton(name) for name in modes}
+        self._modes = {name: ModeTab(name, theme["text"]) for name in modes}
         self.current_mode = None
         if modes:
             self.segmented = Segmented(self._modes.values(), self.activate_mode)
@@ -1865,6 +2437,11 @@ class Shell(QWidget):
             self.side_btn.toggled.connect(self._toggle_side)
         self._side.setVisible(side and side_open)
         self.divider.setVisible(side and side_open)
+        # From here on, buttons belong to the preview's own group.
+        self.bar.tools = self.tools
+        self.inspector.tools = self.tools
+        self.tools.setFixedHeight(PreviewTools.HIGH)
+        self.bar._controls.insertWidget(0, self.tools, 0, Qt.AlignVCenter)
 
     def set_side_width(self, width):
         self.side_width = max(250, min(460, int(width)))
@@ -1903,10 +2480,14 @@ class Shell(QWidget):
         """Synchronise the chooser without asking the preview to switch."""
         if mode not in self.available_modes:
             return False
-        self.segmented.indicate(self._modes.get(self.current_mode), self._modes[mode], self.duration)
+        previous = self._modes.get(self.current_mode)
         self.current_mode = mode
         self._modes[mode].setChecked(True)
+        self.segmented.relayout()  # the current tab is wider, so measure after it moves
+        self.segmented.indicate(previous, self._modes[mode], self.duration)
         self.segmented.picker.setCurrentText(mode)
+        if hasattr(self, "tools"):
+            self.tools.close_panel()
         return True
 
     def activate_mode(self, mode):
@@ -1919,6 +2500,8 @@ class Shell(QWidget):
 
     def present(self, enabled):
         self.bar.setVisible(not enabled)
+        self.tools.presenting = enabled
+        self.tools.sync()
         if hasattr(self, "path_bar"):
             self.path_bar.setVisible(not enabled)
         self.status.setFixedHeight(0 if enabled else StatusBar.HEIGHT)
@@ -1931,6 +2514,9 @@ class Shell(QWidget):
         self._side.setVisible(on)
         self.divider.setVisible(on)
         self.side_toggled.emit(on)
+
+    def set_pills(self, widget):
+        self._above.addWidget(widget)
 
     def set_body(self, widget):
         while self._body.count():
@@ -2011,26 +2597,81 @@ class MeterDelegate(QStyledItemDelegate):
         return QSize(max(hint.width(), 150), hint.height())
 
 
+class SizeBarDelegate(QStyledItemDelegate):
+    """A share-of-the-largest line under the number, so the column stays as narrow as before."""
+
+    def __init__(self, theme: dict, parent=None):
+        super().__init__(parent)
+        self.theme = theme
+
+    def paint(self, painter, option, index):
+        super().paint(painter, option, index)
+        fraction = index.data(FRACTION_ROLE)
+        if not isinstance(fraction, float) or fraction <= 0:
+            return
+        width = max(min(fraction, 1.0) * (option.rect.width() - 8), 3)
+        painter.fillRect(QRectF(option.rect.right() - 3 - width, option.rect.bottom() - 2, width, 2),
+                         QColor(self.theme["text_muted"]))
+
+
+class FolderTree(QTreeWidget):
+    """Drops the least needed columns before the names get squeezed."""
+
+    NAME_WIDTH = 120
+    PRIORITY = (1, 3, 2, 4)  # Size, Modified, Kind, Items: most needed first
+
+    def __init__(self, parent=None, *, priority=PRIORITY):
+        super().__init__(parent)
+        self.priority = priority
+
+    def fit_columns(self):
+        header = self.header()
+        spare = self.viewport().width() - self.NAME_WIDTH
+        for column in self.priority:
+            if column < self.columnCount():
+                self.setColumnHidden(column, False)
+                if header.sectionResizeMode(column) == QHeaderView.Fixed:
+                    width = header.sectionSize(column)
+                else:
+                    width = max(self.sizeHintForColumn(column), header.sectionSizeHint(column))
+                spare -= width
+                self.setColumnHidden(column, spare < 0)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.fit_columns()
+
+
 SORT_ROLE = Qt.UserRole + 6   # a number (or tuple) to sort a column by
 DIR_ROLE = Qt.UserRole + 7    # truthy for folders, which sort first
+PIN_ROLE = Qt.UserRole + 8    # truthy for pinned names, which stay on top
+
+
+def natural(name):
+    """Sort key that reads digit runs as numbers: file2 before file10."""
+    return [int(part) if i % 2 else part for i, part in enumerate(re.split(r"([0-9]+)", name.casefold()))]
 
 
 class SortItem(QTreeWidgetItem):
-    """Sorts by the numbers behind the text, folders before files."""
+    """Sorts by the numbers behind the text; pinned rows, then folders, stay on top."""
 
     def __lt__(self, other):
         tree = self.treeWidget()
         column = tree.sortColumn() if tree is not None else 0
         descending = tree is not None and (
             tree.header().sortIndicatorOrder() == Qt.DescendingOrder)
-        mine, theirs = bool(self.data(0, DIR_ROLE)), bool(other.data(0, DIR_ROLE))
-        if mine != theirs:
-            # Folders first whichever way the column is sorted.
-            return mine if not descending else theirs
+        on_top = [PIN_ROLE]
+        if tree is None or tree.property("foldersFirst") is not False:
+            on_top.append(DIR_ROLE)
+        for role in on_top:
+            mine, theirs = bool(self.data(0, role)), bool(other.data(0, role))
+            if mine != theirs:
+                # On top whichever way the column is sorted.
+                return mine if not descending else theirs
         a, b = self.data(column, SORT_ROLE), other.data(column, SORT_ROLE)
         if a is not None and b is not None and a != b:
             return a < b
-        return self.text(0).lower() < other.text(0).lower()
+        return natural(self.text(0)) < natural(other.text(0))
 
 
 def short_number(value) -> str:

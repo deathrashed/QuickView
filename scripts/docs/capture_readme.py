@@ -31,6 +31,7 @@ def main(directory):
     q.QIcon.setThemeName("Papirus-Dark")
     q.apply_settings({**q.SETTINGS, "close_on_blur": "off", "media_autoplay": "off",
                       "book_theme": "dark"})
+    q.FolderScanner.MAX_SECONDS = 30  # offscreen repaints starve the scan thread
     window = q.QuickView()
     # Keep local checkout paths out of the captured sidebars.
     def copy(relative):
@@ -91,6 +92,14 @@ def main(directory):
         capture('audio', lambda: window._media_controls and window._media_controls['info'])
         window._shell.activate_mode('Spectrogram')
         capture('spectrum', lambda: any(window._media_stack.currentWidget().frames))
+        window.dismiss()
+        folder = directory / 'QuickView'
+        shutil.unpack_archive(archive, folder)
+        subprocess.run(['git', 'init', '-q', str(folder)], check=True)
+        window.show_files([str(folder)])
+        for mode, name in (('Tree', 'folder-tree'), ('Sunburst', 'folder-sunburst')):
+            window._shell.activate_mode(mode)
+            capture(name, lambda: window._folder_scan_data)
         window.dismiss()
         window.open_scratchpad()
         pad = window.scratchpad

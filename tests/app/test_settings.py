@@ -879,6 +879,19 @@ class SettingsFlow(unittest.TestCase):
             self.assertIn("PyGObject", dialog.follow_status.text())
             self.assertTrue(dialog.enable_access.isHidden())
 
+    def test_enabling_accessibility_is_remembered_for_later_logins(self):
+        with patch("qv.app.settings.desktop_accessibility", return_value=False):
+            dialog = Settings(setup=True)
+            self.addCleanup(dialog.deleteLater)
+            dialog.save()
+        self.assertEqual(config.load(self.path)["restore_accessibility"], "off")
+        with patch("qv.app.settings.desktop_accessibility", side_effect=lambda **kw: kw.get("enable", False)):
+            dialog = Settings(setup=True)
+            self.addCleanup(dialog.deleteLater)
+            dialog.enable_access.setChecked(True)
+            dialog.save()
+        self.assertEqual(config.load(self.path)["restore_accessibility"], "on")
+
     def test_failed_accessibility_change_offers_retry(self):
         with patch("qv.app.settings.desktop_accessibility", return_value=False):
             dialog = Settings(setup=True)

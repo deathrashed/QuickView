@@ -56,11 +56,11 @@ class StructuredInsights(unittest.TestCase):
                 app.processEvents()
                 self.assertEqual(shell.inspector.horizontalScrollBar().maximum(), 0)
                 self.assertGreater(shell.body().width(), 200)
-                for control in shell.bar.findChildren(QPushButton):
+                for control in shell.findChildren(QPushButton):
                     if control.isVisibleTo(shell):
-                        origin = control.mapTo(shell.bar, q.QPoint())
+                        origin = control.mapTo(shell, q.QPoint())
                         self.assertGreaterEqual(origin.x(), 0)
-                        self.assertLessEqual(origin.x() + control.width(), shell.bar.width())
+                        self.assertLessEqual(origin.x() + control.width(), shell.width())
 
     def test_c_order_and_sample_limit(self):
         shell = self.preview("matrix.npy", npy("|u1", (5, 8), bytes(range(40))))
@@ -166,7 +166,7 @@ class StructuredInsights(unittest.TestCase):
                 name = "route." + ext
                 shell = self.preview(name, data)
                 self.assertIn("All Tracks", self.labels(shell))
-                shell.bar.findChild(QComboBox, "mapLayer").setCurrentIndex(2)
+                shell.findChild(QComboBox, "mapLayer").setCurrentIndex(2)
                 job = self.w._render_job
                 doc = read(name, data, layer=job.request["layer"])
                 job.frame(json.dumps(doc).encode())

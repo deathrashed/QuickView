@@ -78,7 +78,7 @@ class Preview(unittest.TestCase):
         return self.w._shell
 
     def click(self, label):
-        next(b for b in self.w._shell.findChildren(QPushButton) if b.text() == label).click()
+        next(b for b in self.w._shell.findChildren(QPushButton) if label in (b.text(), b.accessibleName())).click()
 
     def test_make_targets_only_run_for_the_reviewed_file(self):
         text = "test:\n\t@echo testing\n"
@@ -91,7 +91,7 @@ class Preview(unittest.TestCase):
         self.assertIn("Run test", [button.accessibleName() for button in shell.findChildren(QPushButton)])
         target = next(b for b in shell.inspector.findChildren(QPushButton) if b.accessibleName() == "test")
         self.assertIn("Target", target.accessibleDescription())
-        run = next(button for button in shell.bar.findChildren(QPushButton) if button.text() == "Run Target")
+        run = next(button for button in shell.findChildren(QPushButton) if button.text() == "Run Target")
         self.assertEqual([entry.text() for entry in run.menu().actions()], ["test"])
 
     def test_severity_counts_cover_the_whole_page_while_filtered(self):

@@ -5,6 +5,8 @@ from itertools import islice
 import os
 from pathlib import Path
 
+from qv.preview import gauges
+from qv.preview.image_views import ImageView
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QObject, QLineF, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QBrush, QColor, QIcon, QImage, QImageWriter, QPainter, QPen, QPixmap, QTransform,
@@ -236,9 +238,22 @@ def _neighbours(path):
 
 def attach(window, shell, view, path):
     from qv.app.window import SETTINGS
+    from qv.desktop import config
+    from qv.preview.views import control_icon
 
     tools = shell.image_tools = _ImageTools(window, shell, view, path)
     tools.set_background(SETTINGS["image_background"])
+    if isinstance(view, ImageView) and view.item.pixmap().hasAlphaChannel():
+        grid = shell.bar.add_button("", "Checkerboard", checkable=True)
+        grid.setIcon(control_icon("blocks", window.theme["text"]))
+        grid.setChecked(SETTINGS["image_background"] in ("panel", "checker"))
+
+        def show_grid(on):
+            SETTINGS["image_background"] = "panel" if on else "plain"
+            config.save({"image_background": SETTINGS["image_background"]}, config.CONFIG_FILE)
+            tools.set_background(SETTINGS["image_background"])
+
+        grid.toggled.connect(show_grid)
     if window.current_kind == "svg":
         from PySide6.QtWidgets import QMenu
 
@@ -726,14 +741,15 @@ def palette(insp, shell):
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(3)
-    for colour in colours:
+    for colour, share in tools.shares:  # as wide as its part of the picture
         button = FramedButton(radius=6, tint=False, checkable=True)
         button.setFixedHeight(22)
+        button.setMinimumWidth(14)
         button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         buttons.append(button)
         button.setStyleSheet(f"QPushButton {{ background: {colour}; border-radius: 6px; border: 2px solid {insp.theme['bg_alt']}; }}")
         button.clicked.connect(partial(tools.copy_colour, colour))
-        layout.addWidget(button, 1)
+        layout.addWidget(button, max(1, round(share * 100)))
     pick = FramedButton("Pick", radius=4)
     pick.setStyleSheet(f"QPushButton {{min-width:0; padding:3px 7px; background:{insp.theme['btn']}; "
                        f"color:{insp.theme['text']}; border:1px solid transparent; border-radius:4px}}")
@@ -755,7 +771,8 @@ def palette(insp, shell):
     refresh()
 
 
-def _colours(pix):
+def _shares(pix):
+    """The picture's main colours, each with the fraction of it they cover."""
     sample = pix.scaled(48, 48, Qt.KeepAspectRatio).toImage()
     counts = Counter()
     for y in range(sample.height()):
@@ -763,16 +780,25 @@ def _colours(pix):
             colour = sample.pixelColor(x, y)
             if colour.alpha() >= 128:
                 counts[colour.rgb()] += 1
-    colours = []
-    seen = set()
-    for rgb, _ in counts.most_common():
-        band = rgb & 0xE0E0E0
-        if band not in seen:
-            colours.append(QColor.fromRgb(rgb).name().upper())
-            seen.add(band)
-            if len(colours) == 6:
-                break
-    return colours
+    bands = {}  # near-identical shades count as one, named after the most common
+    for rgb, count in counts.most_common():
+        name, total = bands.get(rgb & 0xE0E0E0, (QColor.fromRgb(rgb).name().upper(), 0))
+        bands[rgb & 0xE0E0E0] = (name, total + count)
+    top = sorted(bands.values(), key=lambda band: -band[1])[:6]
+    covered = sum(count for _, count in top) or 1
+    return [(colour, count / covered) for colour, count in top]
+
+
+def shape(insp, width, height, size):
+    """The picture's proportions as a frame, and how big it is for its pixels."""
+    insp._add(gauges.Frame(width, height, insp.theme))
+    pixels = width * height
+    meters = [("Megapixels", f"{pixels / 1_000_000:.1f} MP", pixels / 33_200_000)]  # full at 8K
+    if size:
+        meters.append(("Bytes per pixel", f"{size / pixels:.2f}", size / pixels / 4))
+    for label, shown, fraction in meters:
+        row, _ = insp.meter_row(label, shown, min(fraction, 1), colour=insp.theme["active"])
+        insp._add(row)
 
 
 class PixelLoupe(QWidget):
@@ -844,7 +870,8 @@ class _ImageTools(QObject):
     def __init__(self, window, shell, view, path):
         super().__init__(shell)
         self.window, self.shell, self.view, self.path = window, shell, view, path
-        self.colours = _colours(view.item.pixmap())
+        self.shares = _shares(view.item.pixmap())
+        self.colours = [colour for colour, _ in self.shares]
         self.colour_format = 0
         self.selected_colour = self.colours[0] if self.colours else None
         self.strip = self.strip_job = self.compare_job = self.overlay = None
@@ -895,20 +922,24 @@ class _ImageTools(QObject):
         self._show_image()
 
     def set_background(self, key):
+        from qv.app.window import SETTINGS
+        side = SETTINGS["checker_size"]
+        a, b = {"neutral": ("#cccccc", "#ffffff"), "dark": ("#232323", "#404040"),
+                "light": ("#ececec", "#ffffff")}[SETTINGS["checker_theme"]]
+        tile = QPixmap(2 * side, 2 * side)
+        tile.fill(QColor(a))
+        painter = QPainter(tile)
+        painter.fillRect(0, 0, side, side, QColor(b))
+        painter.fillRect(side, side, side, side, QColor(b))
+        painter.end()
+        # "panel" keeps the plain surround, with squares only where the picture is see-through.
+        if isinstance(self.view, ImageView):
+            self.view.checker = QBrush(tile) if key == "panel" else None
         if key.startswith("checker"):
-            from qv.app.window import SETTINGS
-            side = SETTINGS["checker_size"]
-            a, b = {"neutral": ("#cccccc", "#ffffff"), "dark": ("#232323", "#404040"),
-                    "light": ("#ececec", "#ffffff")}[SETTINGS["checker_theme"]]
-            tile = QPixmap(2 * side, 2 * side)
-            tile.fill(QColor(a))
-            painter = QPainter(tile)
-            painter.fillRect(0, 0, side, side, QColor(b))
-            painter.fillRect(side, side, side, side, QColor(b))
-            painter.end()
             self.view.setBackgroundBrush(QBrush(tile))
         else:
-            self.view.setBackgroundBrush(QColor(self.window.theme["bg"] if key == "panel" else key))
+            self.view.setBackgroundBrush(QColor(self.window.theme["bg"] if key in ("panel", "plain") else key))
+        self.view.viewport().update()
 
     def pick(self):
         self._show_image()

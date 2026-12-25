@@ -196,6 +196,101 @@ class Following(unittest.TestCase):
         self.w.dismiss()
         QTest.qWait(50)
 
+    def test_accessibility_is_restored_only_after_opting_in(self):
+        from qv.desktop import dolphin_follow
+
+        for restore, follow, managed, expected in (
+                ("on", "on", True, 1), ("off", "on", True, 0),
+                ("on", "off", True, 0), ("on", "on", False, 0)):
+            with patch.object(dolphin_follow, "desktop_accessibility") as access:
+                dolphin_follow.restore_accessibility(
+                    {"restore_accessibility": restore, "follow_dolphin": follow}, managed)
+                QTest.qWait(50)
+            self.assertEqual(access.call_count, expected, (restore, follow, managed))
+
+    def test_preview_says_to_reopen_an_unreadable_dolphin_window(self):
+        self.w._has_dolphin = True
+        folder = self.files[0].parent
+        (folder / "dolphin_follow.py").write_text(
+            'print(\'[false, null, "unreadable"]\', flush=True)\ninput()\n')
+        with patch.object(q, "DOLPHIN_HELPER", str(folder / "dolphin_follow.py")), \
+             patch.object(self.w, "notify") as notify:
+            self.w.preview_request([str(self.files[1])])
+            QTest.qWait(400)
+        self.assertIn("Arrow keys still work", notify.call_args.args[0])
+
+    def test_preview_says_when_it_cannot_follow_dolphin(self):
+        self.w._has_dolphin = True
+        folder = self.files[0].parent
+        (folder / "dolphin_follow.py").write_text(
+            'for _ in range(2): print(\'[false, null, "no-access"]\', flush=True)\ninput()\n')
+        with patch.object(q, "DOLPHIN_HELPER", str(folder / "dolphin_follow.py")), \
+             patch.object(self.w, "notify") as notify:
+            self.w.preview_request([str(self.files[1])])
+            QTest.qWait(400)
+            self.w.preview_request([str(self.files[2])])
+            QTest.qWait(400)
+        said = [call.args[0] for call in notify.call_args_list]
+        self.assertEqual(len(said), 1, said)
+        self.assertIn("accessibility", said[0])
+
+    def test_helper_reports_accessibility_being_off(self):
+        from io import StringIO
+        from qv.desktop import dolphin_follow
+
+        with patch.object(dolphin_follow, "desktop_accessibility", return_value=False), \
+             patch("sys.stdout", new_callable=StringIO) as out:
+            dolphin_follow.main(str(self.files[1]))
+        self.assertEqual(out.getvalue(), '[false, null, "no-access"]\n')
+
+    def test_helper_reports_a_dolphin_window_it_cannot_read(self):
+        from io import StringIO
+        from types import SimpleNamespace
+        from qv.desktop import dolphin_follow
+
+        atspi = SimpleNamespace(set_timeout=lambda *_: None)
+        repository = SimpleNamespace(Atspi=atspi)
+        with patch.dict(sys.modules, {"gi": SimpleNamespace(repository=repository), "gi.repository": repository}), \
+             patch.dict(dolphin_follow.os.environ, {"WAYLAND_DISPLAY": ""}), \
+             patch.object(dolphin_follow, "desktop_accessibility", return_value=True), \
+             patch.object(dolphin_follow, "find_view", return_value=None), \
+             patch.object(dolphin_follow, "follow_local") as local, \
+             patch("sys.stdout", new_callable=StringIO) as out:
+            dolphin_follow.main(str(self.files[1]), "preview", "off", "org.kde.dolphin-1", "/dolphin/Dolphin_1")
+        self.assertEqual(out.getvalue(), '[false, null, "unreadable"]\n')
+        local.assert_called_once()
+
+    def test_helper_looks_again_before_giving_up_on_a_busy_dolphin(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from io import StringIO
+        from qv.desktop import dolphin_follow
+
+        atspi = SimpleNamespace(set_timeout=lambda *_: None, StateType=MagicMock())
+        repository = SimpleNamespace(Atspi=atspi)
+        with patch.dict(sys.modules, {"gi": SimpleNamespace(repository=repository), "gi.repository": repository}), \
+             patch.dict(dolphin_follow.os.environ, {"WAYLAND_DISPLAY": ""}), \
+             patch.object(dolphin_follow, "desktop_accessibility", return_value=True), \
+             patch.object(dolphin_follow, "find_view", side_effect=[None, None, (MagicMock(), MagicMock())]) as find, \
+             patch.object(dolphin_follow, "matches_folder", return_value=False), \
+             patch.object(dolphin_follow, "follow_local") as local, \
+             patch("sys.stdout", new_callable=StringIO) as out:
+            dolphin_follow.main(str(self.files[1]), "preview", "off", "org.kde.dolphin-1", "/dolphin/Dolphin_1")
+        self.assertEqual((find.call_count, out.getvalue()), (3, ""))
+        local.assert_not_called()
+
+    def test_a_failure_to_follow_is_written_to_the_log(self):
+        self.w._has_dolphin = True
+        folder = self.files[0].parent
+        (folder / "dolphin_follow.py").write_text(
+            'import sys\nprint("follow: no view shows /x", file=sys.stderr, flush=True)\n'
+            'print(\'[false, null, "unreadable"]\', flush=True)\ninput()\n')
+        with patch.object(q, "DOLPHIN_HELPER", str(folder / "dolphin_follow.py")), \
+             patch.object(self.w, "notify"), self.assertLogs("quickview", "WARNING") as logs:
+            self.w.preview_request([str(self.files[1])])
+            QTest.qWait(400)
+        self.assertIn("no view shows /x", "\n".join(logs.output))
+
     def test_opt_out_and_multiple_requests_do_not_bind_dolphin(self):
         w = self.w
         w._has_dolphin = True

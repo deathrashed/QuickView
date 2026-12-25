@@ -293,7 +293,7 @@ class Templates(unittest.TestCase):
         <item><title>Second</title><link>https://example.org/b</link></item>
         </channel></rss>""",
         )
-        search = shell.bar.findChild(QLineEdit, "facetSearch")
+        search = shell.findChild(QLineEdit, "facetSearch")
         table = shell.findChild(QTableWidget)
         copy = next(
             b

@@ -182,7 +182,9 @@ class GalleryMedia(unittest.TestCase):
         self.assertEqual(strip.currentItem().text(), "a.jpg")
         QTest.keyClick(strip, Qt.Key_F5)
         self.assertFalse(timer.isActive())
-        buttons = {b.accessibleName(): b for b in shell.bar.findChildren(QPushButton)}
+        self.w.panel.setFixedWidth(1400)  # narrower, the header moves them into its menu
+        app.processEvents()
+        buttons = {b.accessibleName(): b for b in shell.findChildren(QPushButton)}
         self.assertTrue(buttons["Previous Photo"].isVisible())
         buttons["Previous Photo"].click()
         self.assertEqual(strip.currentItem().text(), "b.png")

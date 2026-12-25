@@ -88,7 +88,7 @@ def _summary(doc, options):
 def _present(window, path, shell, doc, options):
     from qv.documents import binary_headers, template_packages, template_tables
     from qv.documents.project_view import git_tabs
-    from qv.preview import facets
+    from qv.preview import cards, facets
     from qv.preview.extra_widgets import body
 
     def reload(**updates):
@@ -113,7 +113,12 @@ def _present(window, path, shell, doc, options):
     elif doc["kind"] in ("GPX", "KML", "KMZ", "TCX", "WKT", "GeoPackage"):
         from qv.preview.visuals import map_details
 
-        map_details(shell.inspector, doc, options.get("layer", 0))
+        if doc["kind"] == "GPX":
+            cards.route(window, shell.inspector, doc["rows"])
+            map_details(shell.inspector, {**doc, "rows": [r for r in doc["rows"] if r[0] not in ("Distance", "Points")]},
+                        options.get("layer", 0))
+        else:
+            map_details(shell.inspector, doc, options.get("layer", 0))
     elif properties:
         for key, value in doc["rows"][:8]:
             shell.inspector.kv(key, value)
@@ -132,6 +137,8 @@ def _present(window, path, shell, doc, options):
     elif not grouped:
         for key, value in _summary(doc, options).items():
             shell.inspector.kv(key, value)
+        if doc["kind"] == "Patch":
+            cards.patch(window, shell.inspector, doc.get("rows", []))
     from qv.app.window import SETTINGS
 
     repository = (

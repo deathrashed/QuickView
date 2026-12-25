@@ -94,7 +94,7 @@ The two columns come from the pipe-delimited table in [docs/README.md](docs/READ
 
 ### <img src="resources/icons/peek/code.png" width="28" align="middle" alt=""> Read code by symbol
 
-Open [scratchpad.py](src/qv/app/scratchpad.py) and choose `_write` in **Outline** to jump to the draft-saving code. This capture uses Pygments for Python highlighting. **Source** shows plain text for code files. You can change the highlighter and colour scheme in **Settings → Code**.
+Open [scratchpad.py](src/qv/app/scratchpad.py), open the sidebar’s **Outline** tab and choose `_write` to jump to the draft-saving code. This capture uses Pygments for Python highlighting. **Source** shows plain text for code files. You can change the highlighter and colour scheme in **Settings → Code**.
 
 ![Python syntax highlighting in scratchpad.py, with line numbers and a sidebar of functions and methods](resources/documentation/screenshots/python.png)
 
@@ -128,6 +128,8 @@ cd QuickView
 The last command opens the Markdown guide shown above. If setup opens first, finish it and run the last command again. To run setup again, use `./bin/quickview --setup`.
 
 Keep this folder in place. The installer links `~/.local/bin/quickview` to it and sets up a per-user background service through systemd or XDG autostart. It reuses system PySide6 6.4+ when available and can download a private copy into `.venv`. Use `./install.sh --pip-qt` if your distribution’s Qt installation is incomplete.
+
+If a system cleaner deletes `.venv`, the next launch rebuilds it, which needs a network connection and can take a few minutes. `./install.sh --deps-only` does the same by hand without changing shortcuts or the background service.
 
 <details>
 <summary>Remove Quick View or Undo a Shortcut</summary>
@@ -224,7 +226,7 @@ For host file-manager shortcuts, use a native package or install from source.
 **General → Browsing → Follow Dolphin** keeps one local file selected while you browse. **Arrow Keys In** chooses which window receives the keyboard when the preview opens.
 
 - **Preview Window** is the default. Quick View sends arrow moves to Dolphin. With desktop accessibility off, it uses filename order and selects files through Dolphin’s window service.
-- **Dolphin** leaves the keyboard in the file manager and follows its selection. This needs PyGObject, AT-SPI and **Enable Desktop Accessibility**. With accessibility enabled, both modes use Dolphin’s layout, including row navigation in Icons view. Without it, browsing falls back to the preview. Enabling accessibility also lets other local accessibility clients inspect windows. Disabling Follow Dolphin leaves that desktop setting unchanged.
+- **Dolphin** leaves the keyboard in the file manager and follows its selection. This needs PyGObject, AT-SPI and **Enable Desktop Accessibility**. The switch resets at login, so Quick View turns it back on if you enabled it there (`restore_accessibility`). It lets other local apps read what is on screen. With accessibility enabled, both modes use Dolphin’s layout, including row navigation in Icons view. Without it, browsing falls back to the preview. Enabling accessibility also lets other local accessibility clients inspect windows. Disabling Follow Dolphin leaves that desktop setting unchanged.
 - **Close When Inactive** closes the preview when you leave both windows. Turn it off to keep browsing across applications, or use **Pin Window** for one preview.
 
 > [!TIP]
@@ -247,13 +249,21 @@ Quick View checks the file type as well as the extension. The tables show the vi
 
 ### <img src="resources/icons/peek/folders.png" width="28" align="middle" alt=""> Folders, archives and disk images
 
-Use **Tree** to follow a directory down through its subfolders. To find what takes up the most space, switch to **Treemap** and double-click a tile. Pause over a file for half a second to preview it without changing the selection.
+Use **Tree** to follow a directory down through its subfolders; folder rows show recursive size and item totals. To find what takes up the most space, switch to **Treemap** and double-click a tile, or to **Sunburst** and pick **Radial** or **Linear**. In the sidebar, **Contents** has tabs for **Kind**, **Age** and **Type**, and one **Size**/**Count** button for all three; select a kind or an age band to filter the listing, or an extension to list every file of that type, subfolders included. Pause over a file for half a second to preview it without changing the selection.
 
 ![A project folder in Tree view with its file types, largest files, newest files and Repository action](resources/documentation/screenshots/folder-tree.png)
 
+![The same project as a radial Sunburst, with a list of its largest items and their share of the total](resources/documentation/screenshots/folder-sunburst.png)
+
+**Copy Tree** and **Export Listing…** are under **More Actions**. Copy Tree puts a `├──` tree on the clipboard, four levels and 2,000 entries deep. It follows the hidden-files setting and lists dependency, build, cache and `.git` folders without opening them. Export Listing saves the filtered listing, with sizes and dates, as CSV or Markdown. **Tree Options…** sets the depth, hidden files, sizes, a code fence and `.gitignore` rules, then copies the tree or saves it to a file.
+
+In **Tree** view, a line under each size compares it with its neighbours, and recent dates are tinted by age. Select several rows to see their total size and date range beside the free disk space. **Select by Rule…** picks files older than 30 days, larger than 10 MB or of one type. To search below the current folder, type a name in **Browse** and turn on **Include Subfolders**.
+
+The sidebar lists unreadable folders and broken links under **Warnings**, what was added, changed or removed under **Since Last Visit**. **… → Recent Folders** lists where you have been. These visits are stored on this computer; turn **Remember Folder Visits** off under **File Rules**, or use Privacy Mode, to record nothing. In the same place, **Hide Names** and **Pin Names** take wildcards, or regular expressions after `re:`. Under folder settings, **Folders First** can be turned off, and **Remember Layouts** also keeps each folder's sort order.
+
 | Select | Views | What you can do |
 | --- | --- | --- |
-| Folder | Grid, List, Tree, Treemap | Double-click a treemap tile to open it. Check the eight file extensions using the most space across subfolders. Browse thumbnails, sort, search, copy a listing, find duplicates by SHA-256 or make a ZIP. Folder tools include hidden files and skip symlinks. |
+| Folder | Grid, List, Tree, Treemap, Sunburst, Filmstrip | Double-click a treemap tile to open it. Check the eight file extensions using the most space across subfolders. Browse thumbnails, sort, search, copy or export a listing or tree, find duplicates by SHA-256 or make a ZIP. Folder tools include hidden files and skip symlinks. |
 | Git project | Repository | Use **Git** to review changes, blame, history, branches and dependencies. README, Documentation, Install and Resources use the same file previews as Filmstrip. Select **…** to see more tabs. Requires Git and a local `.git` directory. |
 | `.zip` `.rar` `.7z` `.tar` `.tgz` `.tbz` `.tbz2` `.txz` | Tree, Flat List | Check the expansion ratio, the five largest listed files and unusual expansion warnings. Search entries, compare packed and expanded sizes, extract selected files or test an archive with 7z. ZIP and TAR have built-in readers. |
 | `.gz` `.bz2` `.xz` | Tree, Flat List | Browse a compressed TAR or preview the single compressed file. |
@@ -388,7 +398,7 @@ These local readers require **Enhanced Previews** and handle up to 50 entries in
 | `.gv` `.dot` `.puml` `.plantuml` | Graphviz or PlantUML diagram | Follow relationships. A simplified diagram can stand in when PlantUML is unavailable. |
 | `.blend` `.blend1` `.fcstd` `.xcf` `.kdenlive` | Preview and project details | Check the available thumbnail and metadata for Blender, FreeCAD, GIMP or Kdenlive. |
 | `.kicad_pcb` `.kicad_sch` `.drawio` `.dio` | Diagram and details | Inspect a board, schematic or drawing with the project reader. |
-| `.obj` `.stl` `.glb` `.gltf` `.fbx` `.3mf` | Rotatable model | Drag to rotate, scroll to zoom and toggle lighting. Assimp supplies the last four formats and diffuse material colours when available. Use self-contained files. The viewer shows up to 4,000 triangles without texture maps. |
+| `.obj` `.stl` `.glb` `.gltf` `.fbx` `.3mf` | Rotatable model | Drag to rotate, scroll to zoom, toggle wireframe and materials, and choose the lighting. Assimp supplies the last four formats and diffuse material colours when available. Use self-contained files. The viewer shows up to 4,000 triangles without texture maps. |
 | `.musicxml` `.mxl` `.mscx` `.mscz` | Score thumbnail or pitches | Inspect MusicXML and MuseScore pitches by measure. |
 | `.aup` `.aup3` | Track regions or levels | AUP shows regions. AUP3 up to 128 MiB shows levels in stored block order, which can differ from the edited timeline. |
 
@@ -473,7 +483,7 @@ Here’s the installed `pigz` manual in **Pages**. Switch to **Grid** to browse 
 
 ### Certificates and other files
 
-For X.509 certificates (`.crt`, `.cer`, `.der`, `.pem`), check the issuer and expiry date. For files without a dedicated preview, Quick View shows the icon, type, size, modification date and permissions. You can calculate a SHA-256 checksum or inspect ELF dependencies with `readelf`.
+For X.509 certificates (`.crt`, `.cer`, `.der`, `.pem`), check the issuer and expiry date. Text files without a dedicated preview open as text; binary files open on the **Overview** page, with Hex and text a tab away. You can calculate a SHA-256 checksum or inspect ELF dependencies with `readelf`.
 
 <a name="compare-files"></a>
 
@@ -491,7 +501,9 @@ Enable **Compare Selections** under **Settings → Engines**, select two compati
 
 ### <img src="resources/icons/peek/actions.png" width="28" align="middle" alt=""> File actions and editing
 
-Look below the path for up to six file actions. **More Actions** and the **…** menu show further options. [Preview tools](docs/guides/previews.md#preview-tools) explains the limits for each action. Quick View asks for a new filename when exporting a transformed copy.
+Buttons that act on the preview sit in the header, left of the view switch. The sidebar holds up to six file actions; **More Actions** and the **…** menu show further options. [Preview tools](docs/guides/previews.md#preview-tools) explains the limits for each action. Quick View asks for a new filename when exporting a transformed copy.
+
+Scripts get a **Run Script** button and executable binaries **Run Program**; both ask before anything runs. Other binary files open on an **Overview** page with the icon, kind, size, permissions and, for programs, the architecture. See-through images have a **Checkerboard** button. **Settings → Button Labels** shows header buttons as icons, text or both.
 
 Right-click the preview for actions, or right-click a file in a folder to act on that item. The pin beside **Close** keeps the window open when you switch apps. **New Window** opens a pinned copy you can keep beside another preview. **Presentation** hides the controls while you browse. Press **Esc** to bring them back.
 
@@ -506,6 +518,7 @@ Choose **Edit Inline** to change the source of a [supported text file](docs/guid
 | --- | --- |
 | Space, Esc or Q | Close the preview |
 | ← / → | Browse the selection or neighbouring files |
+| ↑ / ↓ | Move as Dolphin does while following it; otherwise browse, except in listings, tables and data views |
 | Enter | Open the file, or preview a selected entry in a folder or archive |
 | Backspace | Return to the previous listing |
 | Ctrl+U | Switch between formatted and source views where available |

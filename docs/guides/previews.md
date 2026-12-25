@@ -137,7 +137,7 @@ it also installs the local Shiki, KaTeX and Beautiful Mermaid dependencies.
 
 ## Preview Tools
 
-The sidebar shows up to six actions below the path. **More Actions** holds the
+Buttons that act on the preview sit in the header. The sidebar shows up to six other actions. **More Actions** holds the
 rest. Drag actions or clear their checkboxes in **Settings → Actions**. The
 **…** menu keeps the complete list even when the sidebar is hidden.
 

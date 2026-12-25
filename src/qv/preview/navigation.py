@@ -26,6 +26,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -45,7 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 from qv.desktop import keycaps
-from qv.preview import action_ui, views
+from qv.preview import gauges, action_ui, views
 
 
 class BrowsePopup(QScrollArea):
@@ -97,7 +98,7 @@ class BrowsePopup(QScrollArea):
 
     def sync(self):
         filters = self.widget()
-        count = len(filters.types) + len(filters.ages) + bool(filters.name.text())
+        count = len(filters.types) + len(filters.ages) + len(filters.suffixes) + bool(filters.name.text())
         summary = views.plural(count, "Filter") if count else ""
         self.title.setText(f"Browse · {summary}" if count else "Browse")
         self.button.setChecked(self.isVisible() or bool(count))
@@ -120,6 +121,10 @@ class FileFilters(QWidget):
         self.chips = {}
         self.age_chips = {}
         self.ages = set()
+        self.suffix_chips = {}
+        self.suffixes = set()
+        self.ranges = {}  # "Size" or "Date" -> (low, high)
+        self.range_labels = {}
         self.name = QLineEdit(placeholderText="Filter by Name", objectName="filterName")
         self.name.setAccessibleName("Filter by Name")
         self.name.setClearButtonEnabled(True)
@@ -129,7 +134,7 @@ class FileFilters(QWidget):
             #filterName { background: $surface; color: $text; border: 1px solid $input_border;
                 border-radius: $radius_btn; padding: 4px 8px; }
             #typeChip { background: $surface; color: $text; border: 1px solid $line;
-                border-radius: 11px; min-height: 22px; font-size: 12px; }
+                border-radius: $radius_btn; min-height: 22px; font-size: 12px; }
             #typeChip:hover, #typeChip:focus, #typeChip:checked { background: transparent; border-color: transparent; }
             #typeChip:disabled { color: $text_muted; }
             #filterName:focus { border-color: $ring; }
@@ -138,7 +143,11 @@ class FileFilters(QWidget):
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(4)
         grid.addWidget(self.name, 1, 0, 1, 2)
-        self.clear = action_ui.FramedButton("Clear", radius=11, objectName="typeChip")
+        self.deep = QCheckBox("Include Subfolders")
+        self.deep.setVisible(False)
+        self.deep.clicked.connect(self.refresh)
+        grid.addWidget(self.deep, 2, 0, 1, 2)
+        self.clear = action_ui.FramedButton("Clear", objectName="typeChip")
         self.clear.setAccessibleName("Clear")
         self.clear.setEnabled(False)
         self.clear.clicked.connect(self.reset)
@@ -146,11 +155,36 @@ class FileFilters(QWidget):
         self.apply = apply
         self.name.textChanged.connect(self.refresh)
 
+    def set_range(self, key, picked, label=""):
+        if picked is None:
+            self.ranges.pop(key, None)
+        else:
+            self.ranges[key], self.range_labels[key] = picked, label
+        self.refresh()
+
+    def active(self):
+        """(label, undo) for each filter in force."""
+        rows = []
+        if self.name.text():
+            rows.append((f"Name: {self.name.text()}", self.name.clear))
+        for chips in (self.chips, self.age_chips, self.suffix_chips):
+            rows += [(label, chip.click) for label, chip in chips.items() if chip.isChecked()]
+        rows += [(f"{key}: {self.range_labels[key]}", lambda k=key: self.set_range(k, None)) for key in self.ranges]
+        return rows
+
     def add_types(self, kinds):
         self._add_chips((kind for kind in views.CATEGORY_COLOUR if kind in kinds), self.chips)
 
     def add_ages(self, bands):
         self._add_chips(bands, self.age_chips)
+
+    def add_suffixes(self, suffixes):
+        self._add_chips(list(suffixes), self.suffix_chips)
+
+    def toggle_suffix(self, suffix):
+        """Show every file of one extension, subfolders included, or stop doing so."""
+        self._add_chips([suffix], self.suffix_chips)
+        self.suffix_chips[suffix].click()
 
     def _add_chips(self, labels, chips):
         grid = self.layout()
@@ -158,18 +192,19 @@ class FileFilters(QWidget):
         for label in labels:
             if label in chips:
                 continue
-            chip = action_ui.FramedButton(label, radius=11, objectName="typeChip", checkable=True)
+            chip = action_ui.FramedButton(label, objectName="typeChip", checkable=True)
             chip.setAccessibleName(label)
             chip.clicked.connect(self.refresh)
-            i = len(self.chips) + len(self.age_chips)
+            i = len(self.chips) + len(self.age_chips) + len(self.suffix_chips)
             chips[label] = chip
-            grid.addWidget(chip, i // 2 + 2, i % 2)
-        i = len(self.chips) + len(self.age_chips)
-        grid.addWidget(self.clear, i // 2 + 2, i % 2, 1, 2 - i % 2)
+            grid.addWidget(chip, i // 2 + 3, i % 2)
+        i = len(self.chips) + len(self.age_chips) + len(self.suffix_chips)
+        grid.addWidget(self.clear, i // 2 + 3, i % 2, 1, 2 - i % 2)
 
     def reset(self):
-        for chip in (*self.chips.values(), *self.age_chips.values()):
+        for chip in (*self.chips.values(), *self.age_chips.values(), *self.suffix_chips.values()):
             chip.setChecked(False)
+        self.ranges.clear()
         if self.name.text():
             self.name.clear()
         else:
@@ -178,12 +213,49 @@ class FileFilters(QWidget):
     def refresh(self):
         self.types = {k for k, b in self.chips.items() if b.isChecked()}
         self.ages = {k for k, b in self.age_chips.items() if b.isChecked()}
-        self.clear.setEnabled(bool(self.types or self.ages or self.name.text()))
+        self.suffixes = {k for k, b in self.suffix_chips.items() if b.isChecked()}
+        self.clear.setEnabled(bool(self.types or self.ages or self.suffixes or self.ranges or self.name.text()))
         self.changed.emit()
         focus = self.window().focusWidget()
         self.apply()
         if focus and self.isAncestorOf(focus):
             focus.setFocus()
+
+
+class FilterPills(QWidget):
+    """What is filtering the listing, above it: press one to drop it."""
+
+    def __init__(self, filters, theme):
+        super().__init__(objectName="filterPills")
+        self.filters = filters
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(10, 6, 10, 2)
+        self.row.setSpacing(6)
+        self.setStyleSheet(Template("""
+            QPushButton { background: $tint; color: $text_bright; border: 1px solid $tint_line;
+                border-radius: $radius_btn; padding: 2px 10px; font-size: 12px; }
+            #clearPills { background: transparent; border-color: transparent; color: $active; }
+        """).substitute(theme))
+        filters.changed.connect(self.refresh)
+        self.hide()
+
+    def refresh(self):
+        while self.row.count():
+            item = self.row.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+        active = self.filters.active()
+        for label, undo in active:
+            pill = QPushButton(f"{label} ✕".replace("&", "&&"), self)
+            pill.clicked.connect(lambda _=False, u=undo: u())
+            self.row.addWidget(pill)
+        if active:
+            clear = QPushButton("Clear All", self, objectName="clearPills")
+            clear.clicked.connect(lambda: self.filters.reset())
+            self.row.addWidget(clear)
+        self.row.addStretch(1)
+        self.setVisible(bool(active))
 
 
 def search_target(shell):
@@ -279,7 +351,7 @@ class TreeMap(QWidget):
             return
 
         metrics = painter.fontMetrics()
-        for rect, size, name in self._tiles(self.rect().adjusted(6, 6, -6, -6), self.sizes):
+        for rect, size, name in gauges.tiles(self.rect().adjusted(6, 6, -6, -6), self.sizes):
             tile = rect.adjusted(1, 1, -1, -1)
             if tile.isEmpty():
                 continue
@@ -297,29 +369,6 @@ class TreeMap(QWidget):
                 text += "\n" + size_text
             painter.drawText(tile, Qt.AlignCenter, text)
         painter.end()
-
-    def _tiles(self, rect, rows):
-        if rect.isEmpty():
-            return
-        if len(rows) == 1:
-            yield rect, *rows[0]
-            return
-        total = sum(n for n, _ in rows)
-        partial = 0
-        # The final "Other Files" tile can outweigh all named files combined.
-        for i, (n, _) in enumerate(rows[:-1], 1):
-            partial += n
-            if 2 * partial >= total:
-                break
-        first, second = QRect(rect), QRect(rect)
-        if rect.width() >= rect.height():
-            first.setWidth(round(rect.width() * partial / total))
-            second.setLeft(first.right() + 1)
-        else:
-            first.setHeight(round(rect.height() * partial / total))
-            second.setTop(first.bottom() + 1)
-        yield from self._tiles(first, rows[:i])
-        yield from self._tiles(second, rows[i:])
 
     def tile_at(self, pos):
         return next(((name, size) for rect, name, size in self.tiles if rect.contains(pos)), (None, ""))

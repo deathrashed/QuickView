@@ -44,7 +44,7 @@ class Install(unittest.TestCase):
                    fi ;;
             esac""",
             "bwrap": "exit 0", "pkill": 'echo "$2" > "$HOME/pattern"',
-            "rustc": "exit 1", "setsid": "exit 0",
+            "rustc": "exit 1", "setsid": "exit 0", "notify-send": "exit 0",
             "systemctl": ('echo "$*" >> "$HOME/calls"\n'
                           'if [ "$NO_BUS" = yes ]; then exit 1; fi\n'
                           'if [ "$2" = is-enabled ]; then echo disabled; exit 1; fi'),
@@ -55,6 +55,35 @@ class Install(unittest.TestCase):
     def script(self, name, *args, check=True):
         return subprocess.run([self.repo / name, *args], env=self.env,
                               capture_output=True, text=True, check=check)
+
+    def lose_environment(self, install):
+        (self.repo / "install.sh").write_text("#!/bin/sh\n" + install + "\n")
+        shutil.rmtree(self.repo / ".venv")
+
+    def test_launcher_rebuilds_a_deleted_environment_before_starting(self):
+        self.lose_environment(
+            'echo "$*" >> "$HOME/rebuilt"; mkdir -p "$(dirname "$0")/.venv/bin"\n'
+            'printf \'#!/bin/sh\\necho "$*" >> "$HOME/started"\\n\' > "$(dirname "$0")/.venv/bin/python"\n'
+            'chmod +x "$(dirname "$0")/.venv/bin/python"')
+        self.script("bin/quickview", "--daemon")
+        self.assertEqual((self.home / "rebuilt").read_text(), "--deps-only\n")
+        self.assertIn("--daemon", (self.home / "started").read_text())
+        self.script("bin/quickview", "--daemon")
+        self.assertEqual((self.home / "rebuilt").read_text(), "--deps-only\n")
+
+    def test_failed_rebuild_is_retried_on_the_next_start(self):
+        self.lose_environment(
+            'echo try >> "$HOME/rebuilt"; mkdir -p "$(dirname "$0")/.venv/bin"\n'
+            'ln -s /usr/bin/true "$(dirname "$0")/.venv/bin/python"; exit 1')
+        for _ in range(2):
+            self.assertNotEqual(self.script("bin/quickview", "--daemon", check=False).returncode, 0)
+        self.assertEqual((self.home / "rebuilt").read_text(), "try\ntry\n")
+
+    def test_dependency_only_install_leaves_the_desktop_alone(self):
+        self.script("install.sh", "--deps-only")
+        self.assertTrue((self.home / "packages").exists())
+        self.assertFalse(self.link.is_symlink())
+        self.assertFalse((self.home / "calls").exists())
 
     def test_existing_unrelated_command_is_kept(self):
         self.link.write_text("my command")
@@ -221,6 +250,18 @@ class Install(unittest.TestCase):
                     self.assertEqual((data / name).read_text(), name)
                 for name in logs:
                     self.assertFalse((data / name).exists())
+
+    def test_only_purge_removes_folder_history_and_highlighter_modules(self):
+        self.env["XDG_STATE_HOME"] = str(self.home / "state")
+        history = self.home / "state/quickview/folders.json"
+        modules = self.repo / "src/shiki/node_modules"
+        history.parent.mkdir(parents=True)
+        history.write_text("{}")
+        modules.mkdir(parents=True, exist_ok=True)
+        self.script("uninstall.sh")
+        self.assertTrue(history.exists() and modules.exists())
+        self.script("uninstall.sh", "--purge")
+        self.assertFalse(history.exists() or modules.exists())
 
     def test_purge_leaves_symlinked_data_directory_alone(self):
         data = self.home / ".local/share/quickview"

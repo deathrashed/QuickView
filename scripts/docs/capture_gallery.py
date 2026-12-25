@@ -465,7 +465,7 @@ def capture(folder):
                 next(
                     b
                     for b in w._shell.findChildren(QPushButton)
-                    if b.text() == "Lighting"
+                    if b.text() == "Wireframe"
                 ).click()
             elif key == "folder":
                 w._shell.activate_mode("List")

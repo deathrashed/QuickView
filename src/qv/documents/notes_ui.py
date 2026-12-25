@@ -236,9 +236,7 @@ def show_note(window, path, view, doc, jump):
             "Renderer", "Beautiful Mermaid" if "data:image/svg+xml;base64," in doc["html"] else "Source"
         )
     else:
-        insp.kv("Format", "Markdown")
         insp.kv("Headings", len(toc))
-        insp.kv("Words", f"{words:,}")
         insp.kv("Lines", stats["lines"])
         insp.kv("Encoding", stats["encoding"])
         if stats["images"]:
@@ -276,6 +274,13 @@ def show_note(window, path, view, doc, jump):
             insp.file_actions([
                 ("Copy Open Tasks", lambda: reading_guides.copy_markdown_tasks(window, doc["html"]))
             ])
+
+    if not diagram:
+        from qv.preview import gauges, views
+
+        parts = [(title, words, views.plural(words, "word")) for title, words in gauges.section_words(doc["html"]) if words]
+        if len(parts) >= 2:
+            insp.ranked(parts, "sectionSizes", "Longest Sections", "Words under each heading")
 
     if toc:
         tree = QTreeWidget()

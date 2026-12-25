@@ -153,7 +153,7 @@ def selection(window, insp, kind, table, headers):
 
 
 def attach(window, shell, kind, table, rows):
-    from qv.preview import views
+    from qv.preview import cards, views
 
     info = summary(kind, rows) if kind in _TITLES else {"groups": [], "facts": [], "lists": {}}
     search = QLineEdit(objectName="facetSearch", placeholderText=_HINTS[kind])
@@ -209,6 +209,8 @@ def attach(window, shell, kind, table, rows):
         insp.section(kind)
         for key, value in info["facts"]:
             insp.kv(key, value)
+    if kind == "Environment":
+        cards.environment(window, insp, rows)
     if len(groups) > 1:
         count = f"{len(groups):,}"
         if len(groups) > 8:

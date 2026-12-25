@@ -45,6 +45,8 @@ class Keycaps(QFrame):
     def place(self):
         parent = self.parentWidget()
         if self.action is not None:
+            if not hasattr(parent, "actionGeometry"):
+                return  # a menu being torn down is only a QWidget to Python
             rect = parent.actionGeometry(self.action)
             self.resize(self.sizeHint())
             self.move(rect.right() - self.width() - 10, rect.y() + (rect.height() - self.height()) // 2)

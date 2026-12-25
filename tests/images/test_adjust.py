@@ -135,7 +135,7 @@ class Adjust(unittest.TestCase):
             )
             btn = next(
                 b
-                for b in w._shell.bar.findChildren(QPushButton)
+                for b in w._shell.findChildren(QPushButton)
                 if b.text() == "Edit Image"
             )
             btn.click()

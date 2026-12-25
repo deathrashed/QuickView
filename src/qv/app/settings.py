@@ -71,6 +71,8 @@ def apply_settings(changes, staged_themes, *, shortcuts, startup, enable_access)
                 fm.atomic_write(target, json.dumps(staged_themes[theme_id]))
         if shortcuts is not None:
             fm.apply(*shortcuts, rollback=undo)
+        if enable_access:  # The login service forgets it; remember the consent.
+            changes = {**changes, "restore_accessibility": "on"}
         path = Path(config.CONFIG_FILE).resolve()
         if changes or not path.exists():
             with fm.replacing(path, undo):
@@ -1040,6 +1042,7 @@ class Settings(QDialog):
         self.field(form, "folder_sort", "Sort By")
         self.field(form, "show_hidden", "Show Hidden Files")
         self.field(form, "dim_hidden", "Dim Hidden Files")
+        self.field(form, "folders_first", "Folders First")
         self.field(form, "hover_previews", "Hover Previews")
         self.field(form, "folder_preview", "Selection Preview")
         self.section(page, "Folder Views")
@@ -1335,6 +1338,9 @@ class Settings(QDialog):
         page.addWidget(note("Drag the inspector divider or the panel’s bottom right corner. Remember Sizes keeps both widths and panel height by preview type for this session."))
         form = self.pairs(page, "Toolbar")
         self.field(form, "metadata", "Metadata")
+        self.field(form, "button_labels", "Button Labels",
+                   [("Icons", "icons"), ("Text", "text"), ("Icons and Text", "both")])
+        self.field(form, "breakdown_chart", "Breakdown Chart")
         self.field(form, "format_accents", "Format Accents")
         self.field(form, "show_icons", "Format Icons")
         self.field(form, "density", "Density")
@@ -1365,7 +1371,12 @@ class Settings(QDialog):
         entry(form, "reader_rules", "Preview Reader", "*.notes=markdown, AppConfig=json")
         entry(form, "view_rules", "Default View", "*.zip=Flat List, *.json=Tree")
         page.addWidget(note("Separate rules with commas. Exact filenames win over patterns. Readers include text, markdown, json, csv, archive, image and pdf. Use a view name from the preview toolbar."))
+        form = self.form(page, "Folder Listing")
+        entry(form, "folder_hide", "Hide Names", "*.tmp, node_modules, re:~.*")
+        entry(form, "folder_pin", "Pin Names", "README*, Makefile")
+        page.addWidget(note("Wildcards, or regular expressions after re:. Separate rules with commas."))
         form = self.form(page, "Privacy")
+        self.field(form, "folder_history", "Remember Folder Visits")
         entry(form, "sensitive_files", "Protected Files", "*.key, *.secret, credentials.*")
         entry(form, "trusted_projects", "Trusted Projects", "/home/me/project, /home/me/another")
         page.addWidget(note("Protected filenames block automatic file previews. Listing project roots restricts language servers to those exact repositories. Starting one still requires confirmation."))

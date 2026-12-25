@@ -133,23 +133,27 @@ class Preview(unittest.TestCase):
 
         self.w.panel.setFixedSize(680, 540)
         QApplication.processEvents()
-        buttons = view.bar.findChildren(QPushButton)
+        buttons = view.findChildren(QPushButton)
         for button in buttons:
+            if button.property("compact") or not button.isVisibleTo(view):
+                continue  # an icon needs no text room; hidden tabs wait in the dropdown
             self.assertGreaterEqual(
                 button.width(),
                 button.fontMetrics().horizontalAdvance(button.text()) + 4,
             )
         picker = next(
-            c for c in view.bar.findChildren(QComboBox) if c.accessibleName() == "Page"
+            c for c in view.findChildren(QComboBox) if c.accessibleName() == "Page"
         )
         self.w.panel.setFixedWidth(390)
+        view.bar.setFixedWidth(180)  # too narrow even for icon tabs
         QApplication.processEvents()
-        chooser = view.bar.findChild(QComboBox, "viewMode")
+        chooser = view.findChild(QComboBox, "viewMode")
         self.assertTrue(chooser.isVisible())
         view.activate_mode("Layers")
         self.assertEqual(chooser.currentText(), "Layers")
         self.assertEqual(view.body().currentWidget().item(0).text(), "L")
         self.w.panel.setFixedWidth(1100)
+        view.bar.setFixedWidth(1100)
         QApplication.processEvents()
         self.assertFalse(chooser.isVisible())
         self.assertEqual(view.current_mode, "Layers")

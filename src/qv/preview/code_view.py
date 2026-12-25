@@ -174,7 +174,7 @@ class CodeView(QPlainTextEdit):
 
     def _update_width(self, *_):
         right = 0 if self.minimap.isHidden() else self.minimap.width()
-        top = self.scope.height() if self.scope else 0
+        top = self.scope.height() if self.scope and not self.scope.isHidden() else 0
         self.setViewportMargins(self.gutter_width(), top, right, 0)
         self.minimap.update()
 
@@ -189,12 +189,15 @@ class CodeView(QPlainTextEdit):
         self.scope.setIndent(10)
         self.scope.setStyleSheet(f"color:{self.theme['text_soft']};background:{self.theme['bg_alt']}")
         self.scope.setAccessibleName("Current Scope")
-        self.scope.show()
-        self._update_width()
+        self.scope.hide()
 
         def update():
             line = self.firstVisibleBlock().blockNumber() + 1
-            self.scope.setText(" › ".join(name for first, last, name in ranges if first <= line <= last))
+            text = " › ".join(name for first, last, name in ranges if first <= line <= last)
+            self.scope.setText(text)
+            if self.scope.isHidden() == bool(text):  # no empty strip above line one
+                self.scope.setVisible(bool(text))
+                self._update_width()
 
         self.verticalScrollBar().valueChanged.connect(update)
         update()
@@ -207,6 +210,7 @@ class CodeView(QPlainTextEdit):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._update_width()
         cr = self.contentsRect()
         self.minimap.setGeometry(self.viewport().geometry().right() + 1, cr.top(),
                                  self.minimap.width(), cr.height())

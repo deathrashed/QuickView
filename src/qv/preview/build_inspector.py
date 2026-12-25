@@ -615,7 +615,7 @@ def _run_targets(window, shell, path, targets):
         answer = QMessageBox.question(
             window,
             "Run Make Target",
-            f"<p>Run this in your default terminal?</p><p><code>{html.escape(shown)}</code></p>"
+            f"<p>Run this in a terminal?</p><p><code>{html.escape(shown)}</code></p>"
             f"<p>Directory: <b>{html.escape(directory)}</b></p>"
             "<p>This runs outside the preview sandbox with your account’s permissions. "
             "The target’s recipe can do anything. Only run makefiles you trust.</p>",

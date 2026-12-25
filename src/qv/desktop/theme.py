@@ -157,6 +157,7 @@ QUICKLOOK = {
     "accent_text": "#1e1e1e",
     "active": AMBER,
     "ring": AMBER,
+    "tint": "#473c1f", "tint_line": "#866815",  # load() derives these from "active"
     "on_active": "#1e1e1e",
     "sel_text": "#f5f5f5",
     "sel_tree": "#3b3b3b",
@@ -402,9 +403,10 @@ def _base(name, palette) -> dict:
 
 def load(name, palette=None, accent="system", *, preview=False) -> dict:
     """Share selection and control colours across Settings and the preview."""
+    from PySide6.QtGui import QColor
+
     panel = _base(name, palette)
     if accent != "system":
-        from PySide6.QtGui import QColor
         colour = QColor(accent)
         if colour.isValid() and colour.name() == "#feb802":
             colour = QColor(AMBER)
@@ -419,6 +421,10 @@ def load(name, palette=None, accent="system", *, preview=False) -> dict:
                 panel.update(sel_tree=selection, sel_table=selection,
                              sel_text=accent_ink(selection, panel["text"]))
     panel["ring"] = readable(panel["active"], panel)
+    # A button that is hovered or switched on: a wash of the accent rather than a lighter grey.
+    wash = QColor(panel["active"])
+    panel["tint"] = _mix(QColor(panel["bg_alt"]), wash, 0.16).name()
+    panel["tint_line"] = _mix(QColor(panel["bg_alt"]), wash, 0.45).name()
     return panel
 
 
