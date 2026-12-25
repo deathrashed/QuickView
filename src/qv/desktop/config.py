@@ -44,6 +44,8 @@ CONFIG_FILE = os.path.join(CONFIG_DIR, "quickview.conf")
 _SETTINGS = {
     "highlighter": ("preview", str, "pygments", "QUICKVIEW_HIGHLIGHTER", None, None),
     "shiki_theme": ("preview", str, "auto", "QUICKVIEW_SHIKI_THEME", None, None),
+    "navigation_keys": ("keyboard", str, "left-right",
+                        "QUICKVIEW_NAVIGATION_KEYS", None, None),
     "code_style": ("preview", str, "one-dark", "QUICKVIEW_CODE_STYLE",
                    None, None),
     "book_theme": ("preview", str, "paper", "QUICKVIEW_BOOK_THEME",
@@ -203,6 +205,11 @@ image_renderer = auto
 raw_renderer = auto
 vector_renderer = auto
 
+[keyboard]
+# Arrow keys for previous / next file: left-right or up-down.
+# With up-down, scroll using the wheel, touchpad or Page Up / Page Down.
+navigation_keys = left-right
+
 [appearance]
 # breeze follows the desktop's Qt palette, including its accent colour.
 # quicklook keeps a fixed dark panel with the close button on the left.
@@ -266,6 +273,7 @@ _CHOICES = {
     "markdown_tables": ("striped", "grid", "simple"),
     "shiki_theme": ("auto", "github-dark", "github-light", "dracula",
                     "nord", "one-dark-pro", "dark-plus", "light-plus"),
+    "navigation_keys": ("left-right", "up-down"),
     "book_theme": ("paper", "sepia", "dark", "gruvbox-dark", "gruvbox-light"),
     # The panel's own colours. Same reasoning as book_theme: a typo here
     # would otherwise leave the window with no palette at all.

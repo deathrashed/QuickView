@@ -191,8 +191,8 @@ class Preview(unittest.TestCase):
         shell = self.media(True, [dict(type="video", width=1920, height=1080, fps=25),
                                   dict(type="audio"), dict(type="subtitle")],
                            chapters=[dict(title="Index", start=0)], duration=3660, format="Matroska")
-        self.w.resize(680, 560)
         self.w.show()
+        self.w.resize(680, 560)
         QTest.qWait(30)
         for button in shell.segmented.findChildren(QPushButton):
             self.assertTrue(button.isVisible())
@@ -218,8 +218,8 @@ class Preview(unittest.TestCase):
     def test_narrow_audio_chooser_tracks_delayed_lyrics_and_wide_buttons(self):
         (self.root / "song.lrc").write_text("[00:01.00]One")
         shell = self.media(False, [dict(type="audio")])
-        self.w.resize(340, 560)
         self.w.show()
+        self.w.resize(340, 560)
         QTest.qWait(20)
         picker = shell.bar.findChild(QComboBox, "viewMode")
         self.assertIsNotNone(picker)

@@ -19,7 +19,8 @@ Usage: quickview <file> [file ...]
 Keys:
   Space / Esc / Q   close the preview
   Left / Right      previous / next file (the selection if several files
-                    were passed, otherwise siblings in the same folder)
+                    were passed, otherwise siblings in the same folder);
+                    Up / Down instead when navigation_keys = up-down
   Enter             open the file in its default application
 
 A second invocation while a preview is open is forwarded to the running
@@ -80,7 +81,7 @@ from qv.rendering.renderers import (
 )
 
 from PySide6.QtCore import (
-    Qt, QUrl, QEvent, QPoint, QSize, QObject,
+    Qt, QUrl, QEvent, QPoint, QRect, QSize, QObject, QFileSystemWatcher,
     QThreadPool, QTimer, QFileInfo, QMimeDatabase, QStandardPaths, QSignalBlocker, Signal,
 )
 from PySide6.QtGui import (
@@ -323,7 +324,7 @@ PANEL_STYLE = Template("""
         QPlainTextEdit {
             background-color: $bg; color: $text_dim;
             border: none; padding: 8px 14px;
-            font-family: monospace; font-size: 12px;
+            font-family: monospace;
         }
         QLabel { color: $text_dim; }
         QDialog { background: $bg; color: $text; }
@@ -788,6 +789,10 @@ class QuickView(QWidget):
         self._applied_settings = SETTINGS
         self.theme_name = SETTINGS["panel_theme"]
         self._system_icons = primary._system_icons if primary else QIcon.themeName()
+        # kdeglobals stands in for the desktop only when no platform theme
+        # gave Qt a palette; otherwise it would override Kvantum or qt6ct.
+        self._read_kdeglobals = (self.theme_name == "breeze"
+                                 and not theme.qt_follows_desktop())
         self._resolve_theme()
         self.mime_db = QMimeDatabase()
         self.icon_provider = QFileIconProvider()
@@ -806,12 +811,13 @@ class QuickView(QWidget):
         self._pdf_gen = None  # token invalidating in-flight page appends
         self._pdf_labels = []  # one placeholder per page of the open PDF
         self._pdf_overlays = []  # a MatchOverlay per page, for find results
-        self._find_bar = None    # the Ctrl+F row, while a PDF is showing
-        self._find_scroll = None  # the page column's QScrollArea
+        self._find_bar = None    # the Ctrl+F row, while the preview has one
+        self._find_scroll = None  # the page column's QScrollArea, 
         self._find_path = None   # the document find is currently bound to
         self._find_op = None     # which search op that document needs
-        self._find_hits = []     # [[page, x, y, w, h], ...] for the query
+        self._find_hits = []     # page rectangles
         self._find_of = None     # the query _find_hits belongs to
+        self._find_capped = False  # there were more hits than are kept
         self._find_loose = False  # hits came from the spaces-ignored pass
         self._find_at = -1       # index into _find_hits
         self._find_page_w = 0    # pixel width the hits were computed for
@@ -870,6 +876,26 @@ class QuickView(QWidget):
         self._panel_size = QSize(520 + 48, 320 + 56 + 40)
         self._fullscreen = False
         self._panel_pos = None  # None = centred; a point once dragged
+        self._overlay_handle = None
+        self._overlay_screen = None
+        self._overlay_fit_timer = QTimer(self)
+        self._overlay_fit_timer.setSingleShot(True)
+        self._overlay_fit_timer.timeout.connect(self._fit_after_screen_change)
+        self._placement_pending = False
+        self._placement_generation = 0
+        self._placement_frame_generation = None
+        self._placement_finish_generation = None
+        self._pending_preview = None
+        self._pending_options = {}
+        self._placement_frame_timer = QTimer(self)
+        self._placement_frame_timer.setSingleShot(True)
+        self._placement_frame_timer.timeout.connect(self._request_placement_frame)
+        self._placement_finish_timer = QTimer(self)
+        self._placement_finish_timer.setSingleShot(True)
+        self._placement_finish_timer.timeout.connect(self._finish_placement)
+        self._placement_fallback_timer = QTimer(self)
+        self._placement_fallback_timer.setSingleShot(True)
+        self._placement_fallback_timer.timeout.connect(self._reveal_without_ack)
 
         self.titlebar = TitleBar(self)
         self.toast = views.Toast(self.panel)
@@ -922,6 +948,8 @@ class QuickView(QWidget):
                 (Qt.Key_Backspace, self.go_back),
             )
         ]
+        self._page_keys = [sc for sc in self._nav_shortcuts
+                           if sc.key() in (QKeySequence(Qt.Key_Left), QKeySequence(Qt.Key_Right))]
         self._goto_key = QShortcut(QKeySequence(config.secondary_key(SETTINGS, "Ctrl+G")), self, activated=lambda: developer.go_to(self))
         self._actions_key = QShortcut(QKeySequence(config.secondary_key(SETTINGS, "Ctrl+K")), self, activated=self.show_actions)
         self._menu_key = QShortcut(QKeySequence(Qt.Key_Menu), self, activated=self.show_options_menu)
@@ -930,6 +958,102 @@ class QuickView(QWidget):
             QKeySequence(Qt.CTRL | Qt.Key_Q), self,
             activated=self._quit,
         )
+        # With a desktop plugin, a scheme change reaches the window as an
+        # ApplicationPaletteChange (see event()); only kdeglobals needs a watch.
+        self._scheme_watcher = None
+        if self._read_kdeglobals:
+            self._watch_colour_scheme()
+
+    def _desktop_palette(self):
+        palette = QApplication.palette()
+        if self._read_kdeglobals:
+            palette = theme.desktop_palette(palette)
+        return palette
+
+    def _watch_colour_scheme(self):
+        # Watch the directory too: KDE commonly replaces kdeglobals with a
+        # rename, which removes a watch on the old file's inode.
+        self._scheme_path = theme.kdeglobals_path()
+        self._scheme_watcher = QFileSystemWatcher(self)
+        self._scheme_timer = QTimer(self)
+        self._scheme_timer.setSingleShot(True)
+        self._scheme_timer.setInterval(100)
+        self._scheme_timer.timeout.connect(self._scheme_file_settled)
+        self._scheme_watcher.fileChanged.connect(self._schedule_theme_refresh)
+        self._scheme_watcher.directoryChanged.connect(self._schedule_theme_refresh)
+        self._watch_scheme_paths()
+        self._scheme_sig = self._scheme_stat()
+        self._refresh_theme()
+
+    def _watch_scheme_paths(self):
+        # Re-added after kdeglobals is replaced, since the watch went with
+        # the old file. Called only when the file moved, not per preview, so
+        # a watch the system refuses is not retried on every Space.
+        watched = self._scheme_watcher.files() + self._scheme_watcher.directories()
+        for path in (os.path.dirname(self._scheme_path), self._scheme_path):
+            if os.path.exists(path) and path not in watched:
+                self._scheme_watcher.addPath(path)
+
+    def _schedule_theme_refresh(self, _path):
+        # Not restarted while pending: another app saving in ~/.config more
+        # often than every 100 ms would otherwise hold the refresh off.
+        if not self._scheme_timer.isActive():
+            self._scheme_timer.start()
+
+    def _scheme_stat(self):
+        try:
+            st = os.stat(self._scheme_path)
+        except OSError:
+            return None
+        return (st.st_ino, st.st_mtime_ns, st.st_size)
+
+    def _scheme_file_settled(self):
+        # The directory watch fires whenever any app saves its settings in
+        # ~/.config. Re-read kdeglobals only when it is the file that moved:
+        # a replacement changes the inode, an edit the mtime or size. Only
+        # this path checks; a palette change or a new preview still refreshes.
+        sig = self._scheme_stat()
+        if sig == self._scheme_sig:
+            return
+        self._scheme_sig = sig
+        self._watch_scheme_paths()
+        self._refresh_theme()
+
+    def _set_theme_style(self, widget, template):
+        # Retain the template on the widget so open previews can be repainted
+        # without replacing content or losing the selection/scroll position.
+        widget.setProperty("quickviewThemeStyle", template.template)
+        widget.setStyleSheet(template.substitute(self.theme))
+
+    def _refresh_theme(self):
+        if self.theme_name != "breeze":
+            return
+        previous = self.theme
+        self._resolve_theme()
+        values = self.theme
+        if values == previous:
+            return
+        self.titlebar.place_controls()
+        self._style_panel()
+        for widget in self.findChildren(QWidget):
+            template = widget.property("quickviewThemeStyle")
+            if template:
+                widget.setStyleSheet(Template(template).substitute(values))
+        if self._toc_sidebar is not None:
+            tree = self._toc_sidebar.findChild(QTreeWidget)
+            if tree is not None:
+                def repaint_numbers(item):
+                    item.setForeground(1, QColor(values["text_muted"]))
+                    for i in range(item.childCount()):
+                        repaint_numbers(item.child(i))
+                repaint_numbers(tree.invisibleRootItem())
+        for table in self.findChildren(QTableWidget):
+            if table.property("quickviewHeaderRow"):
+                for col in range(table.columnCount()):
+                    item = table.item(0, col)
+                    if item is not None:
+                        item.setForeground(QColor(values["text_bright"]))
+                        item.setBackground(QColor(values["surface_head"]))
 
     def _escape(self):
         peek = self.panel.findChild(navigation.FolderPeek) if self.current_kind == "folder" else None
@@ -1061,6 +1185,20 @@ class QuickView(QWidget):
         return moved
 
     def eventFilter(self, obj, event):
+        if obj is self._overlay_handle:
+            if (event.type() == QEvent.Expose and self._placement_pending
+                    and obj.isExposed()):
+                self.update()  # Paint a transparent frame, not a timed guess.
+            elif event.type() == QEvent.UpdateRequest:
+                generation = self._placement_frame_generation
+                self._placement_frame_generation = None
+                if self._placement_pending and generation == self._placement_generation:
+                    # Deliver pending output/configure events before deciding
+                    # whether the acknowledged frame still matches placement.
+                    self._placement_finish_generation = generation
+                    self._placement_finish_timer.start(0)
+                elif self._placement_pending and generation is not None:
+                    self.update()  # An old frame cannot release a new preview.
         # Clicking the already focused control doesn't cause a Qt focus change.
         if event.type() == QEvent.MouseButtonPress:
             self.setAttribute(Qt.WA_KeyboardFocusChange, False)
@@ -1197,6 +1335,19 @@ class QuickView(QWidget):
         self.clear_content()
         self._drop_members()
         self.hide()
+        self._placement_generation += 1
+        self._placement_frame_timer.stop()
+        self._placement_finish_timer.stop()
+        self._placement_fallback_timer.stop()
+        self._placement_frame_generation = None
+        self._placement_finish_generation = None
+        self._pending_preview = None
+        self._placement_pending = False
+        self.panel.show()
+        if QGuiApplication.platformName().startswith("wayland"):
+            # Deferred: dismiss() can run inside this window's own event
+            # (the close button's click), and destroying it there crashes.
+            QTimer.singleShot(0, self._drop_native_window)
         if self._primary:
             if getattr(self._primary, 'scratchpad', None) is self:
                 self._primary.scratchpad = None
@@ -1207,6 +1358,16 @@ class QuickView(QWidget):
             self.deleteLater()
         if SETTINGS["position"] == "centre":
             self._panel_pos = None
+
+    def _drop_native_window(self):
+        """Clear native output state between previews, keeping workers
+        and the decoded-image cache resident."""
+        if self.isVisible():
+            return  # a new preview opened before this ran
+        self.destroy()
+        self._overlay_handle = None
+        self._overlay_screen = None
+        self._overlay_fit_timer.stop()
 
     def closeEvent(self, event):
         event.ignore()
@@ -1241,22 +1402,16 @@ class QuickView(QWidget):
         # __init__ would keep the scheme that happened to be set at login.
         # Only breeze reads the palette, so only breeze has to be redone.
         if (event.type() == QEvent.ApplicationPaletteChange
-                and getattr(self, "theme_name", None) == "breeze"):
-            self._resolve_theme()
-            self.titlebar.place_controls()
-            # The panel only. Content widgets carry stylesheets built when
-            # the preview was made, and the sole way to recolour those is to
-            # re-render, which would lose the scroll position, the PDF page,
-            # the EPUB chapter. A preview lasts seconds and nobody reaches
-            # System Settings past it — the next one is built from the new
-            # palette anyway.
-            self._style_panel()
+                and getattr(self, "theme_name", None) == "breeze"
+                and hasattr(self, "content")):
+            self._refresh_theme()
         return super().event(event)
 
     # ---------------------------------------------------------------- helpers
 
     def screen_avail(self) -> QSize:
-        screen = self.screen() or QGuiApplication.primaryScreen()
+        screen = (self._overlay_screen or self.screen()
+                  or QGuiApplication.primaryScreen())
         return screen.availableGeometry().size()
 
     def page_scale(self) -> float:
@@ -1298,11 +1453,142 @@ class QuickView(QWidget):
             avail.width(), avail.height(),
         )
 
-    def fit_overlay(self):
-        """Cover the work area. Only the size lands on Wayland; that is
-        enough, because the panel is centred against the screen below."""
-        screen = self.screen() or QGuiApplication.primaryScreen()
-        self.setGeometry(screen.availableGeometry())
+    def fit_overlay(self, screen=None):
+        """Size the overlay using local dimensions on Wayland."""
+        screen = (screen or self._overlay_screen or self.screen()
+                  or QGuiApplication.primaryScreen())
+        area = screen.availableGeometry()
+        if QGuiApplication.platformName().startswith("wayland"):
+            self.resize(area.size())
+            handle = self.windowHandle()
+            if handle is not None and handle.size() != area.size():
+                handle.resize(area.size())
+        else:
+            self.setGeometry(area)
+        self._place_panel()
+
+    def _schedule_overlay_fit(self, screen):
+        self._overlay_screen = screen
+        if (QGuiApplication.platformName().startswith("wayland")
+                and self.isVisible() and not self._placement_pending and self.current_path):
+            # An already open document also needs its renderer/layout to use
+            # the new output, rather than just resizing its outer overlay.
+            self._pending_preview = self.current_path
+            self.clear_content()
+        self._begin_overlay_placement()
+        self._overlay_fit_timer.start(0)
+
+    def _begin_overlay_placement(self):
+        if QGuiApplication.platformName().startswith("wayland"):
+            self._placement_pending = True
+            self._placement_generation += 1
+            self._placement_frame_timer.stop()
+            self._placement_finish_timer.stop()
+            self._placement_finish_generation = None
+            # Keep any outstanding update's generation until it arrives:
+            # QWindow coalesces requests, so an old acknowledgement must be
+            # consumed before requesting the new placement frame.
+            self.panel.hide()
+            self._apply_mask()
+            self._placement_fallback_timer.start(300)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._placement_pending and self._placement_frame_generation is None:
+            # Queue after this transparent paint is flushed. On Wayland,
+            # requestUpdate is paced by that buffer's compositor callback.
+            if not self._placement_frame_timer.isActive():
+                self._placement_frame_timer.start(0)
+
+    def _request_placement_frame(self):
+        handle = self.windowHandle()
+        if (not self._placement_pending or not self.isVisible()
+                or handle is None or not handle.isExposed()
+                or self._overlay_fit_timer.isActive()
+                or self._placement_frame_generation is not None):
+            return
+        self._placement_frame_generation = self._placement_generation
+        handle.requestUpdate()
+
+    def _finish_placement(self):
+        generation = self._placement_finish_generation
+        self._placement_finish_generation = None
+        if (not self._placement_pending or not self.isVisible()
+                or generation != self._placement_generation):
+            return
+        handle = self.windowHandle()
+        if handle is None or not handle.isExposed() or self._overlay_fit_timer.isActive():
+            return
+        screen = self._overlay_screen or handle.screen()
+        area = screen.availableGeometry()
+        if handle.size() != area.size() or self.size() != area.size():
+            self.fit_overlay(screen)
+            self.update()  # Confirm the corrected geometry with a fresh frame.
+            return
+        self._overlay_screen = screen
+        path = self._pending_preview
+        if path is not None:
+            self._build_deferred(path)
+            if (generation != self._placement_generation
+                    or self._pending_preview != path or not self.isVisible()):
+                if self._placement_pending and self.isVisible():
+                    self.update()
+                return
+            self._pending_preview = None
+        self._place_panel()
+        self._placement_frame_timer.stop()
+        self._placement_pending = False
+        self.panel.show()
+        self._apply_mask()
+
+    def _build_deferred(self, path: str):
+        # Runs from a timer with the window already mapped and focused: an
+        # exception here would leave it invisible, so show an error card.
+        try:
+            self._build_preview(path, **self._pending_options)
+        except Exception:
+            log.exception("preview failed: %s", path)
+            self.clear_content()
+            self.show_message("Could not preview this file.")
+
+    def _reveal_without_ack(self):
+        # shortcut: reveals even if placement may be off; fires only when the
+        # compositor never acknowledges a frame, so the preview cannot stay hidden.
+        if not self._placement_pending or not self.isVisible():
+            return
+        log.debug("no frame acknowledgement after 300 ms; revealing anyway")
+        self._placement_frame_timer.stop()
+        self._placement_finish_timer.stop()
+        self._placement_pending = False
+        path, self._pending_preview = self._pending_preview, None
+        if path is not None:
+            self._build_deferred(path)
+        self._place_panel()
+        self.panel.show()
+        self._apply_mask()
+
+    def _fit_after_screen_change(self):
+        # Qt reports the output after mapping. Remap with the final size
+        # already established, so the compositor centers that size rather
+        # than retaining the old output's initial placement.
+        remap = (self.isVisible()
+                 and QGuiApplication.platformName().startswith("wayland"))
+        if remap:
+            self.hide()
+        self.fit_overlay()
+        if remap:
+            self.show()
+            self.raise_()
+            self.activateWindow()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        handle = self.windowHandle()
+        if handle is not None and handle is not self._overlay_handle:
+            handle.screenChanged.connect(self._schedule_overlay_fit)
+            handle.installEventFilter(self)
+            self._overlay_handle = handle
+        self.fit_overlay()
 
     @property
     def _pinned(self):
@@ -1371,6 +1657,11 @@ class QuickView(QWidget):
         handle = self.windowHandle()
         if handle is None:
             return  # not created yet; _place_panel runs again after show()
+        if self._placement_pending:
+            # Keep the transparent placement window from intercepting clicks.
+            # An empty QRegion would instead reset the native input mask.
+            handle.setMask(QRegion(QRect(-1, -1, 1, 1)))
+            return
         left, top, right, bottom = self._margins
         # QWindow.setMask(), not QWidget.setMask(): the widget one clips
         # painting as well as input, so shrinking it left the previous,
@@ -1388,20 +1679,19 @@ class QuickView(QWidget):
         self.update()     # repaint the whole overlay, stale frame included
 
     def center_panel(self):
-        """Centre the panel on the screen itself and forget any drag.
+        """Centre within the overlay and forget any drag.
 
-        Centred in global coordinates, not in the overlay: a compositor
-        that puts the overlay somewhere other than the work-area origin
-        then still leaves the panel dead centre on screen.
+        The compositor places the work-area-sized overlay. Wayland can
+        report its global position as (0, 0), so mapping a screen's global
+        centre back into the window is unreliable on secondary outputs,
+        especially those to the left of or above the primary screen.
         """
         self._panel_pos = None
-        screen = self.screen() or QGuiApplication.primaryScreen()
-        geo = screen.availableGeometry()
         target = QPoint(
-            geo.x() + (geo.width() - self.panel.width()) // 2,
-            geo.y() + (geo.height() - self.panel.height()) // 2,
+            (self.width() - self.panel.width()) // 2,
+            (self.height() - self.panel.height()) // 2,
         )
-        self.panel.move(self._clamped(self.mapFromGlobal(target)))
+        self.panel.move(self._clamped(target))
 
     def move_panel(self, pos):
         """Move the panel within the overlay (a titlebar drag)."""
@@ -1561,7 +1851,9 @@ class QuickView(QWidget):
                 menu.exec(button.mapToGlobal(QPoint(0, button.height())))
                 menu.deleteLater()
                 return
-            if QDesktopServices.openUrl(QUrl.fromLocalFile(self.current_path)):
+            if QDesktopServices.openUrl(
+                    QUrl(self.current_path) if ipc.is_remote_url(self.current_path)
+                    else QUrl.fromLocalFile(self.current_path)):
                 self._keep_member(self.current_path)
                 self.dismiss("opened externally")
 
@@ -1695,16 +1987,47 @@ class QuickView(QWidget):
         self._lock_panel_size = False
         self._folder_back.clear()
         self._folder_select = None
-        self.selection = [os.path.abspath(p) for p in paths]
+        # A stat, not a parse: catches a scheme change the watch missed
+        # without reading kdeglobals on every file switch. A desktop plugin
+        # delivers its changes as events and needs nothing here.
+        if self._scheme_watcher is not None:
+            self._scheme_file_settled()
+        self.selection = [
+            p if ipc.is_remote_url(p) else os.path.abspath(p)
+            for p in resolve_remote_urls([os.fspath(p) for p in paths])
+        ]
         self.sel_index = max(0, min(index, len(self.selection) - 1))
         self.setAttribute(Qt.WA_ShowWithoutActivating, not activate)
         self.show_file(self.selection[self.sel_index], compare=len(self.selection) == 2, activate=activate)
 
-    def show_file(self, path: str, *, activate=True, failed_reader=None, compare=False, apply_view_rule=True,
-                  reveal_har=False):
+    def show_file(self, path: str, *, activate=True, **options):
         if self._editor:
             return
-        path = os.path.abspath(path)
+        path = os.fspath(path)
+        if not ipc.is_remote_url(path):
+            path = os.path.abspath(path)
+        if (QGuiApplication.platformName().startswith("wayland")
+                and (not self.isVisible() or self._placement_pending)):
+            self.current_path = path  # A second invocation can still dismiss it.
+            self._pending_preview, self._pending_options = path, options
+            self.clear_content()
+            self.set_title(os.path.basename(path) or path)
+            if not self._placement_pending:
+                self._begin_overlay_placement()
+        else:
+            self._build_preview(path, **options)
+        if not self._fullscreen:
+            self.fit_overlay()
+        self.show()
+        if activate:
+            self.raise_()
+            self.activateWindow()
+
+    def _build_preview(self, path: str, *, failed_reader=None, compare=False, apply_view_rule=True,
+                       reveal_har=False):
+        remote = ipc.is_remote_url(path)
+        if not remote:
+            path = os.path.abspath(path)
         if self._scratch_path and path != self._scratch_path:
             self._scratch_path = None
             self._primary.scratchpad = None
@@ -1783,7 +2106,14 @@ class QuickView(QWidget):
             if default in ("source", self.RENDERED_MODES[kind].casefold()):
                 self._showing_source = default == "source"
                 self._preferred_view = None
-        if kind == "protected":
+        if remote:
+            # Only reached when kio-fuse is missing or could not mount it;
+            # the log has kio-fuse's own reason.
+            self.show_message(
+                f"Cannot open a network location:\n{path}\n\n"
+                "The share may be unreachable, or kio-fuse is not installed."
+            )
+        elif kind == "protected":
             self.show_message("Contents hidden because this .key file may contain a private key."
                               if mime else "Preview hidden by Protected Files in Settings → File Rules.")
         elif kind == "compare":
@@ -1847,19 +2177,6 @@ class QuickView(QWidget):
             if kind == "other" and (tool := LEGACY_READERS.get(os.path.splitext(path)[1].lower())):
                 self._outcome.unavailable(tool, craft.renderer(path, SETTINGS))
             self.show_fallback(path, mime)
-
-        # Transparent overlay the size of the work area, with the panel
-        # centred inside it: the one way to put a preview at a chosen spot
-        # under Wayland, which ignores move() outright. Deliberately *not*
-        # fullscreen — KWin lowers an inactive fullscreen window below the
-        # focused one, so a preview raised without an activation token
-        # (from the daemon, not a click) would vanish behind other windows.
-        if not self._fullscreen:
-            self.fit_overlay()
-        self.show()
-        if activate:
-            self.raise_()
-            self.activateWindow()
 
     def classify(self, path: str) -> tuple:
         """(kind, mime) for a path: which viewer it goes to.
@@ -2032,6 +2349,8 @@ class QuickView(QWidget):
         self.set_panel_size(520, 320)
 
     def image_fit_box(self) -> tuple:
+        # Placement is confirmed before decoding, so use this output's
+        # bounds without combining dimensions from different monitors.
         avail = self.screen_avail()
         return int(avail.width() * 0.85) - 48, int(avail.height() * 0.85) - 96
 
@@ -2573,7 +2892,7 @@ class QuickView(QWidget):
             label = QLabel()
             label.setFixedSize(w, h)
             # An unfilled page, before its render arrives.
-            label.setStyleSheet(f"background: {self.theme['surface_alt']};")
+            self._set_theme_style(label, Template("background: $surface_alt;"))
             lay.addWidget(label, 0, Qt.AlignHCenter)
             self._pdf_labels.append(label)
             overlay = MatchOverlay(label)
@@ -2583,7 +2902,7 @@ class QuickView(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
-        scroll.setStyleSheet(f"background: {self.theme['bg']};")
+        self._set_theme_style(scroll, Template("background: $bg;"))
         scroll.setWidget(col)
         # Wrapper so the find row can sit above the pages and scroll with
         # neither of them, and the contents sidebar beside both.
@@ -3734,7 +4053,7 @@ class QuickView(QWidget):
         tree.itemActivated.connect(self._toc_clicked)
 
         panel = QWidget()
-        panel.setStyleSheet(self.TOC_STYLE.substitute(self.theme))
+        self._set_theme_style(panel, self.TOC_STYLE)
         panel.setFixedWidth(TOC_WIDTH)
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -3807,9 +4126,13 @@ class QuickView(QWidget):
 
     def _sync_vertical_keys(self):
         on = self._nav_shortcuts[0].isEnabled()
+        updown = SETTINGS["navigation_keys"] == "up-down"
+        keys = (Qt.Key_Up, Qt.Key_Down) if updown else (Qt.Key_Left, Qt.Key_Right)
+        for sc, key in zip(self._page_keys, keys):
+            sc.setKey(QKeySequence(key))
         interactive = self.current_kind in ("folder", "archive", "csv", "json", "sheets", "extra", "plist", "compare")
         for sc in self._vertical_keys:
-            sc.setEnabled(on and (self._dolphin is not None or not interactive))
+            sc.setEnabled(on and not updown and (self._dolphin is not None or not interactive))
 
     def _search_target(self):
         if self._shell:
@@ -3868,12 +4191,12 @@ class QuickView(QWidget):
         self._find_input.setClearButtonEnabled(True)
         self._find_input.setPlaceholderText("Find in document…")
         self._find_input.setAccessibleName("Find in Document")
-        self._find_input.setStyleSheet(
-            "QLineEdit {{ background:{surface_alt}; color:{text};"
-            " border:1px solid {input_border}; border-radius:{radius_btn};"
-            " padding:5px 8px; }}"
-            "QLineEdit:focus {{ border-color:{ring}; }}".format(**self.theme)
-        )
+        self._set_theme_style(self._find_input, Template(
+            "QLineEdit { background:$surface_alt; color:$text;"
+            " border:1px solid $input_border; border-radius:$radius_btn;"
+            " padding:5px 8px; }"
+            "QLineEdit:focus { border-color:$ring; }"
+        ))
         # The nav shortcuts are single keys and outrank this field's own key
         # events, so they are off precisely while it holds focus.
         self._find_input.focusInEvent = self._wrap_focus(
@@ -3887,7 +4210,7 @@ class QuickView(QWidget):
             self._find_input.keyPressEvent
         )
         self._find_label = QLabel("")
-        self._find_label.setStyleSheet(f"color:{self.theme['text_faint']};")
+        self._set_theme_style(self._find_label, Template("color:$text_faint;"))
         prev_btn = action_ui.FramedButton(radius=4)
         next_btn = action_ui.FramedButton(radius=4)
         close_btn = action_ui.FramedButton(radius=4)
@@ -3901,13 +4224,12 @@ class QuickView(QWidget):
             b.setIcon(theme.icon(icon_name, self.theme["text"]))
             b.setIconSize(QSize(14, 14))
             b.setFixedSize(26, 26)
-            b.setStyleSheet(
-                "QPushButton {{ background:{surface_alt}; color:{text};"
-                " border:1px solid {input_border};"
-                " border-radius:{radius_btn}; padding:0; }}"
-                "QPushButton:hover {{ background:{input_hover}; }}"
-                .format(**self.theme)
-            )
+            self._set_theme_style(b, Template(
+                "QPushButton { background:$surface_alt; color:$text;"
+                " border:1px solid $input_border;"
+                " border-radius:$radius_btn; padding:0; }"
+                "QPushButton:hover { background:$input_hover; }"
+            ))
             b.setFocusPolicy(Qt.NoFocus)  # never steal focus from the field
             b.clicked.connect(fn)
         row.addWidget(self._find_input, 1)
@@ -3998,12 +4320,14 @@ class QuickView(QWidget):
             job["theme"] = BOOK_THEME
         self._find_request.start(self._find_path, job, on_frame, on_done)
 
-    def _update_find_label(self, capped: bool = False, loose: bool = None):
+    def _update_find_label(self, capped: bool = None, loose: bool = None):
         if not self._find_hits:
             return
+        if capped is not None:
+            self._find_capped = capped
         if loose is not None:
             self._find_loose = loose
-        total = f"{len(self._find_hits)}{'+' if capped else ''}"
+        total = f"{len(self._find_hits)}{'+' if self._find_capped else ''}"
         # "≈" means the exact phrase was not in the text layer and the hits
         # come from the spaces-ignored fallback — the reader should know the
         # match is the renderer's best guess, not a literal one.
@@ -4087,6 +4411,9 @@ class QuickView(QWidget):
             if overlay is not None:
                 overlay.setGeometry(0, 0, size.width(), size.height())
         label.setPixmap(QPixmap.fromImage(img))
+        # The placeholder's template goes too, or the next scheme change
+        # would paint the grey back behind a rendered page.
+        label.setProperty("quickviewThemeStyle", None)
         label.setStyleSheet("")
         if self.current_kind in ("office", "pdf") and self._shell:
             grid = self._shell.findChild(QListWidget, "slideGrid")
@@ -7591,13 +7918,13 @@ class QuickView(QWidget):
         lay = QVBoxLayout(wrap)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
-        wrap.setStyleSheet(self.SHEET_STYLE.substitute(self.theme))
+        self._set_theme_style(wrap, self.SHEET_STYLE)
 
         status = QLabel()
-        status.setStyleSheet(
-            "color:{text_status}; font-size:11px; padding:5px 12px;"
-            "background-color:{bg};".format(**self.theme)
-        )
+        self._set_theme_style(status, Template(
+            "color:$text_status; font-size:11px; padding:5px 12px;"
+            "background-color:$bg;"
+        ))
 
         widths = []
         if len(sheets) == 1:
@@ -7678,6 +8005,7 @@ class QuickView(QWidget):
         table.verticalHeader().setDefaultSectionSize(24)
 
         header_row = self._looks_like_header(rows)
+        table.setProperty("quickviewHeaderRow", header_row)
         bold = QFont()
         bold.setBold(True)
         for r, row in enumerate(rows):
@@ -7825,6 +8153,39 @@ def valid_workbook(book) -> bool:
     return True
 
 
+def resolve_remote_urls(paths: list) -> list:
+    """Map smb://, sftp://… URLs to local paths through kio-fuse.
+
+    The service menu asks KIO for local files (%F), so Dolphin normally
+    does this itself; this covers a stale service menu from an older
+    install and `quickview smb://…` from a terminal. A URL kio-fuse cannot
+    mount is left as is, and show_file() explains why it cannot open.
+    """
+    if not any(ipc.is_remote_url(p) for p in paths):
+        return paths
+    from PySide6.QtDBus import QDBusConnection, QDBusInterface
+
+    vfs = QDBusInterface(
+        "org.kde.KIOFuse", "/org/kde/KIOFuse", "org.kde.KIOFuse.VFS",
+        QDBusConnection.sessionBus(),
+    )
+    # The call blocks the UI, and a host that drops packets would otherwise
+    # hold it for D-Bus's 25 s default.
+    vfs.setTimeout(10000)
+    out = []
+    for p in paths:
+        if ipc.is_remote_url(p) and vfs.isValid():
+            reply = vfs.call("mountUrl", p)
+            args = reply.arguments()
+            if args and isinstance(args[0], str) and args[0].startswith("/"):
+                p = args[0]
+            else:
+                log.warning("kio-fuse could not mount %s: %s",
+                            p, reply.errorMessage())
+        out.append(p)
+    return out
+
+
 def connect_to_daemon() -> QLocalSocket | None:
     sock = QLocalSocket()
     sock.connectToServer(SOCKET_PATH)
@@ -7970,7 +8331,7 @@ def main():
             if buf == ipc.SCRATCHPAD:
                 viewer.open_scratchpad()
                 return
-            new_paths = ipc.decode_request(bytes(buf))
+            new_paths = resolve_remote_urls(ipc.decode_request(bytes(buf)))
             if not new_paths:
                 return
             if (

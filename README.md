@@ -517,6 +517,8 @@ Choose **Edit Inline** to change the source of a [supported text file](docs/guid
 | F11 | Toggle fullscreen |
 | Ctrl+Q | Quit the background service |
 
+To move between files with **Up** and **Down** instead of **Left** and **Right**, set `navigation_keys = up-down` under `[keyboard]` in the settings file, then restart the service. Files on network shares (`smb://`, `sftp://`) need `kio-fuse`.
+
 </details>
 
 <a name="setup-and-preferences"></a>

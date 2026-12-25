@@ -122,6 +122,23 @@ project has no version tags yet, so entries are dated.
   in its deferred error callback (Python unbinds an `except` variable when
   the block ends) and never finished, leaving "Loading preview…" up.
 
+## 2026-12-10
+
+Merged from [MustaphaAlioglou/QuickView](https://github.com/MustaphaAlioglou/QuickView).
+
+### Added
+
+- Previews of files on network shares, through kio-fuse.
+- `[keyboard] navigation_keys = up-down` to move between files with Up and Down.
+
+### Fixed
+
+- The preview is placed correctly on monitors with different sizes and positions.
+- Breeze follows colour scheme changes without a restart.
+- YAML files are highlighted again.
+
+Its Ctrl+scroll zoom for text previews is not included; code text size is a setting.
+
 ## 2026-10-07
 
 ### Added

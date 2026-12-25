@@ -18,6 +18,8 @@ the failure a test should catch instead.
 import os
 import sys
 from pathlib import Path
+import tempfile
+from unittest.mock import patch
 import unittest
 
 if not __package__:
@@ -171,7 +173,18 @@ class BuildsWindows:
     TestCase: subclassing a TestCase to reach a helper re-runs every test
     it declares."""
 
-    def build(self, name):
+    def build(self, name, scheme_path=None, follows_desktop=False):
+        if scheme_path is None:
+            directory = tempfile.TemporaryDirectory()
+            self.addCleanup(directory.cleanup)
+            scheme_path = os.path.join(directory.name, "kdeglobals")
+        # Pinned, not detected: on a Plasma machine the answer would depend
+        # on which Qt plugins the test run happened to load.
+        for target, value in (("kdeglobals_path", scheme_path),
+                              ("qt_follows_desktop", follows_desktop)):
+            mock = patch.object(theme, target, return_value=value)
+            mock.start()
+            self.addCleanup(mock.stop)
         original = quickview.SETTINGS["panel_theme"]
         quickview.SETTINGS["panel_theme"] = name
         try:
@@ -448,6 +461,149 @@ class IconThemes(BuildsWindows, unittest.TestCase):
         window = self.build("breeze")
         for name, folder in (("docs", True), ("unusual.qvunknown", False)):
             self.assertFalse(window._file_icon(name, folder).pixmap(24).isNull())
+
+
+class SavedDesktopScheme(BuildsWindows, unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory()
+        self.addCleanup(self.directory.cleanup)
+        self.path = os.path.join(self.directory.name, "kdeglobals")
+
+    def write_scheme(self, dark, atomic=False):
+        path = self.path + ".new" if atomic else self.path
+        bg, text = ("32,35,38", "252,252,252") if dark else ("239,240,241", "35,38,41")
+        with open(path, "w") as out:
+            out.write(f"[Colors:Window]\nBackgroundNormal={bg}\nForegroundNormal={text}\n"
+                      f"ForegroundInactive=127,128,129\n"
+                      f"[Colors:View]\nBackgroundNormal={bg}\nForegroundNormal={text}\n"
+                      f"[Colors:Button]\nBackgroundNormal={bg}\nForegroundNormal={text}\n")
+        if atomic:
+            os.replace(path, self.path)
+
+    def wait_for_background(self, window, expected):
+        from PySide6.QtTest import QTest
+        for _ in range(100):
+            QTest.qWait(20)
+            if window.theme["bg"] == expected:
+                return
+        self.assertEqual(window.theme["bg"], expected)
+
+    def test_starts_with_saved_dark_colours_even_with_a_light_qt_palette(self):
+        self.write_scheme(True)
+        window = self.build("breeze", self.path)
+        self.assertEqual(window.theme["bg"], "#202326")
+        self.assertEqual(window.theme["text"], "#fcfcfc")
+
+    def test_watches_repeated_atomic_replacements_while_hidden(self):
+        self.write_scheme(True)
+        window = self.build("breeze", self.path)
+        for dark, expected in ((False, "#eff0f1"), (True, "#202326"), (False, "#eff0f1")):
+            self.write_scheme(dark, atomic=True)
+            self.wait_for_background(window, expected)
+        self.assertFalse(window.isVisible())
+
+    def test_other_files_in_the_folder_do_not_reread_the_scheme(self):
+        from PySide6.QtTest import QTest
+        self.write_scheme(True)
+        window = self.build("breeze", self.path)
+        # Counted on this window alone: windows left by earlier tests watch
+        # temp folders that are being deleted, and those refresh too.
+        with patch.object(window, "_refresh_theme",
+                          wraps=window._refresh_theme) as read:
+            # Another app saving its settings the way KDE does.
+            other = os.path.join(self.directory.name, "otherrc")
+            with open(other + ".new", "w") as out:
+                out.write("[General]\nx=1\n")
+            os.replace(other + ".new", other)
+            QTest.qWait(400)
+            self.assertEqual(read.call_count, 0)
+            self.write_scheme(False, atomic=True)
+            self.wait_for_background(window, "#eff0f1")
+
+    def test_recolours_open_content_without_rebuilding_it(self):
+        self.write_scheme(True)
+        window = self.build("breeze", self.path)
+        bar = window._build_find_bar()
+        window.content.addWidget(bar)
+        window._find_input.setText("keep this query")
+        window._show_sheets_widget(
+            [{"rows": [["Name", "Count"], ["Example", "12"]], "cols": 2}], False
+        )
+        table = window.findChild(quickview.QTableWidget)
+        table.setCurrentCell(1, 1)
+        self.write_scheme(False, atomic=True)
+        self.wait_for_background(window, "#eff0f1")
+        self.assertEqual(window._find_input.text(), "keep this query")
+        self.assertIn("#232629", window._find_input.styleSheet())
+        self.assertEqual(table.currentRow(), 1)
+        self.assertEqual(table.currentColumn(), 1)
+        self.assertEqual(table.item(0, 0).foreground().color().name(), "#232629")
+
+    def test_missing_or_malformed_file_keeps_qt_colours(self):
+        palette = QApplication.palette()
+        self.assertEqual(theme.desktop_palette(palette, self.path), palette)
+        with open(self.path, "w") as out:
+            out.write("not an ini file")
+        self.assertEqual(theme.desktop_palette(palette, self.path), palette)
+
+    def test_bad_colour_keeps_the_corresponding_qt_role(self):
+        with open(self.path, "w") as out:
+            out.write("[Colors:Window]\nBackgroundNormal=999,0,0\nForegroundNormal=1,2,3\n")
+        palette = QApplication.palette()
+        result = theme.desktop_palette(palette, self.path)
+        self.assertEqual(result.color(QPalette.Window), palette.color(QPalette.Window))
+        self.assertEqual(result.color(QPalette.WindowText).name(), "#010203")
+
+    def test_fixed_quicklook_still_ignores_saved_colours(self):
+        self.write_scheme(False)
+        window = self.build("quicklook", self.path)
+        self.assertEqual(window.theme, theme.QUICKLOOK)
+
+    def test_a_desktop_plugin_wins_over_saved_colours(self):
+        # Under Plasma with Kvantum, Qt's palette is the one every other app
+        # shows; kdeglobals must not be laid over it, nor watched.
+        self.write_scheme(True)
+        window = self.build("breeze", self.path, follows_desktop=True)
+        expected = theme.load("breeze", QApplication.palette())
+        self.assertEqual(window.theme["bg"], expected["bg"])
+        self.assertEqual(window.theme["text"], expected["text"])
+        self.assertIsNone(window._scheme_watcher)
+
+    def test_faint_text_stays_dimmer_than_text(self):
+        for inactive in (True, False):
+            with self.subTest(foreground_inactive=inactive):
+                with open(self.path, "w") as out:
+                    out.write("[Colors:Window]\nBackgroundNormal=32,35,38\n"
+                              "ForegroundNormal=252,252,252\n")
+                    if inactive:
+                        out.write("ForegroundInactive=127,128,129\n")
+                values = theme.load("breeze", theme.desktop_palette(
+                    QApplication.palette(), self.path))
+                self.assertEqual(values["text"], "#fcfcfc")
+                self.assertNotEqual(values["text_faint"], values["text"])
+
+
+class FindingTheDesktop(unittest.TestCase):
+    def maps(self, *names):
+        return "".join(
+            f"7f00-7f10 r-xp 0 00:00 1 /usr/lib/qt6/plugins/platformthemes/{n}\n"
+            for n in names
+        ) + "7f20-7f30 r-xp 0 00:00 2 /usr/lib/libQt6Core.so.6\n"
+
+    def test_a_palette_plugin_counts(self):
+        for plugin in ("KDEPlasmaPlatformTheme6.so", "libqt6ct.so", "libqgtk3.so"):
+            with self.subTest(plugin=plugin):
+                self.assertTrue(theme.qt_follows_desktop(self.maps(plugin)))
+
+    def test_no_plugin_or_only_the_portal_does_not(self):
+        self.assertFalse(theme.qt_follows_desktop(self.maps()))
+        self.assertFalse(theme.qt_follows_desktop(
+            self.maps("libqxdgdesktopportal.so")))
+
+    def test_an_empty_xdg_config_home_means_the_default(self):
+        with patch.dict(os.environ, {"XDG_CONFIG_HOME": ""}):
+            self.assertEqual(theme.kdeglobals_path(),
+                             os.path.expanduser("~/.config/kdeglobals"))
 
 
 if __name__ == "__main__":
