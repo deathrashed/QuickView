@@ -2,6 +2,7 @@ from contextlib import ExitStack
 import json
 import os
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 import tempfile
@@ -44,6 +45,22 @@ class Setup(unittest.TestCase):
         fm.apply(set(), "")
         self.assertEqual(self.rc.read_text(), original)
         self.assertFalse(menu.exists())
+
+    def test_appimage_setup_writes_nothing_from_the_temporary_mount(self):
+        repo = fm.ROOT.parent
+        image = str(self.data.parent / "Apps/QuickView.AppImage")
+        code = ("from qv.desktop import integrations as fm; "
+                "fm.install_launcher(); fm.apply({'Dolphin'}, 'Space')")
+        subprocess.run([sys.executable, "-c", code], check=True,
+                       env={**os.environ, "APPDIR": str(repo), "APPIMAGE": image,
+                            "PYTHONPATH": str(repo / "src")})
+        entries = [*self.data.glob("applications/*.desktop"), *self.data.glob("kio/servicemenus/*.desktop")]
+        self.assertEqual(len(entries), 4)
+        for entry in entries:
+            self.assertIn(f'Exec="{image}"', entry.read_text())
+            self.assertNotIn(str(repo), entry.read_text())
+        icon = self.data / "icons/hicolor/512x512/apps/quickviewowl.png"
+        self.assertTrue(icon.resolve().is_relative_to(self.data) and icon.is_file())
 
     def test_conflict_never_overwrites_another_binding(self):
         original = '<gui><ActionProperties><Action name="other" shortcut="F3; Space"/></ActionProperties></gui>'

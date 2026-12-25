@@ -11,6 +11,8 @@ project has no version tags yet, so entries are dated.
 
 - An empty code file no longer breaks the sidebar, and a busy Dolphin gets a second look before following gives up.
 - `uninstall.sh --purge` also removes the folder history and the Shiki modules.
+- Setup run from the AppImage points menus at the image, not its temporary mount.
+- The AppImage and Flatpak ship every library the previews import; native packages suggest them.
 - Scratchpad **Save As** requires a new filename. If a file appears while the
   picker is open, Quick View leaves it alone. The editor and Plasma widget
   also check for changes to the saved draft before writing pending edits.

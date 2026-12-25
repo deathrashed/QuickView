@@ -12,7 +12,10 @@ import tempfile
 from xml.etree import ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-LAUNCHER = ROOT.parent / "bin/quickview"
+# An AppImage runs from a mount that disappears when it quits, so setup must name
+# the image itself. APPDIR tells ours apart from an inherited APPIMAGE.
+APPIMAGE = os.environ.get("APPDIR") and ROOT.is_relative_to(os.environ["APPDIR"]) and os.environ.get("APPIMAGE")
+LAUNCHER = Path(APPIMAGE) if APPIMAGE else ROOT.parent / "bin/quickview"
 ACTION = "servicemenu_quickview-servicemenu.desktop::QuickView"
 MANAGERS = {"Dolphin": "dolphin", "Nautilus": "nautilus", "Nemo": "nemo",
             "Thunar": "thunar", "PCManFM": "pcmanfm", "PCManFM-Qt": "pcmanfm-qt",
@@ -177,6 +180,16 @@ def bind_dolphin(original, key):
     return ET.tostring(root, encoding="unicode") + "\n"
 
 
+def resources():
+    """Where setup may point: inside an AppImage, a copy that outlives the mount."""
+    return data_home() / "quickview/resources" if APPIMAGE else ROOT.parent / "resources"
+
+
+def keep_resources():
+    if APPIMAGE:
+        shutil.copytree(ROOT.parent / "resources/icons", resources() / "icons", dirs_exist_ok=True)
+
+
 def desktop_exec():
     path = str(LAUNCHER)
     if any(c in path for c in '\n\r"$' + chr(96) + '\\%'):
@@ -186,7 +199,7 @@ def desktop_exec():
 
 def menu_text():
     template = (ROOT.parent / "resources/desktop/quickview-servicemenu.desktop").read_text()
-    return template.replace('@DIR@/resources', str(ROOT.parent / 'resources')).replace(
+    return template.replace('@DIR@/resources', str(resources())).replace(
         '"@DIR@/bin/quickview"', desktop_exec())
 
 
@@ -356,6 +369,8 @@ def apply(managers, key, *, rollback=None):
             changes[path] = (value, new_mode, current, mode)
 
     data = dict(managers=sorted(managers), shortcut=key, files=records)
+    if managers:
+        keep_resources()
     with transaction(rollback) as done:
         for path, (value, mode, current, old_mode) in changes.items():
             if value is None:
@@ -413,7 +428,7 @@ Exec={desktop_exec()} --setup
 
 # Papirus and Breeze use quickview for an eye. A hyphenated suffix can fall back to it.
 def icon_links(name="quickviewowl"):
-    icons = ROOT.parent / "resources/icons"
+    icons = resources() / "icons"
     theme = data_home() / "icons/hicolor"
     return {
         theme / f"512x512/apps/{name}.png": icons / "quickview.png",
@@ -438,7 +453,7 @@ def legacy_entries(path, text):
         return set()
     if path.name == "quickview-servicemenu.desktop":
         text = text.replace("\nName=Quick View\n", "\nName=Quick Look\n").replace(
-            f"\nIcon={ROOT.parent}/resources/icons/quickview.png\n", "\nIcon=quickviewowl\n")
+            f"\nIcon={resources()}/icons/quickview.png\n", "\nIcon=quickviewowl\n")
     else:
         text = text.replace("\nName=Quick View", "\nName=QuickView")
     return {text.replace("=quickviewowl\n", f"={name}\n")
@@ -478,6 +493,7 @@ def install_launcher():
             continue
         if path.exists() or path.is_symlink():
             raise ValueError(f"Another icon already exists at {path}")
+    keep_resources()
     with transaction() as undo:
         upgrade_actions(undo)
         for path, source in icon_links("quickview").items():

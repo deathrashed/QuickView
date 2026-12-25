@@ -76,3 +76,23 @@ jobs:
 
       - name: Run tests
         run: make test
+
+  # Fedora has the system PySide6 and RPM tools the native smoke test needs.
+  package:
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - name: Install packaging tools
+        run: dnf install -y python3-pyside6 rpm cpio binutils tar gzip zstd findutils curl
+
+      - uses: actions/checkout@v5
+
+      - name: Install nFPM
+        run: |
+          curl -fsSL -o nfpm.tar.gz https://github.com/goreleaser/nfpm/releases/download/v2.49.2/nfpm_2.49.2_Linux_x86_64.tar.gz
+          echo '494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15  nfpm.tar.gz' | sha256sum -c -
+          tar -xzf nfpm.tar.gz -C /usr/local/bin nfpm
+          rm nfpm.tar.gz
+
+      - name: Build and smoke test the native packages
+        run: packaging/native/smoke.sh
