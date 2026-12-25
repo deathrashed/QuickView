@@ -142,7 +142,8 @@ class ImageTools(unittest.TestCase):
     def test_palette_and_picker_copy_hex_values(self):
         tools.palette(self.shell.inspector, self.shell)
         whole = next(b for b in self.shell.inspector.findChildren(QPushButton)
-                     if b.text() == "Copy Palette")
+                     if b.accessibleName() == "Copy Palette")
+        self.assertFalse(whole.text())
         whole.click()
         copied = app.clipboard().text()
         self.assertIn(Path(self.path).name, copied)
@@ -151,6 +152,7 @@ class ImageTools(unittest.TestCase):
             self.assertIn(colour, copied)
         button = next(b for b in self.shell.inspector.findChildren(QPushButton)
                       if "#ff0000" in b.toolTip().lower())
+        self.assertLessEqual(button.height(), 24)
         button.click()
         self.assertEqual(app.clipboard().text().lower(), "#ff0000")
         self.view.zoom(800)
@@ -158,6 +160,19 @@ class ImageTools(unittest.TestCase):
         QTest.mouseClick(self.view.viewport(), Qt.LeftButton, pos=self.view.mapFromScene(0.5, 0.5))
         self.assertEqual(app.clipboard().text().lower(), "#0000ff")
         self.assertEqual(self.view.dragMode(), self.view.DragMode.ScrollHandDrag)
+
+    def test_rebuilding_palette_discards_obsolete_colour_controls(self):
+        panel = self.shell.inspector
+        tools.palette(panel, self.shell)
+        panel.clear()
+        tools.palette(panel, self.shell)
+        errors = []
+        from PySide6.QtCore import QEvent
+        import sys
+        with patch.object(sys, "excepthook", side_effect=lambda *args: errors.append(args)):
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            self.shell.image_tools.copy_colour("#FF0000")
+        self.assertEqual(errors, [])
 
     def test_palette_picker_magnifies_edge_pixels_and_supports_keys(self):
         tools.palette(self.shell.inspector, self.shell)

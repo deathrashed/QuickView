@@ -40,6 +40,24 @@ class Following(unittest.TestCase):
         QTest.keyClick(w._find_input, q.Qt.Key_Up)
         self.assertEqual(w.current_path, str(self.files[1]))
 
+    def test_preview_arrows_work_with_keyboard_focus_on_the_view_selector(self):
+        directory = self.files[0].parent / "photos"
+        directory.mkdir()
+        paths = [directory / path.with_suffix(".png").name for path in self.files]
+        pix = q.QPixmap(24, 24)
+        pix.fill(q.Qt.red)
+        for path in paths:
+            pix.save(str(path))
+        w = self.w
+        w.show_files([str(paths[1])])
+        w._display_image(str(paths[1]), pix, "24×24")
+        app.processEvents()
+        button = w._shell._modes["Image"]
+        button.setFocus(q.Qt.TabFocusReason)
+        w.setAttribute(q.Qt.WA_KeyboardFocusChange, True)
+        QTest.keyClick(button, q.Qt.Key_Right)
+        self.assertEqual(w.current_path, str(paths[2]))
+
     def test_losing_focus_closes_unless_pinned_or_disabled(self):
         w = self.w
         other = q.QWidget()

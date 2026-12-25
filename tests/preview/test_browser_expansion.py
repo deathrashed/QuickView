@@ -228,7 +228,7 @@ class BrowserExpansion(unittest.TestCase):
             self.assertLess(row.mapTo(panel, row.rect().topLeft()).y(),
                             ring.mapTo(panel, ring.rect().bottomLeft()).y())
             breakdown = next(b for b in panel.findChildren(QPushButton, "inspHead")
-                             if b.accessibleName() == "Breakdown")
+                             if b.accessibleName() == "Age")
             self.assertLess(breakdown.mapTo(panel, breakdown.rect().topLeft()).y(), 505)
             self.assertEqual(panel.horizontalScrollBar().maximum(), 0)
 

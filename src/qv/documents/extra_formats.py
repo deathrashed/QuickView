@@ -139,7 +139,15 @@ def _present(window, path, shell, doc, options):
         and "changes" in doc
         and SETTINGS["project_preview"] == SETTINGS["enhanced_previews"] == "on"
     )
-    if doc["kind"] in ("RPM", "Debian", "Flatpak") and Path(path).suffix.lower() != ".flatpakrepo":
+    if doc["kind"] == "AppImage":
+        from qv.preview.launch import appimage
+
+        tabs = git_tabs(window.theme)
+        tabs.addTab(appimage(window, shell, path, doc), "Overview")
+        if doc.get("rows"):
+            tabs.addTab(body(window, shell, doc, options, reload), "Contents")
+        shell.set_body(tabs)
+    elif doc["kind"] in ("RPM", "Debian", "Flatpak") and Path(path).suffix.lower() != ".flatpakrepo":
         from qv.preview.launch import package
         shell.set_body(package(window, shell, path, doc))
     elif doc["kind"] == "Text Clipping":
@@ -272,7 +280,11 @@ def show(window, path, **options):
         from qv.documents import binary_headers, template_tables
 
         if not hasattr(shell, "extra_doc"):
-            if kind == "TextBundle":
+            if kind == "AppImage":
+                shell.status.set_parts([])
+                _present(window, path, shell, {"kind": kind, "rows": [],
+                         "notice": "Could not read the embedded AppImage contents."}, options)
+            elif kind == "TextBundle":
                 window.clear_content()
                 window.current_kind = "folder"
                 window.show_folder(path)

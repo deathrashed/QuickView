@@ -94,7 +94,7 @@ from PySide6.QtWidgets import (
     QHeaderView, QLabel, QLineEdit, QMenu, QPlainTextEdit, QPushButton,
     QScrollArea, QSizePolicy, QSlider, QStackedLayout, QStyle,
     QTableWidget, QTableWidgetItem,
-    QTabWidget, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QTabWidget, QTreeWidget, QTreeWidgetItem, QTreeWidgetItemIterator, QVBoxLayout, QWidget,
     QGraphicsDropShadowEffect, QListWidget, QListWidgetItem, QStackedWidget,
 )
 
@@ -503,6 +503,9 @@ class FileReader(QObject):
             self.done.emit(b"", str(exc))
 
 
+FOLDER_AGE_BANDS = ("Last 24 Hours", "1–7 Days", "7–30 Days", "Over 30 Days")
+
+
 class FolderScanner(QObject):
     """Totals for a folder tree, on a pool thread.
 
@@ -532,15 +535,18 @@ class FolderScanner(QObject):
         by_cat = {}
         nested_types = {}
         extensions = {}
-        ranked = ([], [], [])
-        source_ranked = ([], [], [])
+        ranked = []
+        source_ranked = []
         now = time.time()
         ages = [0, 0, 0, 0]
+        age_sizes = [0, 0, 0, 0]
         empty = allocated = 0
         complete = True
         sizes = {}
         project = {}
         levels = {}
+        folder_totals = {self._path: [0, 0, 0, set()]}
+        file_facets = {}
         stack = [(self._path, None, None, ())]
         while stack and not self.cancelled:
             folder, top, group, parents = stack.pop()
@@ -566,6 +572,7 @@ class FolderScanner(QObject):
                     try:
                         if entry.is_dir(follow_symlinks=False):
                             folders += 1
+                            folder_totals[entry.path] = [0, 0, 0, set()]
                             stack.append((entry.path, top or entry.name,
                                           group or extra_formats.PROJECT_DIRS.get(entry.name),
                                           parents + (entry.name,) if len(parents) < 6 else parents))
@@ -581,7 +588,9 @@ class FolderScanner(QObject):
                     allocated += st.st_blocks * 512
                     empty += st.st_size == 0
                     days = (now - st.st_mtime) / 86400
-                    ages[0 if days < 1 else 1 if days < 7 else 2 if days < 30 else 3] += 1
+                    band = 0 if days < 1 else 1 if days < 7 else 2 if days < 30 else 3
+                    ages[band] += 1
+                    age_sizes[band] += st.st_size
                     if group:
                         project[group] = project.get(group, 0) + st.st_size
                     suffix = os.path.splitext(entry.name)[1].casefold() or "No Extension"
@@ -597,32 +606,39 @@ class FolderScanner(QObject):
                     cat = views.category_of(entry.name)
                     if cat == "Other":
                         cat = views.category_of(entry.name, _guess_mime(entry.name))
+                    facet = FOLDER_AGE_BANDS[band], cat
+                    file_facets[entry.path] = facet
+                    tally = folder_totals[folder]
+                    tally[0] += st.st_size
+                    tally[1] += 1
+                    tally[3].add(facet)
                     if top:
                         nested_types.setdefault(top, set()).add(cat)
                     size, count = by_cat.get(cat, (0, 0))
                     by_cat[cat] = (size + st.st_size, count + 1)
-                    for heaps in ((ranked,) if group else (ranked, source_ranked)):
-                        for heap, value in zip(heaps, (st.st_size, st.st_mtime, -st.st_mtime)):
-                            push = heapq.heappush if len(heap) < 5 else heapq.heappushpop
-                            push(heap, (value, entry.path))
+                    for heap in ((ranked,) if group else (ranked, source_ranked)):
+                        push = heapq.heappush if len(heap) < 5 else heapq.heappushpop
+                        push(heap, (st.st_size, entry.path))
         if self.cancelled:
             return
 
-        def rankings(heaps):
-            largest, newest, oldest = heaps
-            return {
-                "largest": sorted(largest, reverse=True),
-                "newest": sorted(newest, reverse=True),
-                "oldest": sorted((-ts, p) for ts, p in oldest),
-            }
+        for folder, (size, count, subfolders, facets) in reversed(folder_totals.items()):
+            if folder != self._path:
+                parent = folder_totals[os.path.dirname(folder)]
+                parent[0] += size
+                parent[1] += count
+                parent[2] += subfolders + 1
+                parent[3].update(facets)
 
         self.done.emit({
             "path": self._path, "total": total, "files": files,
             "nested_types": nested_types,
             "folders": folders, "complete": complete, "by_cat": by_cat, "sizes": sizes, "levels": levels,
             "extensions": extensions, "project": project,
-            **rankings(ranked), "source_rankings": rankings(source_ranked),
-            "allocated": allocated, "empty": empty, "ages": ages,
+            "largest": sorted(ranked, reverse=True),
+            "source_rankings": {"largest": sorted(source_ranked, reverse=True)},
+            "allocated": allocated, "empty": empty, "ages": ages, "age_sizes": age_sizes,
+            "folder_totals": folder_totals, "file_facets": file_facets,
         })
 
 
@@ -1443,6 +1459,7 @@ class QuickView(QWidget):
             self._folder_scan.cancelled = True
             self._folder_scan = None
         self._folder_sizes = self._folder_levels = None
+        self._folder_scan_data = None
         self._folder_entries = None
         # A table of contents belongs to one document. Cleared here rather
         # than in _clear_widgets(), which also runs mid-render when the
@@ -5538,9 +5555,23 @@ class QuickView(QWidget):
 
         if SETTINGS["folder_remember"] == "on":
             self._folder_mode, self._folder_zoom = gallery.layout(path, SETTINGS)
-        modes = tuple(m for m in gallery.MODES if SETTINGS["folder_view_" + m.lower()] == "on") or ("Grid",)
+        enabled = {mode for mode in gallery.MODES if SETTINGS["folder_view_" + mode.lower()] == "on"}
+        chart_modes = [mode for mode in gallery.LEVEL_VIEWS if mode in enabled]
+        chart_mode = next(iter(chart_modes), None)
+        if self._folder_mode in gallery.LEVEL_VIEWS and chart_modes:
+            if self._folder_mode in chart_modes:
+                chart_mode = self._folder_mode
+            self._folder_mode = "Sunburst"
+        if chart_modes:
+            enabled.add("Sunburst")
+            enabled.discard("Icicle")
+        modes = tuple(mode for mode in gallery.MODES if mode in enabled) or ("Grid",)
         if self._folder_mode != "Auto" and self._folder_mode not in modes:
             default = SETTINGS["folder_mode"].title()
+            if default in gallery.LEVEL_VIEWS and chart_modes:
+                if default in chart_modes:
+                    chart_mode = default
+                default = "Sunburst"
             self._folder_mode = default if default == "Auto" or default in modes else modes[0]
         mode = self._folder_mode
         photos = [name for name, directory, *_ in listed
@@ -5568,14 +5599,14 @@ class QuickView(QWidget):
             status_left.append(f"first {len(listed):,} listed")
         shell.status.set_parts(status_left, [])
         self._zoom_bar(shell.zoom, (50, 200), self._folder_zoom, self._zoom_folder)
-        gallery.controls(self, shell, SETTINGS, photos)
+        gallery.controls(self, shell, SETTINGS, photos, chart_modes, chart_mode)
 
         self._folder_entries = (path, listed, stats, status_left)
 
         def filter_folder():
             if self._shell is shell:
                 mode = shell.current_mode
-                if mode in ("Treemap", *gallery.LEVEL_VIEWS):
+                if mode in ("Treemap", "Sunburst"):
                     self._show_folder_listing()
                 else:
                     self._set_folder_mode(path, mode)
@@ -5599,7 +5630,7 @@ class QuickView(QWidget):
     def _show_folder_listing(self):
         modes = self._shell.available_modes
         for mode in ("List", *modes):
-            if mode in modes and mode not in ("Treemap", *gallery.LEVEL_VIEWS):
+            if mode in modes and mode not in ("Treemap", "Sunburst"):
                 self._shell.activate_mode(mode)
                 return
         self.notify("Enable a folder listing in Settings to search files.")
@@ -5630,13 +5661,13 @@ class QuickView(QWidget):
             legend = shell._side
             shell.set_side(shell.inspector)
             legend.deleteLater()
-        hierarchical = shell.current_mode in gallery.LEVEL_VIEWS
+        hierarchical = shell.current_mode == "Sunburst"
         chart = hierarchical or shell.current_mode == "Treemap"
         shell.zoom.setVisible(not chart)
         if hierarchical:
             from qv.preview.sunburst import Sunburst
             view = Sunburst(lambda name: self._open_folder_child(os.path.join(path, name)),
-                            self.theme, icicle=shell.current_mode == "Icicle")
+                            self.theme, icicle=shell.chart_layout.currentText() == "Linear")
             shell.set_side(view.legend)
             if self._folder_sizes is not None:
                 view.set_sizes(self._folder_sizes, self._folder_levels)
@@ -5651,6 +5682,8 @@ class QuickView(QWidget):
                 listed = [entry for entry in listed if query in entry[0].casefold()
                           and (not types or shell.file_types[entry[0]] in types
                                or not types.isdisjoint(shell.nested_types.get(entry[0], ())))]
+            if shell.filters.ages:
+                listed = [entry for entry in listed if self._matches_folder_age(path, entry)]
             view = self._folder_items(path, listed)
         if shell.current_mode == "Filmstrip":
             body = QWidget()
@@ -5680,6 +5713,19 @@ class QuickView(QWidget):
         self._zoom_folder(self._folder_zoom)
         view.setFocus()
 
+    def _matches_folder_age(self, folder, entry):
+        scan = self._folder_scan_data
+        filters = self._shell.filters
+        full = os.path.join(folder, entry[0])
+        if entry[1]:
+            totals = scan["folder_totals"].get(full)
+            facets = totals[3] if totals else ()
+        else:
+            facet = scan["file_facets"].get(full)
+            facets = (facet,) if facet else ()
+        return any(age in filters.ages and (not filters.types or kind in filters.types)
+                   for age, kind in facets)
+
     def _folder_items(self, path, listed, *, nested_tree=False):
         # Resolve theme icons and translated labels once per MIME type in this view.
         types = {}
@@ -5705,9 +5751,14 @@ class QuickView(QWidget):
             back, self._folder_select = self._folder_select, None
         if nested_tree or self._shell.current_mode in ("List", "Tree"):
             is_tree = nested_tree or self._shell.current_mode == "Tree"
+            show_totals = is_tree and not nested_tree
             view = QTreeWidget()
-            view.setColumnCount(4)
-            view.setHeaderLabels(["Name", "Size", "Kind", "Modified"])
+            columns = ["Name", "Size", "Kind", "Modified"]
+            if show_totals:
+                columns.append("Items")
+            view.setColumnCount(len(columns))
+            view.setHeaderLabels(columns)
+            view.folder_totals = show_totals
             view.setRootIsDecorated(is_tree)
             view.setUniformRowHeights(True)
             view.setAnimated(False)
@@ -5715,7 +5766,7 @@ class QuickView(QWidget):
             header = view.header()
             header.setStretchLastSection(False)
             header.setSectionResizeMode(0, QHeaderView.Stretch)
-            for col in (1, 2, 3):
+            for col in range(1, len(columns)):
                 header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
 
             def add_entries(parent, base_path, items_list):
@@ -5735,6 +5786,8 @@ class QuickView(QWidget):
                         item.setIcon(2, git_icon())
                         item.setText(2, "Git Repository")
                     item.setData(0, Qt.UserRole, full)
+                    if show_totals and is_dir:
+                        self._set_folder_row_total(item)
                     if name.startswith(".") and SETTINGS["dim_hidden"] == "on":
                         item.setForeground(0, QColor(self.theme["text_faint"]))
                     item.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
@@ -5759,10 +5812,13 @@ class QuickView(QWidget):
                         sub_entries, _ = self._list_folder(subpath, nested=True)
                     except OSError:
                         return
-                    selected = self._shell.filters.types if hasattr(self._shell, "filters") else ()
+                    filters = getattr(self._shell, "filters", None)
+                    selected = filters.types if filters else ()
                     if selected:
                         sub_entries = [entry for entry in sub_entries if entry[1]
                                        or views.category_of(entry[0], _guess_mime(entry[0])) in selected]
+                    if filters and filters.ages:
+                        sub_entries = [entry for entry in sub_entries if self._matches_folder_age(subpath, entry)]
                     add_entries(item, subpath, sub_entries)
 
                 view.itemExpanded.connect(expand_dir)
@@ -5933,17 +5989,48 @@ class QuickView(QWidget):
             on_frame, on_done, self,
         )
 
+    def _set_folder_row_total(self, item):
+        scan = self._folder_scan_data
+        if scan is None:
+            return
+        totals = scan.get("folder_totals", {}).get(item.data(0, Qt.UserRole))
+        if totals is None:
+            return
+        size, files, folders, _ = totals
+        prefix = "" if scan["complete"] else "≥ "
+        detail = f"{views.plural(files, 'file')} · {views.plural(folders, 'folder')}"
+        if prefix:
+            detail = f"Partial Scan · {detail}"
+        for column, label, value in ((1, views.human_size(size), size), (4, f"{files + folders:,}", files + folders)):
+            item.setText(column, prefix + label)
+            item.setData(column, views.SORT_ROLE, value)
+            item.setTextAlignment(column, Qt.AlignRight | Qt.AlignVCenter)
+            item.setToolTip(column, detail)
+
     def _folder_scanned(self, result: dict):
         if (self._folder_scan is None or self.sender() is not self._folder_scan
                 or result.get("path") != self.current_path or self._shell is None):
             return
         self._folder_scan = None
+        self._folder_scan_data = result
         self._folder_sizes = result.get("sizes", {})
         self._folder_levels = result.get("levels", {})
-        if self._shell.current_mode in gallery.LEVEL_VIEWS:
+        if self._shell.current_mode == "Sunburst":
             self._shell.body().set_sizes(self._folder_sizes, self._folder_levels)
         elif isinstance(self._shell.body(), navigation.TreeMap):
             self._shell.body().set_sizes(self._folder_sizes)
+        elif result["folders"] and getattr(self._folder_view, "folder_totals", False):
+            view = self._folder_view
+            sorting = view.isSortingEnabled()
+            if sorting:
+                view.setSortingEnabled(False)
+            iterator = QTreeWidgetItemIterator(view)
+            while item := iterator.value():
+                if item.data(0, views.DIR_ROLE):
+                    self._set_folder_row_total(item)
+                iterator += 1
+            if sorting:
+                view.setSortingEnabled(True)
         path, _listed, stats, left = self._folder_entries
         size = views.human_size(result["total"])
         if not result["complete"]:
@@ -5957,6 +6044,7 @@ class QuickView(QWidget):
         self._shell.status.set_parts(left, right)
         self._shell.nested_types = result.get("nested_types", {})
         self._shell.filters.add_types(result["by_cat"])
+        self._shell.filters.add_ages(band for band, count in zip(FOLDER_AGE_BANDS, result.get("ages", ())) if count)
         self._folder_inspector(path, result)
         if self._shell.filters.types and self._shell.nested_types and self._folder_view:
             self._shell.filters.refresh()
@@ -5979,6 +6067,23 @@ class QuickView(QWidget):
             insp.contents(by_cat, self._shell.filters.chips, ("Size", "Count"))
         else:
             insp.note("This folder is empty.")
+
+        if scan and scan.get("files"):
+            insp.kv("Average Size", views.human_size(scan["total"] / scan["files"]))
+            if scan.get("empty"):
+                insp.kv("Empty Files", f"{scan['empty']:,}")
+        if scan and any(scan.get("ages", ())):
+            counts, sizes = scan["ages"], scan["age_sizes"]
+            colours = (theme.SCARLET, theme.BLAZE, theme.ORANGE, self.theme["text_muted"])
+            insp.section("Age", hint="Filter files by when they were last modified")
+
+            def age_bars(metric):
+                amounts = sizes if metric == "Size" else counts
+                insp.stack([(name, amount, f"{views.plural(count, 'file')} · {views.human_size(size)}", colour)
+                            for name, colour, count, size, amount in zip(FOLDER_AGE_BANDS, colours, counts, sizes, amounts)
+                            if count], self._shell.filters.age_chips, ring=False)
+
+            insp.breakdown("File Age", ("Count", "Size"), age_bars)
 
         def opener(full):
             # A file deeper down opens with back pointing at its own folder.
@@ -6005,34 +6110,15 @@ class QuickView(QWidget):
 
             insp.breakdown("Rank File Types", ("Size", "Count"), extensions)
         if scan and scan["largest"]:
-            insp.section("Breakdown")
-            if scan.get("files"):
-                insp.kv("Average Size", views.human_size(scan["total"] / scan["files"]))
-                insp.kv("Empty Files", f"{scan.get('empty', 0):,}")
-            if scan.get("ages"):
-                insp.note("Last Modified")
-                bands = (("Last 24 Hours", theme.SCARLET), ("1–7 Days", theme.BLAZE),
-                         ("7–30 Days", theme.ORANGE), ("Over 30 Days", self.theme["text_muted"]))
-                insp.stack([(name, count, f"{count:,}", colour)
-                            for (name, colour), count in zip(bands, scan["ages"])])
+            insp.section("Storage")
 
             def ranks(scope):
                 data = scan["source_rankings"] if scope == "Project Files" else scan
-                for label in ("Largest", "Newest", "Oldest"):
-                    entries = data.get(label.lower(), [])
-                    if not entries:
-                        continue
-                    rows = []
-                    for value, p in entries:
-                        meter = None
-                        if label == "Largest":
-                            shown = views.human_size(value)
-                            if entries[0][0]:
-                                meter = value / entries[0][0], self.theme["text_muted"]
-                        else:
-                            shown = friendly_time(value)
-                        rows.append(((self._file_icon(p), os.path.relpath(p, path), shown, opener(p)), meter))
-                    insp.ranking(label, rows)
+                entries = data["largest"]
+                peak = entries[0][0] or 1
+                rows = [((self._file_icon(full), os.path.relpath(full, path), views.human_size(size), opener(full)),
+                         (size / peak, self.theme["text_muted"])) for size, full in entries]
+                insp.ranking("Largest", rows)
 
             if scan.get("project") and scan.get("source_rankings", {}).get("largest"):
                 insp.breakdown("Ranked Files", ("Project Files", "All Files"), ranks)

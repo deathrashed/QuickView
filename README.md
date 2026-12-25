@@ -237,6 +237,8 @@ For host file-manager shortcuts, use a native package or install from source.
 
 Use **Ctrl+F** on this page to find an extension such as `.iso`, `.md` or `.xlsx`. In Quick View, use the buttons above the preview to switch views. **Ctrl+U** switches between the preview and its source where available.
 
+**Left** and **Right** browse files even when a view button has focus. To switch views from the keyboard, **Tab** to a view button and press **Space**. In the compact **View** menu, **Up** and **Down** change views.
+
 [Folders and archives](#folders-archives) · [Code and notes](#code-notes) · [Data](#data-files) · [Documents and books](#documents-books) · [Mail and contacts](#mail-contacts) · [Images and fonts](#images-fonts) · [Creative projects](#creative-projects) · [Video and music](#video-music) · [Compare files](#compare-files)
 
 Quick View checks the file type as well as the extension. The tables show the views available with the relevant **Settings → Engines** options enabled. Image and media support also depends on installed Qt plugins and codecs. If a view is missing, check **… → Preview Details** and [scan for optional renderers](#optional-renderers).
@@ -257,7 +259,7 @@ Use **Tree** to follow a directory down through its subfolders. To find what tak
 | `.gz` `.bz2` `.xz` | Tree, Flat List | Browse a compressed TAR or preview the single compressed file. |
 | `.jar` `.war` `.apk` `.aab` `.ipa` | Tree, Flat List | Inspect the ZIP contents and open individual resources. |
 | `.iso` `.dmg` `.img` `.vhd` `.vhdx` `.vdi` `.vmdk` `.qcow2` | Tree, Flat List | Browse contents without mounting the image when an installed archive tool can read it. |
-| `.deb` `.rpm` `.AppImage` `.flatpak` `.flatpakref` `.flatpakrepo` | Package details or contents | Inspect package information without installing it. Type 2 AppImage contents require `unsquashfs`. |
+| `.deb` `.rpm` `.AppImage` `.flatpak` `.flatpakref` `.flatpakrepo` | Package details or contents | Inspect package information. Type 2 AppImages show the embedded name and icon when available. **Save AppImage…** saves a copy to a destination you choose. Reading the contents requires `unsquashfs`. |
 | `.app` directory | Folder views, Bundle Info | Inspect an Apple bundle and its properties. |
 
 In **Git → Actions**, stage or unstage individual files, commit staged changes, create or switch branches, merge, pull or push. **Sync** pulls with fast-forward only and then pushes the current branch to the same branch on the chosen remote. **Commit & Push Main** requires `main` to be checked out. Review the staged files and remote before confirming. Only run actions in trusted repositories because Git can run hooks and use your credentials.
@@ -365,9 +367,9 @@ These local readers require **Enhanced Previews** and handle up to 50 entries in
 
 | Files | Views | What you can do |
 | --- | --- | --- |
-| `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.tif` `.tiff` `.qoi` and other Qt image types | Image, Histogram, EXIF, Channels | Zoom, sample pixels, copy a palette colour, check exposure and inspect alpha. PNG, JPEG, TIFF and WebP previews can show print dimensions at selected resolutions. **Photography** adds channels and ExifTool camera details. QOI requires a compatible plugin. |
+| `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.tif` `.tiff` `.qoi` and other Qt image types | Image, Histogram, EXIF, Channels | Zoom, sample pixels, copy a palette colour, check exposure and inspect alpha. PNG, JPEG, TIFF and WebP previews show print dimensions and offer **Export As…** for a different pixel width or format. **Photography** adds channels and ExifTool camera details. QOI requires a compatible plugin. |
 | Animated `.gif` | Inline animation | Watch the animation in the preview window. |
-| `.svg` | Image, Layers, Source | Inspect the ViewBox and drawing elements, navigate layers, copy layer details, export PNG or optimise files up to 4 MiB. |
+| `.svg` | Image, Layers, Source | Highlight one or more layers on the artwork. Ctrl-click adds to the selection and Shift-click selects a range. Copy the selected artwork to the clipboard or export it as PNG. You can also export or optimise the whole image. |
 | `.psd` `.psb` `.kra` `.ora` | Composite image | View the flattened artwork stored in the file. PhotoCraft can also inspect supported layers. |
 | `.sketch` `.procreate` `.dwf` `.dwfx` | Embedded preview, Package Details, Browse Archive | Inspect the thumbnail and package contents. When present, Quick View lists Sketch pages and layer counts, Procreate layer records with opacity data, and DWF or DWFx sheets. |
 | `.dwg` | Embedded preview | Inspect the saved thumbnail when available. |

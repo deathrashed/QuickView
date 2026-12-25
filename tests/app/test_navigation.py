@@ -767,7 +767,19 @@ class Navigation(unittest.TestCase):
     def test_folder_switcher_excludes_opt_in_views(self):
         self.w.show_files([str(self.root)])
         self.assertEqual(self.w._shell.available_modes,
-                         ("Grid", "List", "Tree", "Sunburst", "Icicle", "Filmstrip"))
+                         ("Grid", "List", "Tree", "Sunburst", "Filmstrip"))
+
+    def test_remembered_icicle_uses_linear_layout_under_sunburst(self):
+        path = str(self.root)
+        with patch.object(q.config, "CONFIG_DIR", path), patch.dict(
+                q.SETTINGS, folder_remember="on", folder_view_icicle="on", folder_view_sunburst="on"):
+            q.gallery.layout(path, q.SETTINGS, ("Icicle", 125))
+            self.w.show_files([path])
+            shell = self.w._shell
+            self.assertEqual(shell.current_mode, "Sunburst")
+            self.assertEqual(shell.chart_layout.currentText(), "Linear")
+            shell.chart_layout.setCurrentText("Radial")
+            self.assertEqual(q.gallery.layout(path, q.SETTINGS), ("Sunburst", 125))
 
     def test_disabled_remembered_view_uses_enabled_default_and_keeps_zoom(self):
         path = str(self.root)

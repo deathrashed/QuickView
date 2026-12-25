@@ -97,7 +97,7 @@ class BrowsePopup(QScrollArea):
 
     def sync(self):
         filters = self.widget()
-        count = len(filters.types) + bool(filters.name.text())
+        count = len(filters.types) + len(filters.ages) + bool(filters.name.text())
         summary = views.plural(count, "Filter") if count else ""
         self.title.setText(f"Browse · {summary}" if count else "Browse")
         self.button.setChecked(self.isVisible() or bool(count))
@@ -118,6 +118,8 @@ class FileFilters(QWidget):
         super().__init__(window._shell.inspector)
         self.types = set()
         self.chips = {}
+        self.age_chips = {}
+        self.ages = set()
         self.name = QLineEdit(placeholderText="Filter by Name", objectName="filterName")
         self.name.setAccessibleName("Filter by Name")
         self.name.setClearButtonEnabled(True)
@@ -145,22 +147,28 @@ class FileFilters(QWidget):
         self.name.textChanged.connect(self.refresh)
 
     def add_types(self, kinds):
+        self._add_chips((kind for kind in views.CATEGORY_COLOUR if kind in kinds), self.chips)
+
+    def add_ages(self, bands):
+        self._add_chips(bands, self.age_chips)
+
+    def _add_chips(self, labels, chips):
         grid = self.layout()
         grid.removeWidget(self.clear)
-        for kind in views.CATEGORY_COLOUR:
-            if kind not in kinds or kind in self.chips:
+        for label in labels:
+            if label in chips:
                 continue
-            chip = action_ui.FramedButton(kind, radius=11, objectName="typeChip", checkable=True)
-            chip.setAccessibleName(kind)
+            chip = action_ui.FramedButton(label, radius=11, objectName="typeChip", checkable=True)
+            chip.setAccessibleName(label)
             chip.clicked.connect(self.refresh)
-            i = len(self.chips)
-            self.chips[kind] = chip
+            i = len(self.chips) + len(self.age_chips)
+            chips[label] = chip
             grid.addWidget(chip, i // 2 + 2, i % 2)
-        i = len(self.chips)
+        i = len(self.chips) + len(self.age_chips)
         grid.addWidget(self.clear, i // 2 + 2, i % 2, 1, 2 - i % 2)
 
     def reset(self):
-        for chip in self.chips.values():
+        for chip in (*self.chips.values(), *self.age_chips.values()):
             chip.setChecked(False)
         if self.name.text():
             self.name.clear()
@@ -169,7 +177,8 @@ class FileFilters(QWidget):
 
     def refresh(self):
         self.types = {k for k, b in self.chips.items() if b.isChecked()}
-        self.clear.setEnabled(bool(self.types or self.name.text()))
+        self.ages = {k for k, b in self.age_chips.items() if b.isChecked()}
+        self.clear.setEnabled(bool(self.types or self.ages or self.name.text()))
         self.changed.emit()
         focus = self.window().focusWidget()
         self.apply()

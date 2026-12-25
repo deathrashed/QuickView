@@ -164,6 +164,88 @@ def overview(shell, icon, category, name, fields, summary=None):
     return scroll
 
 
+def appimage(window, shell, path, doc):
+    from base64 import b64decode
+    from PySide6.QtCore import QCoreApplication, QObject, QThreadPool, Signal
+    from PySide6.QtGui import QIcon, QPixmap
+    from qv.preview import file_tools
+
+    name = doc.get("app_name")
+    if not isinstance(name, str) or not name.strip():
+        name = re.sub(r"[-_.]v?\d.*$", "", Path(path).stem, flags=re.IGNORECASE) or Path(path).stem
+    name = re.sub(r'[^\w .+-]', ' ', name[:120]).strip(" .-")
+    name = " ".join(name.split()) or "Application"
+    icon = window._file_icon(path)
+    encoded = doc.get("app_icon")
+    if isinstance(encoded, str) and len(encoded) <= 128 << 10:
+        pix = QPixmap()
+        try:
+            if pix.loadFromData(b64decode(encoded, validate=True), "PNG") and max(pix.width(), pix.height()) <= 128:
+                icon = QIcon(pix)
+                shell.bar._icon.setPixmap(icon.pixmap(22))
+        except ValueError:
+            pass
+    fields = {"Contents": f"{len(doc['rows']):,} listed paths"} if doc["rows"] else {}
+    page = overview(shell, icon, "AppImage", name, fields)
+    original = _identity(window, path)
+    if not original:
+        return page
+
+    class CopyTask(QObject):
+        done = Signal(str, str)
+
+        def __init__(self, destination):
+            super().__init__(QCoreApplication.instance())
+            self.destination = destination
+            self.done.connect(complete, Qt.QueuedConnection)
+            self.done.connect(self.deleteLater, Qt.QueuedConnection)
+
+        def run(self):
+            try:
+                with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+                    info = os.fstat(source.fileno())
+                    if (info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns) != original:
+                        raise ValueError("The AppImage changed. Reopen it before saving.")
+                    def verify():
+                        current = os.fstat(source.fileno())
+                        if (current.st_size, current.st_ctime_ns) != original[2:]:
+                            raise ValueError("The AppImage changed while saving.")
+
+                    file_tools.publish_copy(self.destination, source,
+                                            executable=bool(info.st_mode & 0o100), verify=verify)
+            except (OSError, ValueError) as error:
+                self.done.emit(str(error), "failure")
+            else:
+                self.done.emit("AppImage saved", "success")
+
+    button = shell.inspector.file_actions([("Save AppImage…", lambda: save())])["Save AppImage…"]
+    top = shell.bar.add_button("Save AppImage…", "Save AppImage…")
+    top.setFixedWidth(top.fontMetrics().horizontalAdvance(top.text()) + 24)
+    top.clicked.connect(lambda: save())
+    def complete(message, kind):
+        from shiboken6 import isValid
+
+        if isValid(window) and window._shell is shell:
+            button.setEnabled(True)
+            top.setEnabled(True)
+            window.notify(message, kind)
+
+    def save():
+        applications = Path.home() / "Applications"
+        folder = applications if applications.is_dir() else Path(path).parent
+        filename, _ = file_tools.QFileDialog.getSaveFileName(
+            window, "Save AppImage", str(folder / f"{name}.AppImage"), "AppImages (*.AppImage)",
+            options=file_tools.QFileDialog.DontConfirmOverwrite,
+        )
+        if filename and window._shell is shell:
+            destination = filename if filename.lower().endswith(".appimage") else filename + ".AppImage"
+            button.setEnabled(False)
+            top.setEnabled(False)
+            QThreadPool.globalInstance().start(CopyTask(destination).run)
+
+    return page
+
+
 def package(window, shell, path, doc):
     fields = {str(k): str(v) for k, v in doc["rows"] if v and v != "(none)"}
     name = fields.pop("Name", None) or fields.pop("Package", None) or Path(path).stem

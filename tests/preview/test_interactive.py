@@ -114,8 +114,9 @@ class Interactive(unittest.TestCase):
         with patch.object(q, "QThreadPool") as pool:
             self.w.show_files([str(self.root)])
             shell = self.w._shell
-            self.assertIn("Icicle", shell.available_modes)
-            shell.activate_mode("Icicle")
+            self.assertNotIn("Icicle", shell.available_modes)
+            shell.activate_mode("Sunburst")
+            shell.chart_layout.setCurrentText("Linear")
             pool.globalInstance().start.call_args.args[0]()
         app.processEvents()
         chart = shell.body()
@@ -289,7 +290,7 @@ class Interactive(unittest.TestCase):
             for b in shell.inspector.findChildren(QPushButton, "inspHead")
         }
         self.assertTrue(
-            {"Breakdown", "Actions", "Properties", "Permissions"} <= heads, heads
+            {"Age", "Storage", "Actions", "Properties", "Permissions"} <= heads, heads
         )
         shell.activate_mode("List")
         self.assertIn("Zsh", shell.body().topLevelItem(0).text(2))
@@ -300,7 +301,7 @@ class Interactive(unittest.TestCase):
             gallery.tile.height(),
         )
 
-    def test_breakdown_shows_age_and_independent_rankings(self):
+    def test_age_and_storage_sections_are_independent(self):
         import os
 
         from PySide6.QtWidgets import QLabel
@@ -315,7 +316,7 @@ class Interactive(unittest.TestCase):
         app.processEvents()
         inspector = self.w._shell.inspector
         heads = {b.accessibleName(): b for b in inspector.findChildren(QPushButton, "inspHead")}
-        self.assertTrue({"Largest", "Newest", "Oldest"} <= heads.keys())
+        self.assertTrue({"Age", "Storage", "Largest"} <= heads.keys())
         labels = {l.text() for l in inspector.findChildren(QLabel)}
         self.assertTrue({"Last 24 Hours", "Over 30 Days"} <= labels)
         bars = inspector.findChildren(q.views.Bar)
@@ -326,13 +327,58 @@ class Interactive(unittest.TestCase):
         heads["Largest"].click()
         self.assertTrue(all(not bar.isVisibleTo(inspector) for bar in meters))
         self.assertTrue(all(bar.isVisibleTo(inspector) for bar in types))
-        self.assertTrue(heads["Newest"].isVisibleTo(inspector))
-        heads["Breakdown"].click()
-        self.assertFalse(heads["Newest"].isVisibleTo(inspector))
-        heads["Breakdown"].click()
+        self.assertNotIn("Newest", heads)
+        self.assertNotIn("Oldest", heads)
+        heads["Storage"].click()
+        self.assertFalse(heads["Largest"].isVisibleTo(inspector))
+        heads["Storage"].click()
         self.assertFalse(meters[0].isVisibleTo(inspector))
         heads["Largest"].click()
         self.assertTrue(meters[0].isVisibleTo(inspector))
+
+    def test_age_filter_keeps_matching_descendants_and_tree_totals(self):
+        import os
+        from PySide6.QtGui import QKeyEvent
+        from PySide6.QtTest import QTest
+
+        branch = self.root / "Branch"
+        branch.mkdir()
+        nested = branch / "Nested"
+        nested.mkdir()
+        older = nested / "old.txt"
+        older.write_bytes(b"12345")
+        os.utime(older, (1234567890, 1234567890))
+        (nested / "recent.txt").write_bytes(b"123")
+        (self.root / "another.txt").write_bytes(b"123")
+        with patch.object(q, "QThreadPool") as pool:
+            self.w.show_files([str(self.root)])
+            shell = self.w._shell
+            shell.activate_mode("Tree")
+            shell.body().topLevelItem(0).setExpanded(True)
+            pool.globalInstance().start.call_args.args[0]()
+        tree = shell.body()
+        self.assertIn("8", tree.topLevelItem(0).text(1))
+        self.assertIn("2 files", tree.topLevelItem(0).toolTip(1))
+        self.assertIn("8", tree.topLevelItem(0).child(0).text(1))
+        age = next(button for button in shell.inspector.findChildren(QPushButton)
+                   if button.accessibleName() == "Over 30 Days")
+        age.setFocus()
+        shortcut = QKeyEvent(q.QEvent.ShortcutOverride, q.Qt.Key_Space, q.Qt.NoModifier)
+        shortcut.ignore()
+        app.sendEvent(age, shortcut)
+        self.assertTrue(shortcut.isAccepted())
+        QTest.keyClick(age, q.Qt.Key_Space)
+        self.assertTrue(age.isChecked())
+        tree = shell.body()
+        self.assertEqual(tree.topLevelItemCount(), 1)
+        item = tree.topLevelItem(0)
+        item.setExpanded(True)
+        item.child(0).setExpanded(True)
+        self.assertEqual(item.child(0).childCount(), 1)
+        self.assertEqual(item.child(0).child(0).text(0), "old.txt")
+        shell.filters.clear.click()
+        self.assertFalse(age.isChecked())
+        self.assertEqual(shell.body().topLevelItemCount(), 2)
 
     def test_sunburst_folder_colour_matches_the_contents_palette(self):
         from qv.preview.sunburst import Sunburst
@@ -415,7 +461,7 @@ class Interactive(unittest.TestCase):
         heads = {b.accessibleName(): b for b in inspector.findChildren(QPushButton, "inspHead")}
         self.assertIn("by size", heads["Contents"].toolTip())
         self.assertNotIn("Partial Scan", self.w._shell.status.toolTip())
-        for category in ("Contents", "File Types", "Breakdown"):
+        for category in ("Contents", "File Types", "Age", "Storage"):
             self.assertFalse(heads[category].findChildren(q.QLabel, "inspNote"))
         heads["Properties"].click()
         permissions = heads["Permissions"]
@@ -429,7 +475,7 @@ class Interactive(unittest.TestCase):
         self.assertTrue(heads["Actions"].isVisibleTo(inspector))
         heads["Properties"].click()
         self.assertTrue(apply.isVisibleTo(inspector))
-        categories = ["Contents", "File Types", "Breakdown", "Properties", "Permissions", "Actions"]
+        categories = ["Contents", "File Types", "Age", "Storage", "Properties", "Permissions", "Actions"]
         icons = [heads[name].icon().pixmap(16).toImage() for name in categories]
         for index, icon in enumerate(icons):
             self.assertFalse(icon.isNull(), categories[index])

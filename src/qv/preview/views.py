@@ -536,12 +536,9 @@ class Segmented(QFrame):
                     if not button.isChecked():
                         button.click()
             return True
-        # Let Qt navigate the button group before file navigation takes the arrows.
-        if event.type() == QEvent.ShortcutOverride and self.window().testAttribute(Qt.WA_KeyboardFocusChange):
-            keys = (Qt.Key_Left, Qt.Key_Right)
-            if self.picker.hasFocus():
-                keys += (Qt.Key_Up, Qt.Key_Down, Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter)
-            if event.key() in keys:
+        if (event.type() == QEvent.ShortcutOverride and self.picker.hasFocus()
+                and self.window().testAttribute(Qt.WA_KeyboardFocusChange)):
+            if event.key() in (Qt.Key_Up, Qt.Key_Down, Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
                 event.accept()
                 return True
         return super().event(event)
@@ -877,6 +874,15 @@ class StackBar(QWidget):
         self.update()
 
     def eventFilter(self, button, event):
+        if isinstance(button, QPushButton) and event.type() in (QEvent.ShortcutOverride, QEvent.KeyPress):
+            key = event.key()
+            if key in (Qt.Key_Space, Qt.Key_Return, Qt.Key_Enter):
+                if event.type() == QEvent.ShortcutOverride:
+                    event.accept()
+                    return True
+                if key != Qt.Key_Space:
+                    button.click()
+                    return True
         if event.type() in (QEvent.Enter, QEvent.FocusIn):
             self.highlight(next(i for i, row in enumerate(self.legend) if row[0] is button))
         elif event.type() in (QEvent.Leave, QEvent.FocusOut):
@@ -1096,6 +1102,7 @@ SECTION_ICONS = {
     "Schema": "list-tree", "Index Coverage": "chart-pie", "Relationships": "git-merge",
     "Highlight Range": "settings-2", "Tables": "layers", "Columns": "list-tree", "Details": "file-text",
     "Contents": "chart-pie", "Project Storage": "hard-drive", "File Types": "files",
+    "Age": "history", "Storage": "hard-drive",
     "Breakdown": "chart-no-axes-column-decreasing", "Largest": "layers",
     "Newest": "clock-arrow-up", "Oldest": "history", "Largest Files": "layers",
     "Properties": "settings-2", "Permissions": "lock-keyhole", "Actions": "mouse-pointer-click",
@@ -1478,7 +1485,7 @@ class Inspector(QScrollArea):
 
         self.breakdown("Measure Contents", metrics, draw)
 
-    def stack(self, rows, chips=None, *, by_count=False, on_select=None, selected=None):
+    def stack(self, rows, chips=None, *, by_count=False, on_select=None, selected=None, ring=True):
         """rows: [(label, amount, shown, colour)], a breakdown of a whole."""
         rows = [r for r in rows if r[1] > 0 or chips or on_select]
         if not rows:
@@ -1520,7 +1527,7 @@ class Inspector(QScrollArea):
             lay.addWidget(name, 1)
             lay.addWidget(val)
             legend.append(row)
-        if chips and bar.total:
+        if ring and chips and bar.total:
             ring = ContentsRing(bar, rows, self.theme, by_count)
             summary = self._row(ring.title, ring.amount)
             summary.layout().insertWidget(1, bar, 1)

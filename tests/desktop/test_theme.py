@@ -292,12 +292,11 @@ class ThemedWindow(BuildsWindows, unittest.TestCase):
         QCoreApplication.processEvents()
         modes = []
         shell.mode_changed.connect(modes.append)
-        for _ in range(10):
-            QTest.keyClick(window.focusWidget(), Qt.Key_Tab)
-            if shell.segmented.isAncestorOf(window.focusWidget()):
-                break
-        QTest.keyClick(window.focusWidget(), Qt.Key_Right)
-        QTest.keyClick(window.focusWidget(), Qt.Key_Left)
+        for mode in ("Source", "Tree"):
+            button = shell._modes[mode]
+            button.setFocus(Qt.TabFocusReason)
+            window.setAttribute(Qt.WA_KeyboardFocusChange, True)
+            QTest.keyClick(button, Qt.Key_Space)
         self.assertEqual(modes, ["Source", "Tree"])
 
     def test_clicking_the_already_tabbed_button_restores_preview_shortcuts(self):

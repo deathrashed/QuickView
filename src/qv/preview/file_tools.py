@@ -48,15 +48,22 @@ def choose_copy(parent, title, suggested, data):
     return publish_copy(path, data)
 
 
-def publish_copy(path, data):
+def publish_copy(path, data, *, executable=False, verify=None):
     # Publish a complete copy without replacing a file created while the picker was open.
     staged = None
     try:
         with tempfile.NamedTemporaryFile(dir=Path(path).parent, prefix=".quickview-", delete=False) as output:
             staged = Path(output.name)
-            output.write(data)
+            if hasattr(data, "read"):
+                shutil.copyfileobj(data, output, 1024 * 1024)
+            else:
+                output.write(data)
+            if executable:
+                os.fchmod(output.fileno(), 0o700)
             output.flush()
             os.fsync(output.fileno())
+        if verify:
+            verify()
         try:
             os.link(staged, path)
         except OSError as exc:

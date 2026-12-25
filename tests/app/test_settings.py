@@ -834,6 +834,8 @@ class SettingsFlow(unittest.TestCase):
             self.assertEqual(dialog.fields["close_on_blur"].currentData(), "on")
             self.assertFalse(dialog.enable_access.isHidden())
             self.assertFalse(dialog.enable_access.isChecked())
+            self.assertIn("selected item", dialog.follow_status.text().lower())
+            self.assertIn("requires desktop accessibility", dialog.follow_status.text().lower())
             self.assertIn("other local", dialog.follow_status.text())
             dialog.enable_access.setChecked(True)
             dialog.nav.setCurrentRow(dialog.nav.count() - 1)

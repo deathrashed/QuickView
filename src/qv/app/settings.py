@@ -597,9 +597,10 @@ class Settings(QDialog):
                     message = "Ready to follow Dolphin. Choose which window receives arrow keys when the preview opens."
                 else:
                     self.enable_access.show()
-                    message = ("Preview arrows select files in Dolphin by name. To use Dolphin’s own order "
-                               "and keyboard, enable desktop accessibility. This lets other local "
-                               "accessibility clients inspect application windows.")
+                    message = ("Following Dolphin’s selected item requires desktop accessibility. Without it, "
+                               "Quick View cannot track changes made in Dolphin; its arrows can still step "
+                               "through files by name. Enabling it lets other local accessibility clients "
+                               "inspect application windows.")
             except ValueError as exc:
                 message = str(exc)
         if self.enable_access.isHidden():
