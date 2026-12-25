@@ -6,6 +6,7 @@ PyYAML
 pypdf>=5
 json5
 docutils
+fonttools>=4
 pylatexenc
 laspy>=2.5
 lazrs>=0.8

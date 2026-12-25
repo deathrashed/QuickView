@@ -1122,8 +1122,7 @@ class Settings(QDialog):
                           (engine.isEnabled() or engine.currentData() == "shiki"))
         if not available:
             engine.model().item(engine.findData("shiki")).setEnabled(False)
-            page.addWidget(note("Shiki needs system Node.js 20+ and the optional Shiki package. "
-                                "Quick View will use Pygments until both are installed."))
+            page.addWidget(note("Shiki needs Node.js 20+ and the Shiki package."))
 
         hint = note("")
         page.addWidget(hint)
@@ -1136,6 +1135,9 @@ class Settings(QDialog):
 
         engine.currentIndexChanged.connect(update_theme)
         update_theme()
+        if not available:  # The note above already fills that space; keep the page unscrolled.
+            hint.hide()
+            self.fields["code_style"].setToolTip(hint.text())
         editor = self.form(page, "Editor")
         fonts = [(name, name) for name in QFontDatabase.families() if QFontDatabase.isFixedPitch(name)]
         self.field(editor, "code_font", "Font", [("Monospace", "monospace"), *fonts])
