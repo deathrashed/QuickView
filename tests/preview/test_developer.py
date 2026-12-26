@@ -45,13 +45,15 @@ class Reader(unittest.TestCase):
                 text = chunk["text"] + text
             self.assertEqual(text, "🦉" * 70)
 
-    def test_utf16_log_preserves_original_decoder(self):
+    def test_utf16_log_decodes_bom_and_unterminated_record(self):
         from qv.rendering.log_page import read_page
 
         with tempfile.TemporaryFile() as f:
             f.write("ERROR café".encode("utf-16"))
             f.flush()
-            self.assertIsNone(read_page(f.fileno(), 1024))
+            page = read_page(f.fileno(), 1024)
+            self.assertEqual(page["text"], "ERROR café")
+            self.assertEqual(page["errors"], [1])
 
 
 class Preview(unittest.TestCase):

@@ -12,6 +12,7 @@ import logging
 import os
 import shutil
 import stat
+from string import Template
 import time
 
 from PySide6.QtCore import Qt, QSize, QMimeDatabase
@@ -100,7 +101,7 @@ def show_folder(host, path: str, scanner_factory, thread_pool, guess_mime, frien
     host._zoom_bar(shell.zoom, (50, 200), host._folder_zoom, host._zoom_folder)
     gallery.controls(host, shell, host._preview_settings, photos, chart_modes, chart_mode)
 
-    from qv.preview import history
+    from qv.preview import history, listing
 
     host._folder_memory = history.visit(path, entries, host._preview_settings)
 
@@ -116,6 +117,13 @@ def show_folder(host, path: str, scanner_factory, thread_pool, guess_mime, frien
                         for name, directory, *_ in listed}
     shell.nested_types = {}
     shell.filters = navigation.FileFilters(host, set(shell.file_types.values()), filter_folder)
+    shell.search = listing.FolderSearch(shell)
+
+    def searched():
+        if host._shell is shell and shell.current_mode not in ("Treemap", "Sunburst"):
+            shell.filters.refresh()
+
+    shell.search.finished.connect(searched)
     shell.filters.deep.setVisible(True)
     shell.set_pills(navigation.FilterPills(shell.filters, host.theme))
     if listed:
@@ -209,12 +217,14 @@ def _build_folder_body(host, path: str, preview_request):
         view.setCurrentItem(view.topLevelItem(0) if isinstance(
             view, QTreeWidget) else view.item(0))
     host._folder_view = view
-    if not listed:
+    if shell.search.isActive() or not listed:
         hidden = next((part for part in _left if "hidden" in part), "")
-        note = QLabel("\n".join(filter(None, ("This folder is empty.", hidden))), objectName="emptyFolder")
+        note = (QLabel("Searching…", objectName="folderSearch") if shell.search.isActive() else
+                QLabel("\n".join(filter(None, ("This folder is empty.", hidden))), objectName="emptyFolder"))
         note.setAlignment(Qt.AlignCenter)
         note.setAttribute(Qt.WA_TransparentForMouseEvents)
-        note.setStyleSheet(f"color: {host.theme['text_faint']}; font-size: 14px; background: transparent;")
+        views.set_theme_style(note, Template("color: $text_faint; font-size: 14px; background: transparent;"),
+                              host.theme)
         QVBoxLayout(view.viewport()).addWidget(note)
     view.setSelectionMode(QAbstractItemView.ExtendedSelection)
     view.itemSelectionChanged.connect(host._show_folder_status)
@@ -228,16 +238,12 @@ def _filtered_folder_entries(host, guess_mime):
     query = shell.filters.name.text().casefold()
     types, suffixes = shell.filters.types, shell.filters.suffixes
     if suffixes or query and shell.filters.deep.isChecked():
-        from qv.preview import listing
-
-        def of_type(name, is_dir):
-            suffix = os.path.splitext(name)[1].casefold() or "No Extension"
-            return not suffixes or not is_dir and suffix in suffixes
-
-        listed = listing.search(path, query, host.show_hidden_files(),
-                                listing.matcher(host._preview_settings["folder_hide"]), of_type)
+        listed = shell.search.run(path, query, host.show_hidden_files(),
+                                  host._preview_settings["folder_hide"], suffixes)
         for name, directory, *_ in listed:
             shell.file_types[name] = views.category_of(name, guess_mime(name), directory)
+    else:
+        shell.search.cancel()
     if query or types:
         listed = [entry for entry in listed if query in entry[0].casefold()
                   and (not types or shell.file_types[entry[0]] in types
@@ -452,9 +458,9 @@ def _folder_items(host, path, listed, guess_mime, friendly_time, *, nested_tree=
                 else host._open_folder_child(item.data(0, Qt.UserRole))))
     else:
         view = gallery.Gallery(host._shell.current_mode, host.theme, host._preview_settings)
-        view.setStyleSheet(
+        views.set_theme_style(view, Template(
             "QListView { padding: 8px; }"
-            "QListView::item { border-radius: 8px; }")
+            "QListView::item { border-radius: 8px; }"), host.theme)
         view.setFrameShape(QFrame.NoFrame)
         view.setTextElideMode(Qt.ElideMiddle)
         images = []
@@ -506,7 +512,7 @@ def _zoom_folder(host, percent):
         side = round(16 * percent / 100)
         view.setIconSize(QSize(side, side))
         font = max(10, round(12 * percent / 100))
-        view.setStyleSheet(f"QTreeView {{ font-size: {font}px; }}")
+        views.set_theme_style(view, Template(f"QTreeView {{ font-size: {font}px; }}"), host.theme)
         if isinstance(view, views.FolderTree):
             view.fit_columns()
     if view.currentItem() is not None:

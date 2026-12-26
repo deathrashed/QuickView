@@ -12,6 +12,7 @@ import html
 import json
 import logging
 import os
+from string import Template
 
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtGui import QFont, QImage, QPixmap, QColor
@@ -47,7 +48,7 @@ def show_media(host, path: str, video: bool, session_factory, find_bwrap, sandbo
     if video:
         surface = QLabel()
         surface.setAlignment(Qt.AlignCenter)
-        surface.setStyleSheet("background: black;")
+        views.set_theme_style(surface, Template("background: $bg;"), host.theme)
         surface.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
         captions = QVBoxLayout(surface)
         captions.addStretch()
@@ -56,8 +57,9 @@ def show_media(host, path: str, video: bool, session_factory, find_bwrap, sandbo
         subtitle.setTextFormat(Qt.PlainText)
         subtitle.setAlignment(Qt.AlignCenter)
         subtitle.setWordWrap(True)
-        subtitle.setStyleSheet(media_tools.subtitle_style(
-            host._preview_settings["subtitle_size"], host._preview_settings["subtitle_colour"], host._preview_settings["subtitle_opacity"]))
+        views.set_theme_style(subtitle, Template(media_tools.subtitle_style(
+            host._preview_settings["subtitle_size"], host._preview_settings["subtitle_colour"],
+            host._preview_settings["subtitle_opacity"])), host.theme)
         subtitle.hide()
         captions.addWidget(subtitle)
         lay.addWidget(surface, 1)
@@ -83,6 +85,7 @@ def show_media(host, path: str, video: bool, session_factory, find_bwrap, sandbo
     play_btn, loop_btn, mute_btn = QPushButton(), QPushButton(), QPushButton()
     for button in (play_btn, loop_btn, mute_btn):
         button.setObjectName("tocBtn")
+        button.setProperty("variant", "ghost")
         button.setFlat(True)
         button.setFixedSize(36, button_height)
         button.setIconSize(QSize(18, 18))
@@ -106,6 +109,7 @@ def show_media(host, path: str, video: bool, session_factory, find_bwrap, sandbo
     show_mute_state(False)
     speed_btn = QPushButton("1×")
     speed_btn.setObjectName("openBtn")
+    speed_btn.setProperty("variant", "outline")
     speed_btn.setToolTip("Playback Speed")
     speed_btn.setFixedSize(button_width, button_height)
     speed_menu = QMenu(speed_btn)
@@ -119,7 +123,11 @@ def show_media(host, path: str, video: bool, session_factory, find_bwrap, sandbo
     controls.addWidget(mute_btn)
     lay.addLayout(controls)
     slider.setAccessibleName("Seek")
-    command = media_tools.command(find_bwrap(), sandbox_flags)
+
+    def resolve_command():
+        return media_tools.command(find_bwrap(), sandbox_flags)
+
+    command = resolve_command()
     timeline_enabled = host._preview_settings["video_thumbnails" if video else "audio_waveform"] == "on"
     timeline = (media_tools.Timeline(path, slider, lay, video, host.theme, command)
                 if command and timeline_enabled else None)
@@ -132,7 +140,7 @@ def show_media(host, path: str, video: bool, session_factory, find_bwrap, sandbo
     tracks.setAlignment(Qt.AlignCenter)
     stack.addWidget(tracks)
     modes = ("Play", "Streams")
-    if command and host._preview_settings.get("enhanced_previews", "on") == "on":
+    if host._preview_settings.get("enhanced_previews", "on") == "on":
         modes += ("Storyboard" if video else "Spectrogram",)
     insights = host._preview_settings.get("enhanced_previews") == "on" and host._preview_settings.get("media_insights", "on") == "on"
     cue_mode = "Transcript" if video else "Lyrics"
@@ -142,10 +150,11 @@ def show_media(host, path: str, video: bool, session_factory, find_bwrap, sandbo
     analysis = None
     if "Storyboard" in modes or "Spectrogram" in modes:
         analysis = media_tools.Analysis(path, command, slider, video, shell,
-                                        host._preview_settings["storyboard_columns"], host._preview_settings["storyboard_interval"])
+                                        host._preview_settings["storyboard_columns"],
+                                        host._preview_settings["storyboard_interval"], resolve_command)
         stack.addWidget(analysis)
     if insights and not video:
-        shell.audio_cues = media_tools.CuePoints(slider, host.theme)
+        shell.audio_cues = media_tools.CuePoints(slider, host.theme, path=path, notify=host.notify)
         shell.audio_cues.attach(shell.inspector)
         for view in (timeline, analysis):
             if view:

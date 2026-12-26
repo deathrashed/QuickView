@@ -1,6 +1,7 @@
 """Copy a folder as a text tree, or export its listing as a table."""
 
 import csv
+import heapq
 import io
 import os
 import re
@@ -9,6 +10,7 @@ from collections import deque
 from fnmatch import translate
 from pathlib import Path
 
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QCheckBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QMenu, QSpinBox
 
 from qv.documents.extra_readers import PROJECT_DIRS
@@ -22,10 +24,13 @@ MAX_ENTRIES = 2000
 HEADERS = ("Name", "Type", "Bytes", "Modified")
 
 
-def _ignore_rules(folder):
+def _ignore_rules(folder, filename=".gitignore"):
     """One folder's .gitignore as (folder, regex, negated, folders only)."""
     try:
-        with open(os.path.join(folder, ".gitignore"), encoding="utf-8", errors="replace") as handle:
+        source = Path(folder) / filename
+        if source.is_symlink() or not source.is_file():
+            return []
+        with source.open(encoding="utf-8", errors="replace") as handle:
             lines = handle.read(65536).splitlines()[:500]
     except OSError:
         return []
@@ -35,12 +40,12 @@ def _ignore_rules(folder):
         if not line or line.startswith("#"):
             continue
         negated = line.startswith("!")
-        line = line.removeprefix("!")
+        line = line.removeprefix("!").replace(r"\ ", " ").replace(r"\!", "!").replace(r"\#", "#")
         folders_only = line.endswith("/")
         line = line.strip("/") if not line.startswith("/") else line.rstrip("/")
         anchored = "/" in line
         pattern = ""
-        for part in re.split(r"(\*\*/|/\*\*|\*|\?|\[[^]]*\])", line.removeprefix("/")):
+        for part in re.split(r"(\*\*/|/\*\*$|\*|\?|\[[^]]*\])", line.removeprefix("/")):
             pattern += {"**/": "(?:.*/)?", "/**": "/.*", "*": "[^/]*", "?": "[^/]"}.get(
                 part) or (part.replace("[!", "[^") if part.startswith("[") and part.endswith("]")
                           else re.escape(part))
@@ -60,6 +65,22 @@ def _ignored(rules, path, is_dir):
     return ignored
 
 
+def _parent_rules(root):
+    folder = Path(root).absolute()
+    parents = []
+    for base in (folder, *folder.parents):
+        git = base / ".git"
+        if git.exists():
+            rules = _ignore_rules(base, ".git/info/exclude") if git.is_dir() and not git.is_symlink() else []
+            for child in reversed(parents):
+                rules.extend(_ignore_rules(child.parent))
+                if _ignored(rules, child, True):
+                    return None  # Git does not descend into excluded directories.
+            return rules
+        parents.append(base)
+    return []
+
+
 def tree(root, list_folder, *, depth=MAX_DEPTH, hidden=None, sizes=False, fence=False, ignore=False):
     """`list_folder` is the folder view's lister, so hidden files and sorting match it."""
     lines = [os.path.basename(os.path.normpath(root)) or root]
@@ -68,7 +89,6 @@ def tree(root, list_folder, *, depth=MAX_DEPTH, hidden=None, sizes=False, fence=
         entries, _ = list_folder(folder, hidden_files=hidden)
         if not ignore:
             return entries, rules
-        # shortcut: only .gitignore files from this folder down; ask git itself if that matters.
         rules = rules + _ignore_rules(folder)
         return [e for e in entries if e[0] != ".git"
                 and not _ignored(rules, os.path.join(folder, e[0]), e[1])], rules
@@ -99,7 +119,8 @@ def tree(root, list_folder, *, depth=MAX_DEPTH, hidden=None, sizes=False, fence=
                 return False
         return True
 
-    if not walk(root, listed(root, []), "", 1):
+    inherited = _parent_rules(root) if ignore else []
+    if inherited is not None and not walk(root, listed(root, inherited), "", 1):
         lines.append(f"… stopped after {MAX_ENTRIES:,} entries")
     # A newline in a file name must not forge extra rows.
     text = "\n".join(line.replace("\n", "\\n").replace("\r", "\\r") for line in lines)
@@ -167,37 +188,106 @@ def _publish(window, target, data, done):
         window.notify(done)
 
 
-# shortcut: searched on the UI thread, so bounded; move to a worker if big trees feel slow.
 SEARCH_SECONDS = 0.3
 SEARCH_RESULTS = 500
 
 
 def search(root, query, hidden, hide=lambda name: False, match=lambda name, is_dir: True):
     """Entries below `root` whose name holds `query`, nearest first, named by relative path."""
-    found, queue = [], deque([""])
+    return [row for row in _search_steps(root, query, hidden, hide, match) if row]
+
+
+def _search_steps(root, query, hidden, hide, match):
+    """Yield between directory reads and stats, even in one very large folder."""
+    queue = deque([""])
     deadline = time.monotonic() + SEARCH_SECONDS
     query = query.casefold()
-    while queue and len(found) < SEARCH_RESULTS and time.monotonic() < deadline:
+    found = 0
+    while queue and time.monotonic() < deadline:
         relative = queue.popleft()
+        children = []
+        yield None
         try:
             with os.scandir(os.path.join(root, relative)) as entries:
-                children = sorted(entries, key=lambda e: natural(e.name))
+                for entry in entries:
+                    if time.monotonic() >= deadline:
+                        return
+                    if (hidden or not entry.name.startswith(".")) and not hide(entry.name):
+                        heapq.heappush(children, (natural(entry.name), entry.name, entry))
+                    yield None
         except OSError:
             continue
-        for entry in children:
-            if not hidden and entry.name.startswith(".") or hide(entry.name):
-                continue
+        while children and time.monotonic() < deadline:
+            _, _, entry = heapq.heappop(children)
             name = os.path.join(relative, entry.name)
             try:
-                st = entry.stat(follow_symlinks=False)
                 is_dir = entry.is_dir(follow_symlinks=False)
+                if is_dir and entry.name not in PROJECT_DIRS:
+                    queue.append(name)
+                if query in entry.name.casefold() and match(entry.name, is_dir):
+                    st = entry.stat(follow_symlinks=False)
+                    yield name, is_dir, None if is_dir else st.st_size, st.st_mtime
+                    found += 1
+                    if found >= SEARCH_RESULTS:
+                        return
+                    continue
             except OSError:
-                continue
-            if query in entry.name.casefold() and match(entry.name, is_dir):
-                found.append((name, is_dir, None if is_dir else st.st_size, st.st_mtime))
-            if is_dir and entry.name not in PROJECT_DIRS:
-                queue.append(name)
-    return found[:SEARCH_RESULTS]
+                pass
+            yield None
+
+
+class FolderSearch(QTimer):
+    """Keep one bounded search per preview and discard superseded results."""
+
+    finished = Signal()
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.timeout.connect(self._resume)
+        parent.destroyed.connect(self.cancel)
+        self.key = self.steps = None
+        self.results = []
+
+    def cancel(self):
+        self.stop()
+        if self.steps is not None:
+            self.steps.close()
+        self.key = self.steps = None
+        self.results = []
+
+    def run(self, root, query, hidden, hide, suffixes):
+        suffixes = frozenset(suffixes)
+        key = (root, query, hidden, hide, suffixes)
+        if key != self.key:
+            def of_type(name, is_dir):
+                suffix = os.path.splitext(name)[1].casefold() or "No Extension"
+                return not suffixes or not is_dir and suffix in suffixes
+
+            self.cancel()
+            self.key = key
+            self.steps = _search_steps(root, query, hidden, matcher(hide), of_type)
+            if not self._batch():
+                self.start(0)
+        return [] if self.isActive() else self.results
+
+    def _batch(self):
+        until = time.monotonic() + 0.004
+        for _ in range(128):
+            try:
+                row = next(self.steps)
+            except StopIteration:
+                self.steps = None
+                return True
+            if row:
+                self.results.append(row)
+            if time.monotonic() >= until:
+                break
+        return False
+
+    def _resume(self):
+        if self._batch():
+            self.stop()
+            self.finished.emit()
 
 
 def matcher(rules):
@@ -252,6 +342,9 @@ def as_markdown(entries):
 
 def export(window, folder):
     entries = window._filtered_folder_entries()
+    if window._shell.search.isActive():
+        window.notify("Search is still running. Export when the results appear.", "followup")
+        return
     name = Path(folder).name or "folder"
     target, chosen = QFileDialog.getSaveFileName(
         window, "Export Listing", str(Path(folder).parent / f"{name}-listing.csv"),

@@ -3,6 +3,7 @@ from bisect import bisect_right
 import json
 from pathlib import Path
 import re
+from string import Template
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPixmap
@@ -10,7 +11,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QComboBox, QHBoxLayout, QLabel
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
 from qv.desktop import theme
-from qv.preview import action_ui
+from qv.preview import action_ui, views
 
 
 def audio_details(window, insp, stream, chapters):
@@ -110,7 +111,7 @@ class Cues(QTableWidget):
         self.horizontalHeader().hide()
         self.horizontalHeader().setStretchLastSection(True)
         self.setColumnWidth(0, 90)
-        self.setStyleSheet("QTableWidget::item { padding: 4px 10px; }")
+        views.set_theme_style(self, Template("QTableWidget::item { padding: 4px 10px; }"), window.theme)
         self.cellClicked.connect(self.jump)
         self.cellActivated.connect(self.jump)
         self.track = None
@@ -279,6 +280,7 @@ def _scene_controls(window, shell, controls, video_view, video, row, layout):
     if controls["command"] and video_view and video:
         detect = action_ui.FramedButton("Scenes", radius=6)
         detect.setObjectName("openBtn")
+        detect.setProperty("variant", "outline")
         detect.setIcon(theme.icon("scan-search", shell.theme["text"]))
         detect.setToolTip("Find scene changes in the first two minutes")
         row.addWidget(detect)
@@ -312,6 +314,7 @@ def _loudness_controls(window, shell, controls, tracks, audio_index, row, layout
     if controls["command"] and any(st["type"] == "audio" for st in tracks):
         button = action_ui.FramedButton("Loudness", radius=6)
         button.setObjectName("openBtn")
+        button.setProperty("variant", "outline")
         button.setIcon(theme.icon("activity", shell.theme["text"]))
         button.setToolTip("Measure the first two minutes of the selected audio stream")
         row.addWidget(button)
@@ -356,6 +359,7 @@ def _frame_controls(controls, video_view, video):
         ):
             button = QPushButton()
             button.setObjectName("tocBtn")
+            button.setProperty("variant", "ghost")
             button.setFixedSize(28, 28)
             controls["icon"](button, name, icon)
             button.clicked.connect(lambda _, d=direction: step(d))
