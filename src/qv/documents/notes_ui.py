@@ -6,9 +6,10 @@ import json
 import os
 import stat
 from pathlib import Path
+from string import Template
 from urllib.parse import unquote, urlsplit
 
-from PySide6.QtCore import QObject, QPointF, QRectF, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QGraphicsItem,
@@ -85,46 +86,69 @@ class ImageReader(QObject):
 
 class Board(QGraphicsView):
     def __init__(self, window, shell, nodes, edges):
+        from qv.preview.views import set_theme_style
+
         super().__init__()
         self.setScene(QGraphicsScene(self))
         self.setFrameShape(QGraphicsView.NoFrame)
         self.setRenderHint(QPainter.Antialiasing)
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setResizeAnchor(QGraphicsView.AnchorViewCenter)
-        theme = window.theme
-        self.setBackgroundBrush(QColor(theme["bg"]))
+        self.preview_window = window
+        self.cards = []
+        self.edges = []
+        self.tags = []
         colors = ["#e36d79", "#e09250", "#e4b74c", "#5bb779", "#52a7cd", "#b38cde"]
         rects = {}
         for key, node in nodes.items():
             rect = rects[key] = QRectF(*node["box"])
             color = node["color"]
             border = QColor(colors[int(color) - 1] if color in list("123456") else color)
-            if not border.isValid():
-                border = QColor(theme["btn_hover"])
             group = node["kind"] == "group"
-            card = self.scene().addRect(
-                rect, QPen(border, 2), QColor(theme["bg_alt"] if group else theme["surface"])
-            )
+            card = self.scene().addRect(rect, QPen(border, 1))
             card.setZValue(-2 if group else 0)
             card.setFlag(QGraphicsItem.ItemClipsChildrenToShape)
             label = self.scene().addText("")
             label.setParentItem(card)
             label.setPlainText(node["label"])
-            label.setDefaultTextColor(QColor(theme["text"]))
             label.setTextWidth(max(1, rect.width() - 16))
             label.setPos(rect.topLeft() + QPointF(8, 5))
             card.setToolTip(html.escape(node["label"]))
+            self.cards.append((card, label, group, border.isValid()))
         for a, b, text in edges:
             start, end = rects[a].center(), rects[b].center()
-            pen = QPen(QColor(theme["text_muted"]), 1.6)
-            self.scene().addLine(start.x(), start.y(), end.x(), end.y(), pen).setZValue(-1)
+            edge = self.scene().addLine(start.x(), start.y(), end.x(), end.y())
+            edge.setZValue(-1)
+            self.edges.append(edge)
             if text:
                 tag = self.scene().addSimpleText(text)
-                tag.setBrush(QColor(theme["text_soft"]))
                 tag.setPos((start + end) / 2 - tag.boundingRect().center() - QPointF(0, 12))
+                self.tags.append(tag)
+        self.apply_scene_theme()
+        set_theme_style(self, Template("QGraphicsView { background: $bg; color: $text; border: none; }"),
+                        window.theme)
         self.setSceneRect(self.scene().itemsBoundingRect().adjusted(-20, -20, 20, 20))
         self.auto_fit = True
         self.sync = window._zoom_bar(shell.zoom, (1, 800), 100, self.zoom, self.fit)
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.StyleChange and hasattr(self, "preview_window"):
+            self.apply_scene_theme()
+
+    def apply_scene_theme(self):
+        colours = self.preview_window.theme
+        self.setBackgroundBrush(QColor(colours["bg"]))
+        for card, label, group, has_color in self.cards:
+            if not has_color:
+                card.setPen(QPen(QColor(colours["border"]), 1))
+            card.setBrush(QColor(colours["bg_alt" if group else "surface"]))
+            label.setDefaultTextColor(QColor(colours["text"]))
+        edge_pen = QPen(QColor(colours["text_muted"]), 1.6)
+        for edge in self.edges:
+            edge.setPen(edge_pen)
+        for tag in self.tags:
+            tag.setBrush(QColor(colours["text_soft"]))
 
     def fit(self):
         self.auto_fit = True

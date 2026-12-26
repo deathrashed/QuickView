@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from string import Template
 
 from PySide6.QtCore import QObject, Qt, QThreadPool, Signal, Slot
 from PySide6.QtWidgets import (
@@ -12,13 +13,13 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPlainTextEdit,
-    QPushButton,
     QVBoxLayout,
 )
 
-from qv.desktop.settings_ui import SearchCombo
+from qv.desktop.settings_ui import BUTTON_STYLE, SearchCombo, action_button
 from qv.documents import extra_formats
 from qv.documents.project_files import STAGED
+from qv.preview.views import set_theme_style
 
 MAIN = "Commit & Push Main"
 COMMITS = ("Commit", MAIN)
@@ -183,16 +184,16 @@ class _Review(QDialog):
         self.job = _Job()
         self.job.finished.connect(self.complete)
         self.root = root
-        colours = window.theme
-        self.setStyleSheet(f"""
-            #gitAction {{ background: {colours["bg"]}; color: {colours["text"]}; }}
-            #gitTitle {{ font-size: 16px; font-weight: 600; color: {colours["text_bright"]}; }}
-            #review, #message, QComboBox {{ background: {colours["surface_alt"]};
-                border: 1px solid {colours["line"]}; border-radius: 6px; padding: 6px; }}
-            #message:focus, QComboBox:focus {{ border-color: {colours["ring"]}; }}
-            #runGit:enabled {{ background: {colours["accent"]}; color: {colours["accent_text"]}; }}
-            #runGit:enabled:hover {{ background: {colours["ring"]}; }}
-        """)
+        set_theme_style(self, Template("""
+            #gitAction { background: $bg; color: $text; }
+            #gitTitle { font-size: 16px; font-weight: 600; color: $text_bright; }
+            #review, #message, QLineEdit, QComboBox { background: $surface_alt; color: $text;
+                border: 1px solid $border; border-radius: $radius_btn; padding: 6px; }
+            #message:focus, QLineEdit:focus, QComboBox:focus { border-color: $ring; }
+            QFrame#choicePopup { background: $surface_alt; border: 1px solid $border; border-radius: $radius_btn; }
+            QFrame#choicePopup QListView { background: $surface_alt; color: $text;
+                selection-background-color: $active; selection-color: $on_active; }
+        """ + BUTTON_STYLE), window.theme)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.addWidget(QLabel(action, objectName="gitTitle"))
@@ -260,10 +261,11 @@ class _Review(QDialog):
         buttons = QHBoxLayout()
         layout.addLayout(buttons)
         buttons.addStretch()
-        cancel = self.cancel = QPushButton("Cancel")
+        cancel = self.cancel = action_button("Cancel")
         cancel.clicked.connect(self.reject)
         buttons.addWidget(cancel)
-        go = self.go = QPushButton(action.replace("&", "&&"), objectName="runGit")
+        go = self.go = action_button(action.replace("&", "&&"), "default")
+        go.setObjectName("runGit")
         go.setAutoDefault(False)
         buttons.addWidget(go)
         if action in COMMITS or action == "New Branch":

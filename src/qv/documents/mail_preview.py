@@ -8,6 +8,7 @@ from email import policy
 from email.parser import BytesParser
 from html.parser import HTMLParser
 from itertools import islice
+from string import Template
 
 
 MAX_BYTES = 16 << 20
@@ -174,11 +175,11 @@ def render(src, job):
 
 
 def show(window, path):
-    from qv.desktop import theme
-    from qv.preview import action_ui, cards, file_tools
+    from qv.desktop import settings_ui, theme
+    from qv.preview import action_ui, cards, file_tools, views
     from qv.preview.views import human_size
     from PySide6.QtCore import QSize, Qt
-    from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
+    from PySide6.QtGui import QTextCharFormat, QTextCursor
     from PySide6.QtWidgets import (
         QComboBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPlainTextEdit,
         QSizePolicy, QVBoxLayout, QWidget,
@@ -195,7 +196,11 @@ def show(window, path):
     nav_row = QHBoxLayout(nav)
     nav_row.setContentsMargins(0, 0, 0, 4)
     nav_row.setSpacing(6)
+    views.set_theme_style(nav, Template(settings_ui.BUTTON_STYLE + """
+        QPushButton[variant="ghost"] { min-height: 0; padding: 0; }
+    """), window.theme)
     prev_btn = action_ui.FramedButton(radius=5)
+    prev_btn.setProperty("variant", "ghost")
     prev_btn.setAccessibleName("Previous Entry")
     prev_btn.setToolTip("Previous Entry")
     prev_btn.setIcon(theme.icon("chevron-left", window.theme["text"]))
@@ -205,6 +210,7 @@ def show(window, path):
     selector.setAccessibleName(first)
     selector.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     next_btn = action_ui.FramedButton(radius=5)
+    next_btn.setProperty("variant", "ghost")
     next_btn.setAccessibleName("Next Entry")
     next_btn.setToolTip("Next Entry")
     next_btn.setIcon(theme.icon("chevron-right", window.theme["text"]))
@@ -218,14 +224,21 @@ def show(window, path):
     title.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
     title.setWordWrap(True)
     title.setMaximumHeight(75)
-    title.setStyleSheet("font-size: 16px; font-weight: bold")
+    views.set_theme_style(title, Template("QLabel { color: $text_bright; font-size: 16px; font-weight: 600; }"),
+                          window.theme)
     body = QPlainTextEdit()
     body.setReadOnly(True)
     body.setFrameShape(QPlainTextEdit.NoFrame)
     files = QListWidget()
-    files.setStyleSheet("QListWidget::item { padding: 8px; }")
+    views.set_theme_style(files, Template("""
+        QListWidget { background: $surface; color: $text; border: 1px solid $border; border-radius: $radius_btn; }
+        QListWidget::item { padding: 8px; }
+        QListWidget::item:selected { background: $tint; color: $text_bright; }
+    """), window.theme)
     save = action_ui.button("Save Attachment", window.theme, "arrow-down-to-line")
-    save.setProperty("emphasis", True)
+    save.setProperty("variant", "default")
+    save.setIcon(theme.icon("arrow-down-to-line", window.theme["on_active"]))
+    views.set_theme_style(save, Template(settings_ui.BUTTON_STYLE), window.theme)
     for widget in (nav, title, body, files, save):
         layout.addWidget(widget)
         widget.setVisible(widget in (title, body))
@@ -244,7 +257,9 @@ def show(window, path):
 
     def set_text(item):
         family = "sans-serif" if mode == first else "monospace"
-        body.setStyleSheet(f"QPlainTextEdit {{ padding: 0px; font-family: {family}; font-size: 13px; }}")
+        views.set_theme_style(body, Template(f"""
+            QPlainTextEdit {{ background: $bg; color: $text; padding: 0; font-family: {family}; font-size: 13px; }}
+        """), window.theme)
         if mode != first:
             body.setPlainText("No attachments" if mode == "Attachments" else item["source"])
             return
@@ -252,7 +267,6 @@ def show(window, path):
         if first != "Message":
             # Format labels without handing contact data to an HTML renderer.
             label = QTextCharFormat()
-            label.setForeground(QColor(window.theme["text_dim"]))
             label.setFontWeight(600)
             block = body.document().firstBlock()
             while block.isValid():

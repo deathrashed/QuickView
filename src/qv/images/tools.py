@@ -4,8 +4,9 @@ from functools import partial
 from itertools import islice
 import os
 from pathlib import Path
+from string import Template
 
-from qv.preview import gauges
+from qv.preview import gauges, views
 from qv.preview.image_views import ImageView
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QObject, QLineF, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
@@ -423,7 +424,7 @@ class InspectorHistogram(_Histogram):
             button.setAccessibleName(label + " Channel")
             button.setToolTip(button.accessibleName())
             button.setChecked(True)
-            button.setStyleSheet(f"QCheckBox {{ color: {insp.theme['text']}; }}")
+            views.set_theme_style(button, Template("QCheckBox { color: $text; }"), insp.theme)
             button.toggled.connect(self.describe)
             layout.insertWidget(0 if label == "Luma" else layout.count(), button)
             self.buttons.append(button)
@@ -620,7 +621,7 @@ def raw_mode(window, shell, stack, path, mode):
             image = QImage(data[4:], w, h, QImage.Format_RGBA8888)
             panel = ImageView(QPixmap.fromImage(image), "", window.theme)
         else:
-            panel = _exif_table()
+            panel = _exif_table(window.theme)
             populate_exif(panel, json.loads(data))
         stack.addWidget(panel)
         shell.raw_pages[mode] = panel
@@ -634,13 +635,17 @@ def raw_mode(window, shell, stack, path, mode):
     shell.raw_jobs.append(job)
 
 
-def _exif_table():
+def _exif_table(colours):
     table = QTableWidget(0, 2)
     table.setTabKeyNavigation(False)
     table.setEditTriggers(QTableWidget.NoEditTriggers)
     table.setHorizontalHeaderLabels(["Property", "Value"])
     table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-    table.setStyleSheet("QTableWidget::item { padding: 4px 10px; }")
+    views.set_theme_style(table, Template("""
+        QTableWidget { background: $bg; color: $text; border: 1px solid $border;
+            border-radius: $radius_btn; selection-background-color: $active; selection-color: $on_active; }
+        QTableWidget::item { padding: 4px 10px; }
+    """), colours)
     table.horizontalHeader().setStretchLastSection(True)
     table.verticalHeader().hide()
     table.setShowGrid(False)
@@ -649,7 +654,7 @@ def _exif_table():
 
 def photo_modes(shell, view):
     chart = _Histogram(view, shell.theme)
-    table = shell.exif = _exif_table()
+    table = shell.exif = _exif_table(shell.theme)
     channels = _Channels(view) if "Channels" in shell.available_modes else None
     for widget in (chart, table, channels):
         if widget is None:
@@ -736,8 +741,13 @@ def palette(insp, shell):
         refresh()
 
     insp.switch("Copy Colour As", ("HEX", "RGB", "HSL"), switch, tools.colour_format)
-    sample.setStyleSheet(f"#colourSample {{ background: {insp.theme['surface']}; color: {insp.theme['text']};"
-                         "border-radius: 5px; border: 1px solid transparent; font-size: 12px; padding: 0; }")
+    sample.setProperty("variant", "secondary")
+    views.set_theme_style(sample, Template("""
+        #colourSample { background: $surface; color: $text; border-radius: $radius_btn;
+            border: 1px solid $border; font-size: 12px; padding: 0; }
+        #colourSample:hover { background: $btn_hover; }
+        #colourSample:focus { border-color: $ring; }
+    """), insp.theme)
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
@@ -748,12 +758,21 @@ def palette(insp, shell):
         button.setMinimumWidth(24)
         button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         buttons.append(button)
-        button.setStyleSheet(f"QPushButton {{ background: {colour}; border-radius: 6px; border: 2px solid {insp.theme['bg_alt']}; }}")
+        button.setProperty("variant", "outline")
+        views.set_theme_style(button, Template(f"""
+            QPushButton {{ background: {colour}; border-radius: $radius_btn; border: 2px solid $bg_alt; }}
+            QPushButton:focus {{ border-color: $ring; }}
+        """), insp.theme)
         button.clicked.connect(partial(tools.copy_colour, colour))
         layout.addWidget(button, max(1, round(share * 100)))
     pick = FramedButton("Pick", radius=4)
-    pick.setStyleSheet(f"QPushButton {{min-width:0; padding:3px 7px; background:{insp.theme['btn']}; "
-                       f"color:{insp.theme['text']}; border:1px solid transparent; border-radius:4px}}")
+    pick.setProperty("variant", "outline")
+    views.set_theme_style(pick, Template("""
+        QPushButton { min-width: 0; padding: 3px 7px; background: $bg; color: $text;
+            border: 1px solid $border; border-radius: $radius_btn; }
+        QPushButton:hover { background: $btn_hover; }
+        QPushButton:focus { border-color: $ring; }
+    """), insp.theme)
     pick.setAccessibleName("Pick Colour")
     pick.setToolTip("Magnify a preview pixel and copy its colour")
     pick.clicked.connect(tools.pick)
@@ -805,9 +824,10 @@ def shape(insp, width, height, size):
 class PixelLoupe(QWidget):
     """Inspect the decoded preview without sampling overlays or desktop pixels."""
 
-    def __init__(self, view):
+    def __init__(self, view, window):
         super().__init__(view.viewport(), objectName="pixelLoupe")
         self.view = view
+        self.preview_window = window
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setAccessibleName("Pixel Magnifier")
         self.setFixedSize(120, 146)
@@ -828,9 +848,10 @@ class PixelLoupe(QWidget):
         self.update()
 
     def paintEvent(self, event):
+        colours = self.preview_window.theme
         with QPainter(self) as painter:
-            painter.setPen(QColor("#808080"))
-            painter.setBrush(QColor("#191919"))
+            painter.setPen(QColor(colours["border"]))
+            painter.setBrush(QColor(colours["surface"]))
             painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 8, 8)
             # Clamp the source rectangle so the crosshair stays centred at image edges.
             pix = self.view.item.pixmap()
@@ -848,6 +869,7 @@ class PixelLoupe(QWidget):
             painter.setPen(Qt.white)
             painter.drawRect(54, 54, 12, 12)
             painter.fillRect(10, 122, 14, 14, QColor(self.colour))
+            painter.setPen(QColor(colours["text"]))
             painter.drawText(QRect(25, 115, 90, 28), Qt.AlignCenter, self.colour)
 
 
@@ -877,13 +899,16 @@ class _ImageTools(QObject):
         self.selected_colour = self.colours[0] if self.colours else None
         self.strip = self.strip_job = self.compare_job = self.overlay = None
         self.picking = False
-        self.loupe = PixelLoupe(view)
+        self.loupe = PixelLoupe(view, window)
         view.installEventFilter(self)
         self.photo_label = QLabel(view.viewport())
         self.photo_label.setObjectName("photoOverlay")
         self.photo_label.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.photo_label.setTextFormat(Qt.PlainText)
-        self.photo_label.setStyleSheet("background: rgba(0,0,0,175); color: white; padding: 6px 10px; border-radius: 4px;")
+        views.set_theme_style(self.photo_label, Template("""
+            #photoOverlay { background: $surface; color: $text; padding: 6px 10px;
+                border: 1px solid $border; border-radius: $radius_btn; }
+        """), window.theme)
         self.photo_label.hide()
         view.viewport().installEventFilter(self)
 

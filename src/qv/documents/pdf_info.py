@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+from string import Template
 import subprocess
 import tempfile
 
@@ -114,8 +115,8 @@ def inspect(fd, limit, page=None):
 
 def attach(window, path, shell, holder, modes):
     from qv.app import window as q
-    from qv.desktop import theme
-    from qv.preview import action_ui
+    from qv.desktop import settings_ui, theme
+    from qv.preview import action_ui, views
     from PySide6.QtCore import QSize, Qt
     from PySide6.QtGui import QColor
     from PySide6.QtWidgets import (
@@ -208,7 +209,7 @@ def attach(window, path, shell, holder, modes):
                 if key == "annotations":
                     item = QTreeWidgetItem(head, [f"{row[0]} · {row[1]}", row[2]])
                     item.setData(0, Qt.UserRole, int(row[0]) - 1)
-                    tint = theme.BLAZE if "Signature" in row[1] else window.theme["accent"]
+                    tint = window.theme["warn" if "Signature" in row[1] else "accent"]
                     item.setForeground(0, QColor(theme.readable(tint, window.theme)))
                 elif key == "properties":
                     QTreeWidgetItem(head, row)
@@ -272,6 +273,10 @@ def attach(window, path, shell, holder, modes):
             )
             return
         canvas = QLabel()
+        views.set_theme_style(canvas, Template("""
+            QLabel { color: transparent; background: transparent;
+                selection-color: $on_active; selection-background-color: $active; }
+        """), window.theme)
         pix = pix.scaledToWidth(max(500, stack.width() - 40), Qt.SmoothTransformation)
         pix.setDevicePixelRatio(1)
         canvas.setPixmap(pix)
@@ -286,9 +291,9 @@ def attach(window, path, shell, holder, modes):
                 round(w * pix.width()) + 2,
                 round(h * pix.height()) + 2,
             )
-            label.setStyleSheet(
-                f"color: transparent; background: transparent; font-size: {max(6, label.height() - 2)}px;"
-            )
+            font = label.font()
+            font.setPixelSize(max(6, label.height() - 2))
+            label.setFont(font)
             label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         scan.setWidget(canvas)
         canvas.setAutoFillBackground(False)
@@ -301,6 +306,7 @@ def attach(window, path, shell, holder, modes):
     copy_text = None
     if "OCR" in modes:
         panel = QWidget()
+        views.set_theme_style(panel, Template(settings_ui.BUTTON_STYLE), window.theme)
         layout = QVBoxLayout(panel)
         controls = QHBoxLayout()
         number = QSpinBox()
@@ -308,9 +314,11 @@ def attach(window, path, shell, holder, modes):
         number.setAccessibleName("Page")
         process = action_ui.FramedButton("Read Page", radius=6)
         process.setObjectName("openBtn")
-        process.setIcon(theme.icon("scan-search", window.theme["text"]))
+        process.setProperty("variant", "default")
+        process.setIcon(theme.icon("scan-search", window.theme["on_active"]))
         process.clicked.connect(lambda: request(number.value()))
         copy_text = action_ui.FramedButton("Copy Text", radius=6)
+        copy_text.setProperty("variant", "outline")
         copy_text.setIcon(theme.icon("clipboard-copy", window.theme["text"]))
         copy_text.setEnabled(False)
         copy_text.clicked.connect(lambda: window._copy_text(transcript.toPlainText(), "Text copied"))

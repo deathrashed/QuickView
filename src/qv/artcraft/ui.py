@@ -4,6 +4,7 @@ import base64
 from functools import partial
 import json
 from pathlib import Path
+from string import Template
 
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
@@ -103,16 +104,6 @@ def show(window, path, app, index=0):
             window._file_icon(path), modes if len(modes) > 1 else ()
         )
         colours = window.theme
-        view.setStyleSheet(
-            view.styleSheet()
-            + "\n"
-            + "QComboBox { background: %(btn)s; color: %(text)s; padding: 4px 8px; "
-            "border: 1px solid %(line)s; border-radius: 5px; }"
-            "QComboBox:hover { background: %(btn_hover)s; }"
-            "QAbstractItemView { background: %(bg)s; color: %(text)s; border: none; "
-            "selection-background-color: %(sel_tree)s; selection-color: %(sel_text)s; }"
-            "QListWidget::item { padding: 6px 12px; }" % colours
-        )
         view.project_index = index
         window._outcome.record(app)
         stats = [("Renderer", craft.NAMES[app])]
@@ -124,13 +115,12 @@ def show(window, path, app, index=0):
         view.set_body(stack)
         for title, rows in pages.items():
             if title == "Resources":
-                from qv.documents.project_view import page_style
                 from qv.preview import package_resources
 
                 resources = package_resources.page(
                     window, view, path, {"resources": rows, "rows": props}
                 )
-                resources.setStyleSheet(page_style(window.theme))
+                views.set_theme_style(resources, views.SECTION_PAGE_STYLE, colours)
                 stack.addWidget(resources)
             elif title == "Preview":
                 image = views.ImageView(rows, "", window.theme)
@@ -140,6 +130,13 @@ def show(window, path, app, index=0):
                 stack.addWidget(image)
             else:
                 items = QListWidget()
+                views.set_theme_style(items, Template("""
+                    QListWidget { background: $bg; color: $text; border: 1px solid $border;
+                        border-radius: $radius_btn; }
+                    QListWidget::item { padding: 6px 12px; }
+                    QListWidget::item:hover { background: $surface; }
+                    QListWidget::item:selected { background: $tint; color: $text_bright; }
+                """), colours)
                 items.setAccessibleName(title)
                 items.addItems(rows)
                 items.setWordWrap(True)
@@ -171,6 +168,14 @@ def show(window, path, app, index=0):
                 view.inspector.kv(label, value)
         if len(pages.get("Artboards", [])) > 1:
             picker = QComboBox()
+            views.set_theme_style(picker, Template("""
+                QComboBox { background: $surface_alt; color: $text; padding: 4px 8px;
+                    border: 1px solid $border; border-radius: $radius_btn; }
+                QComboBox:hover { background: $btn_hover; }
+                QComboBox:focus { border-color: $ring; }
+                QComboBox QAbstractItemView { background: $surface; color: $text; border: 1px solid $border;
+                    selection-background-color: $active; selection-color: $on_active; }
+            """), colours)
             picker.setAccessibleName(
                 {"designcraft": "Page", "materialcraft": "Graph"}.get(app, "Artboard")
             )

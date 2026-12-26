@@ -14,11 +14,11 @@ from PySide6.QtWidgets import (
     QInputDialog,
     QKeySequenceEdit,
     QLineEdit,
-    QPushButton,
     QSpinBox,
 )
 
 from qv.desktop import config
+from qv.desktop.settings_ui import action_button
 from qv.preview import developer
 from qv.preview.file_tools import LABELS, publish_copy
 
@@ -285,7 +285,7 @@ def page(dialog, note):
         ("Import", restore),
         ("Export", export),
     ]:
-        button = QPushButton(title)
+        button = action_button(title, "default" if action is load else "outline")
         button.clicked.connect(lambda _, f=action: run(f))
         row.addWidget(button)
         if action is load:

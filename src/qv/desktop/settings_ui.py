@@ -14,6 +14,12 @@ from qv.desktop import code_themes
 from qv.desktop import keycaps, theme
 
 
+def action_button(text="", variant="outline"):
+    button = QPushButton(text)
+    button.setProperty("variant", variant)
+    return button
+
+
 class Pairs(QGridLayout):
     """Two label/control pairs per row, keeping the keyboard order left to right."""
     def __init__(self):
@@ -229,6 +235,29 @@ class Checks(QTreeWidget):
                          for item in (self.topLevelItem(i) for i in range(self.topLevelItemCount())))
 
 
+BUTTON_STYLE = """
+QPushButton { background: $surface; color: $text; border: 1px solid $border;
+    border-radius: $radius_btn; min-height: 22px; padding: 2px 10px; }
+QPushButton[variant="outline"] { background: $bg; }
+QPushButton[variant="secondary"] { background: $btn; }
+QPushButton[variant="ghost"] { background: transparent; border-color: transparent; }
+QPushButton:enabled:hover { background: $btn_hover; }
+QPushButton[variant="outline"]:enabled:hover { background: $surface; }
+QPushButton[variant="destructive"] { background: $bg; color: $text_bright; border-color: $danger; }
+QPushButton[variant="destructive"]:enabled:hover { background: $bg_alt; }
+QPushButton:checked, QPushButton[variant="default"]:enabled, QPushButton#primary:enabled {
+    background: $active; color: $on_active; font-weight: 600; }
+QPushButton#primary { min-width: 60px; }
+QPushButton:pressed { border-color: $text_bright; }
+QPushButton:focus { border-color: $ring; }
+QPushButton[variant="default"]:enabled:hover, QPushButton#primary:enabled:hover,
+QPushButton[variant="default"]:focus, QPushButton#primary:focus,
+QPushButton:checked:focus { border-color: $on_active; }
+QPushButton[variant="default"]:enabled:pressed, QPushButton#primary:enabled:pressed {
+    background: $on_active; color: $active; border-color: $active; }
+QPushButton:disabled { background: $surface_alt; color: $text_muted; border-color: $border; }
+"""
+
 STYLE = Template("""
 QDialog#preferences, QWidget#page, QScrollArea { background: $bg; color: $text; }
 QScrollArea { border: 1px solid transparent; }
@@ -245,8 +274,8 @@ QLabel#section { color: $text_bright; font-weight: 600; font-size: 14px; }
 QLabel#column { color: $text_soft; font-weight: 600; padding-bottom: 6px; }
 QFrame#rule { background: $line; }
 QLabel#note, QLabel#pending { color: $text_faint; font-size: 12px; }
-QLabel#info { color: $text_soft; font-size: 12px; background: $bg_alt;
-    border: 1px solid $line; border-radius: 6px; padding: 8px 10px; }
+QLabel#info { color: $text; font-size: 12px; background: $surface;
+    border: 1px solid $border; border-radius: $radius_btn; padding: 8px 10px; }
 QLabel#status { color: $text; }
 QFrame#choices, QFrame#choicePopup { background: $surface_alt; border: 1px solid $input_border;
     border-radius: $radius_btn; }
@@ -257,6 +286,12 @@ QFrame#choices QRadioButton:hover { background: $btn; color: $text; }
 QFrame#choices QRadioButton:checked { background: $sel_tree; color: $sel_text; }
 QFrame#choices QRadioButton:focus { border-color: $text_faint; }
 QFrame#choices QRadioButton:disabled { color: $text_muted; }
+QTabWidget::pane { background: $bg; border: 1px solid $border; border-radius: $radius_btn; }
+QTabBar::tab { background: $surface; color: $text; padding: 5px 12px;
+    border: 1px solid $border; border-radius: $radius_btn; }
+QTabBar::tab:hover { background: $btn_hover; }
+QTabBar::tab:selected { background: $bg; color: $text_bright; }
+QTabBar::tab:focus { border-color: $ring; }
 QFrame#choicePopup QListView { border: none; background: transparent; color: $text; outline: none; }
 QFrame#choicePopup QListView::item { padding: 4px 7px; border-radius: 4px; }
 QFrame#choicePopup QListView::item:hover { background: $btn_hover; }
@@ -264,47 +299,36 @@ QFrame#choicePopup QListView::item:selected { background: $sel_tree; color: $sel
 QListWidget, QTreeWidget, QPlainTextEdit { background: $bg_alt; alternate-background-color: $surface_alt;
     border-radius: $radius_btn; border: 1px solid $line; color: $text; selection-background-color: $sel_tree;
     selection-color: $sel_text; }
+QPlainTextEdit[codeSample="true"] { padding: 10px; }
 QListWidget#nav, QListWidget#results { border: none; outline: none; }
 QListWidget::item { padding: 4px 9px; min-height: 21px; border: 1px solid transparent; border-radius: $radius_btn; }
 QListWidget#nav::item { padding: 0 9px; min-height: 30px; }
 QListWidget::item:hover { background: $tree_hover; }
 QListWidget::item:selected, QTreeWidget::item:selected { background: $sel_tree; color: $sel_text; }
-QListWidget:focus::item:selected { border-color: $text_faint; }
+QListWidget#nav::item:selected { border-color: $border; font-weight: 600; }
+QListWidget:focus::item:selected { border-color: $ring; }
 QTreeWidget::item { padding: 2px 8px; }
-QHeaderView::section { background: $surface_head; color: $text_soft; border: none;
+QHeaderView::section { background: $surface_head; color: $text; border: none; border-bottom: 1px solid $line;
     padding: 6px 9px; font-weight: 600; }
 QComboBox, QSpinBox, QKeySequenceEdit, QLineEdit#search {
-    background: $surface_alt; color: $text; border: 1px solid $input_border; border-radius: $radius_btn;
+    background: $surface_alt; color: $text; border: 1px solid $border; border-radius: $radius_btn;
     padding: 1px 7px; min-height: 22px; selection-color: $sel_text; selection-background-color: $sel_tree; }
 QLineEdit#search { background: $bg; placeholder-text-color: $text_muted; min-height: 24px; padding: 4px 9px; }
 QKeySequenceEdit QLineEdit { background: $surface_alt; color: $text; border: 1px solid $input_border;
     border-radius: $radius_btn; padding: 2px 7px; }
 QComboBox { padding-right: 0; }
 QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right;
-    background: transparent; border: none; width: 24px; }
+    background: transparent; border: none; border-left: 1px solid $line; width: 24px; }
 QComboBox::down-arrow { image: url("$icons/chevron-down.svg"); width: 17px; height: 17px; }
 """ + theme.POPUPS + theme.STEPPERS + """
-QComboBox:disabled, QSpinBox:disabled, QCheckBox:disabled, QPushButton:disabled { color: $text_muted; }
-QComboBox:hover, QSpinBox:hover, QLineEdit#search:hover { border-color: $scroll_handle; }
-QPushButton { background: $btn; color: $text; border: 1px solid transparent; border-radius: $radius_btn;
-    min-height: 22px; padding: 2px 10px; }
-QPushButton#primary { background: $active; color: $on_active; font-weight: 600; min-width: 60px; }
-QPushButton#primary:disabled { background: $btn; color: $text_muted; }
-QPushButton[variant="outline"] { background: $bg; border-color: $input_border; }
-QPushButton#reset { background: transparent; color: $text_faint; }
-QPushButton:enabled:hover, QPushButton#reset:hover { background: $btn_hover; color: $text_bright; }
-QPushButton[variant="outline"]:hover { background: $surface; }
-QPushButton[variant="outline"]:hover:!focus { border-color: $scroll_handle; }
-QPushButton:pressed, QPushButton#primary:hover { border-color: $text_bright; }
-QPushButton:checked { background: $active; color: $on_active; }
-QPushButton:focus, QPushButton#reset:focus, QComboBox:focus, QSpinBox:focus,
+QComboBox:disabled, QSpinBox:disabled, QCheckBox:disabled { color: $text_muted; }
+QComboBox:hover, QSpinBox:hover, QLineEdit#search:hover { border-color: $text_muted; }
+QComboBox:focus, QSpinBox:focus,
 QCheckBox:focus, QKeySequenceEdit QLineEdit:focus, QLineEdit#search:focus, QPlainTextEdit:focus { border-color: $ring; }
-QPushButton#primary:focus, QPushButton:checked:focus { border-color: $on_active; }
-QPushButton#primary:pressed { background: $on_active; color: $active; border-color: $active; }
 QLineEdit#search[invalid="true"], QKeySequenceEdit QLineEdit[invalid="true"] { border-color: $danger; }
-QPushButton#demo { font-size: 18px; min-height: 200px; border-radius: 12px; background: $bg_alt; }
-QPushButton#demo:checked { background: #1c1c1c; color: #ebebeb; }
-""" + keycaps.STYLE + theme.DESTRUCTIVE)
+QPushButton#demo { font-size: 18px; min-height: 200px; border-radius: $radius_panel; background: $bg_alt; }
+QPushButton#demo:checked { background: $bg; color: $text; }
+""" + BUTTON_STYLE + keycaps.STYLE)
 
 
 class ThemeBrowser(QDialog):
@@ -321,7 +345,7 @@ class ThemeBrowser(QDialog):
         self.query.setObjectName("search")
         self.query.setAccessibleName("Search Open VSX")
         self.query.setPlaceholderText("Search Open VSX  ·  Catppuccin, Nord, Dracula…")
-        search = QPushButton("Search")
+        search = action_button("Search", "secondary")
         search.setDefault(True)
         search.clicked.connect(lambda: self.run("search", self.query.text().strip()))
         row = QHBoxLayout()
@@ -337,14 +361,14 @@ class ThemeBrowser(QDialog):
         self.status.setTextFormat(Qt.PlainText)
         layout.addWidget(self.status)
         actions = QHBoxLayout()
-        local = QPushButton("Import File")
+        local = action_button("Import File")
         local.clicked.connect(self.import_file)
         actions.addWidget(local)
         actions.addStretch()
-        cancel = QPushButton("Cancel")
+        cancel = action_button("Cancel")
         cancel.clicked.connect(self.reject)
         actions.addWidget(cancel)
-        self.choose = QPushButton("Download")
+        self.choose = action_button("Download", "default")
         self.choose.setObjectName("primary")
         self.choose.setEnabled(False)
         self.choose.clicked.connect(self.pick)

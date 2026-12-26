@@ -9,6 +9,8 @@
 # WARRANTY; see the LICENSE file, or <https://www.gnu.org/licenses/>.
 """Page geometry, reading palettes and shared QTextDocument rasterization."""
 
+from collections.abc import Mapping
+
 # PNG quality 80 ≈ zlib level 2: encodes in roughly half the time of the
 # default for ~20% larger files — the right trade for a preview a human is
 # waiting on. Every encode below uses it.
@@ -49,9 +51,25 @@ BOOK_THEMES = {
 DEFAULT_BOOK_THEME = "paper"
 
 
-def book_theme(name: str) -> dict:
-    """The named palette, or the default. An unknown name is a typo in a
-    config file, which must not stop a book from opening."""
+def book_theme(name: str | Mapping[str, str]) -> dict:
+    """Resolve a reading preset or the semantic colours supplied by the caller."""
+    if isinstance(name, Mapping):
+        from PySide6.QtGui import QColor
+
+        # Only emit valid CSS colours, including when a worker receives JSON.
+        tokens = {}
+        for key in ("bg", "bg_alt", "text", "text_bright", "text_muted", "surface", "surface_alt",
+                    "surface_head", "border", "accent", "ring", "tint", "tint_line",
+                    "warn", "warn_bg", "danger", "ok", "btn_hover"):
+            value = name.get(key)
+            if isinstance(value, str) and (colour := QColor(value)).isValid():
+                tokens[key] = colour.name()
+        bg = tokens.get("bg", BOOK_THEMES[DEFAULT_BOOK_THEME]["bg"])
+        fallback = BOOK_THEMES["dark" if QColor(bg).lightness() < 128 else DEFAULT_BOOK_THEME]
+        return {**fallback, **tokens,
+                "fg": tokens.get("text", fallback["fg"]),
+                "head": tokens.get("text_bright", tokens.get("text", fallback["head"])),
+                "muted": tokens.get("text_muted", fallback["muted"])}
     return BOOK_THEMES.get(
         (name or "").strip().lower(), BOOK_THEMES[DEFAULT_BOOK_THEME]
     )
@@ -86,7 +104,7 @@ def _scaled_px(w: int, h: int, scale: float) -> tuple:
 
 
 def _document_pages(doc, page_w: int, page_h: int, count: int, start: int,
-                    background: str = "#ffffff", scale: float = 1.0,
+                    background: str = BOOK_THEMES[DEFAULT_BOOK_THEME]["bg"], scale: float = 1.0,
                     last_h: int = None, page_count: int = None,
                     chunks: dict = None):
     """Yield (count, png) for a laid-out QTextDocument, page by page.
@@ -100,7 +118,7 @@ def _document_pages(doc, page_w: int, page_h: int, count: int, start: int,
 
     colour = QColor(background)
     if not colour.isValid():
-        colour = QColor("#ffffff")
+        colour = QColor(BOOK_THEMES[DEFAULT_BOOK_THEME]["bg"])
     # The layout stays at page_w — that is what the headings, chapters and
     # search positions are measured in — and only the painting is scaled,
     # so a 1.5x screen gets the same page with 1.5x the pixels.
