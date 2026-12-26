@@ -19,7 +19,9 @@ ICONS = {
     "Open Project": "folder-open", "Show Location": "folder-open", "Show Folder": "folder",
     "Terminal": "terminal", "Run in Terminal": "terminal", "Install in Terminal": "terminal",
     "More Actions": "ellipsis", "Quick Actions": "search", "Find": "search",
-    "Preview Details": "info", "Quick View Settings": "settings-2", "Fullscreen": "maximize",
+    "Preview Details": "info", "Quick View Settings": "settings-2", "Quick View Settings…": "settings-2",
+    "New Window": "app-window", "Reload": "refresh-cw", "Find…": "search", "Go To": "hash", "Minimap": "panel-right",
+    "Language Server": "languages", "Recent Folders": "history", "Focus Mode": "eye", "Presentation": "wallpaper", "Fullscreen": "maximize",
     "Pin Window": "pin", "Unpin Window": "pin", "Scratchpad": "file-pen",
     "Copy Image": "image", "Copy File": "files", "Copy Contents": "copy",
     "Create Symlink…": "arrow-up-right", "Preview Target": "eye",
@@ -190,7 +192,8 @@ def decorate(menu, colours):
         if action.isSeparator():
             continue
         label = action.text().replace("&&", "&")
-        if action.icon().isNull() and (label in ICONS or label.partition(" ")[0] in PREFIXES):
+        # Once a command is on, its check mark needs the space.
+        if not action.isChecked() and action.icon().isNull() and (label in ICONS or label.partition(" ")[0] in PREFIXES):
             action.setIcon(theme.icon(symbol(label), colours["text"], colours["sel_text"]))
         if label in HINTS:
             action.setToolTip(HINTS[label])

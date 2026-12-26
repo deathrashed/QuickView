@@ -289,6 +289,15 @@ PANEL_STYLE = Template("""
             font-size: 12px;
         }
         #openBtn:hover { background-color: $btn_hover; }
+        /* A button nobody named still belongs to the panel, not the desktop theme. */
+        QPushButton {
+            background-color: $btn; color: $text;
+            border: 1px solid transparent; border-radius: $radius_btn; padding: 3px 8px;
+            font-size: 12px;
+        }
+        QPushButton:hover { background-color: $btn_hover; }
+        QPushButton:disabled { color: $text_faint; }
+        QPushButton:focus { border: 1px solid $ring; }
         /* No dropdown arrow on the speed button: the label already says
            what it is set to, and the arrow only steals room from it. */
         #openBtn::menu-indicator { image: none; width: 0; }
@@ -308,7 +317,7 @@ PANEL_STYLE = Template("""
             border: 1px solid $border; border-radius: 10px;
             padding: 6px;
         }
-        QMenu::item { padding: 6px 28px; border-radius: 6px; }
+        QMenu::item { padding: 6px 28px 6px 10px; border-radius: 6px; }
         QMenu::item:selected { background-color: $tint; color: $text_bright; }
         QMenu::indicator { width: 12px; height: 12px; left: 6px; }
         QMenu::separator {
@@ -2514,7 +2523,7 @@ class QuickView(QWidget):
         slider.setSingleStep(5)
         slider.setPageStep(25)
         value = QLabel()
-        value.setFixedWidth(40)
+        value.setMinimumWidth(40)
         value.setAlignment(Qt.AlignCenter)
 
         def sync(percent):
@@ -2852,9 +2861,10 @@ class QuickView(QWidget):
         pix, _delay = state["frames"][0]
         self._clear_widgets()
         shell = self._make_shell(self._file_icon(path), side=False)
-        shell.bar.hide()
+        shell.bar.set_stats([("Dimensions", f"{pix.width()} × {pix.height()}"),
+                             ("Format", os.path.splitext(path)[1][1:].upper())])
         view = self._image_view(shell, path, pix, f"{pix.width()}×{pix.height()}")
-        self.set_panel_size(max(360, pix.width() + 24), pix.height() + 52)
+        self.set_panel_size(max(360, pix.width() + 24), pix.height() + 52 + shell.bar.sizeHint().height())
 
         idx = {"i": 0}
         timer = QTimer(self)
@@ -2993,9 +3003,9 @@ class QuickView(QWidget):
             self._markdown_shell(path, holder, meta, page_w)
         elif op == "office":
             self._office_shell(path, holder, total)
-        elif op == "pdf":
-            modes = ()
-            if SETTINGS["pdf_insights"] == SETTINGS["enhanced_previews"] == "on":
+        else:
+            modes, fmt = (), op.upper()
+            if op == "pdf" and SETTINGS["pdf_insights"] == SETTINGS["enhanced_previews"] == "on":
                 modes = ("Pages", "Grid")
                 if engines.executable("pdftotext"):
                     modes += ("Text",)
@@ -3008,16 +3018,14 @@ class QuickView(QWidget):
                 pdf_info.attach(self, path, shell, holder, modes)
             else:
                 shell.set_body(holder)
-            shell.bar.set_stats([("Pages", str(total)), ("Format", "PDF")])
+            shell.bar.set_stats([("Pages", str(total)), ("Format", fmt)])
             insp = shell.inspector
             insp.section("Document")
             insp.kv("Pages", f"{total:,}")
-            insp.kv("Format", "PDF")
+            insp.kv("Format", fmt)
             if self._toc_entries:
                 insp.kv("Bookmarks", f"{len(self._toc_entries):,}")
             self._path_actions(insp, path)
-        else:
-            self.content.addWidget(holder)
         self._page_scroll = scroll
         developer.track_position(self, scroll, path, op)
         self._toc_body = body
@@ -4187,7 +4195,7 @@ class QuickView(QWidget):
         if self._page_size is None or self._lock_panel_size:
             return
         w, h = self._page_size
-        if self.current_kind in ("pdf", "office", "sheets") and self._side_open:
+        if self._shell and self._shell.side_btn and self._side_open:
             w += views.SIDE_WIDTH
         showing = self._toc_sidebar is not None and self._toc_open
         self.set_panel_size(w + (TOC_WIDTH if showing else 0), h)
@@ -5396,7 +5404,7 @@ class QuickView(QWidget):
             edit.setFrameShape(QFrame.NoFrame)
             if not self._word_wrap:
                 edit.setLineWrapMode(QPlainTextEdit.NoWrap)
-            self.content.addWidget(edit)
+            (self._shell.set_body if self._shell else self.content.addWidget)(edit)
             self._size_for_text()
             return
         from qv.documents import source_info
@@ -5727,7 +5735,7 @@ class QuickView(QWidget):
                                    f"Longest line {stats['longest']:,} columns, marks at 80 and 120"))
         if stats.get("blank_lines") is not None:
             blank, comments = stats["blank_lines"], stats.get("comment_lines") or 0
-            mix = insp.stack([("Code", max(0, lines - blank - comments), f"{max(0, lines - blank - comments):,}",
+            mix = insp.stack([("Text" if reading or info.get("log_page") else "Code", max(0, lines - blank - comments), f"{max(0, lines - blank - comments):,}",
                                views.palette.BLAZE),
                               ("Comments", comments, f"{comments:,}", views.palette.AMBER),
                               ("Blank", blank, f"{blank:,}", insp.theme["text_faint"])], ring=False)
@@ -5927,7 +5935,8 @@ class QuickView(QWidget):
                             side_open=self._side_open, preferences=SETTINGS)
         kind = self.current_kind
         if shell.side_btn:
-            shell.side_btn.toggled.connect(lambda on: setattr(self, "_side_open", on))
+            shell.side_btn.toggled.connect(
+                lambda on: None if shell.narrow else setattr(self, "_side_open", on))
         if SETTINGS["remember_layout"] == "on":
             shell.set_side_width(self._side_widths.get(kind, views.SIDE_WIDTH))
             shell.side_resized.connect(lambda width: self._side_widths.update({kind: width}))
@@ -8182,6 +8191,12 @@ class QuickView(QWidget):
             return
         btn.setText("Preview")
         self._clear_widgets()
+        shell = self._make_shell(self._file_icon(path))
+        fmt = os.path.splitext(path)[1][1:].upper()
+        shell.bar.set_stats([("Format", fmt)])
+        shell.inspector.section("Document")
+        shell.inspector.kv("Format", fmt)
+        self._path_actions(shell.inspector, path)
         self._show_text_widget(text)
         self.set_title(os.path.basename(path))
 

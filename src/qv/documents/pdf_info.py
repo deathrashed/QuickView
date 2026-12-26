@@ -225,6 +225,7 @@ def attach(window, path, shell, holder, modes):
             jobs.pop("ocr").cancel()
         transcript.clear()
         copy_text.setEnabled(False)
+        scan.hide()
         if previous := scan.takeWidget():
             previous.deleteLater()
 
@@ -290,6 +291,8 @@ def attach(window, path, shell, holder, modes):
             )
             label.setTextInteractionFlags(Qt.TextSelectableByMouse)
         scan.setWidget(canvas)
+        canvas.setAutoFillBackground(False)
+        scan.show()
         recognized = " ".join(r[-1] for r in words)
         transcript.setPlainText(recognized)
         if copy_text is not None:
@@ -317,7 +320,10 @@ def attach(window, path, shell, holder, modes):
         controls.addWidget(copy_text)
         controls.addStretch()
         layout.addLayout(controls)
-        scan = QScrollArea()
+        scan = QScrollArea(objectName="ocrScan")
+        scan.setFrameShape(QScrollArea.NoFrame)
+        scan.viewport().setAutoFillBackground(False)
+        scan.hide()
         layout.addWidget(scan, 3)
         transcript = QPlainTextEdit()
         transcript.setReadOnly(True)

@@ -232,7 +232,7 @@ def _render(segments, labels, source, mode):
     if chart:
         rows.extend([["Ascent", f"{ascent:.0f} m"], ["Descent", f"{descent:.0f} m"]])
 
-    image = Image.new("RGB", (1200, 900 if chart else 640), "#191c22")
+    image = Image.new("RGB", (1200, 900 if chart else 640), "#1c1c1c")
     draw = ImageDraw.Draw(image)
     # Wrap around the first longitude so short date-line crossings stay local.
     origin = points[0][1]
@@ -280,10 +280,10 @@ def _render(segments, labels, source, mode):
                 anchor="lm" if x < 600 else "rm",
                 font=font,
                 stroke_width=2,
-                stroke_fill="#191c22",
+                stroke_fill="#1c1c1c",
             )
     if chart:
-        draw.rectangle((0, 640, 1200, 900), "#242831")
+        draw.rectangle((0, 640, 1200, 900), "#262626")
         draw.text((40, 660), f"Elevation   {low:.0f} to {high:.0f} m", font=font)
         draw.text((1160, 660), f"{distance:.2f} km", font=font, anchor="ra")
         for profile in profiles:

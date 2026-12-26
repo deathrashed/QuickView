@@ -12,6 +12,12 @@ project has no version tags yet, so entries are dated.
 - **Tab** leaves a table instead of stepping through every cell, and moves through a window from top to bottom.
 - Every button, switch, slider and swatch shows a clear outline when the keyboard reaches it.
 - Code is readable in light themes. The default style switches to a light one; a style you chose is kept.
+- Changed lines in a patch are tinted red and green and can be read in light themes, as can the log level buttons.
+- A narrow window gives its room to the preview. The sidebar button swaps the two instead of cutting both off.
+- `.ico` files show their largest picture, not the smallest.
+- Line counts no longer take the line after a comment for another comment, and text and logs are not called code.
+- Database tables say how many rows are on the page, so 100 is not taken for the total.
+- Buttons in calendars, contacts, mail and OCR follow the theme, and OCR shows no blank page before it has read one.
 - Damaged images, PDFs and other known files say so, and no longer offer edits that cannot work.
 - An empty folder says so in the main view. A missing file offers **Show Folder** in place of **Open**.
 - Chart greys, including the one for documents, show up in light themes.
@@ -29,7 +35,9 @@ project has no version tags yet, so entries are dated.
 
 ### Changed
 
-- Rendered HTML has the same header, tabs and sidebar as other documents.
+- Rendered HTML, books, and slides shown as text have the same header and sidebar as other documents, and GIFs have the header.
+- Every command in the ⋯ menu has an icon, set closer to its name. Table headings line up with their columns.
+- Notebook code sits on a shaded background, and route maps use the same greys as the rest of the window.
 - **Follow System** uses your desktop's accent for tabs, switches and **Apply** as well as selections.
 - Small buttons, tabs and swatches are at least 24 pixels high and wide.
 - Audio without a cover shows a music symbol above its title, and quiet recordings fill the waveform.

@@ -130,7 +130,7 @@ def log_controls(window, shell, edit, path, page):
         pill = action_ui.FramedButton(text, objectName="logLevel", checkable=True, checked=current == level)
         if level in ("Errors", "Warnings") and count:
             ink = theme.BLAZE if level == "Errors" else theme.GOLD
-            pill.setStyleSheet(f"#logLevel {{color: {ink};}}")
+            pill.setStyleSheet(f"#logLevel {{color: {theme.readable(ink, insp.theme)};}}")
         pill.setAccessibleName(level)
         pill.setAccessibleDescription(hint)
         pill.setToolTip(hint)

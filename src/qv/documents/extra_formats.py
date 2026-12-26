@@ -82,7 +82,7 @@ def _summary(doc, options):
         elif key in ("Rate", "Frame Rate", "Grid", "Dimensions", "Version",
                      "Compression", "Mode", "Dates") and "<" not in str(value):
             facts[key] = value
-    return facts or ({"Rows": len(rows)} if "rows" in doc else {"Format": kind})
+    return facts or ({"Rows on Page" if "has_next" in doc else "Rows": len(rows)} if "rows" in doc else {"Format": kind})
 
 
 def _present(window, path, shell, doc, options):

@@ -269,6 +269,7 @@ class ThemedWindow(BuildsWindows, unittest.TestCase):
         shell = views.Shell(window.theme, "text-plain")
         window.content.addWidget(shell)
         window.resize(750, 600)
+        window.set_panel_size(900, 600)
         window.show()
         QCoreApplication.processEvents()
         for _ in range(10):
@@ -345,6 +346,7 @@ class ThemedWindow(BuildsWindows, unittest.TestCase):
         item = "A long product name with a regional distribution code"
         shell.inspector.big(heading)
         shell.inspector.bars([(item, 150)])
+        shell.resize(900, 600)
         shell.show()
         for name, value in (("inspBig", heading), ("inspCount", item)):
             label = shell.inspector.findChild(QLabel, name)

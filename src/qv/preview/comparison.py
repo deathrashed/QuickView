@@ -57,6 +57,7 @@ def _table(headers, rows):
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.verticalHeader().hide()
     table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+    table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     table.setAlternatingRowColors(True)
     for i, row in enumerate(rows):
         if len(row) != len(headers):

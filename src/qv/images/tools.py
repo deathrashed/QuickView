@@ -283,7 +283,7 @@ def attach(window, shell, view, path):
             view.hide()
             editor = Editor(window, view.item.pixmap().toImage())
             shell._body.addWidget(editor.canvas, 1)
-            shell.set_side(editor)
+            shell.set_side(editor, beside=True)
 
             def finish(save=False):
                 editor.canvas.hide()

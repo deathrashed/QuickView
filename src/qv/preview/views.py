@@ -29,7 +29,7 @@ from collections import Counter
 from contextlib import contextmanager
 from string import Template
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRect, QRectF, QSignalBlocker, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QFontMetrics, QColor, QFont, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QStyleOptionButton, QStylePainter,
@@ -48,6 +48,7 @@ from qv.preview.tool_panel import ToolPanel
 
 QWIDGETSIZE_MAX = 16777215  # Qt's "no limit", not exposed by PySide
 SIDE_WIDTH = 344
+MAIN_MIN = 320  # below this beside the sidebar, a preview is too narrow to use
 
 
 class PinButton(QPushButton):
@@ -2400,13 +2401,15 @@ class Shell(QWidget):
         middle.setSpacing(0)
         self._body = QVBoxLayout()
         self._body.setContentsMargins(0, 0, 0, 0)
-        main = QVBoxLayout()
+        self._main = QWidget()
+        main = QVBoxLayout(self._main)
+        main.setContentsMargins(0, 0, 0, 0)
         main.setSpacing(0)
         self.tools = PreviewTools(theme, prefs.get("button_labels", "icons"), self, self.duration)
         self._above = QVBoxLayout()
         main.addLayout(self._above)
         main.addLayout(self._body, 1)
-        middle.addLayout(main, 1)
+        middle.addWidget(self._main, 1)
         self._side_lay = QVBoxLayout()
         self._side_lay.setContentsMargins(0, 0, 0, 0)
         self.divider = preview_layout.Divider(self)
@@ -2443,8 +2446,8 @@ class Shell(QWidget):
             self.side_btn.setIcon(control_icon("panel-right", theme["text"]))
             self.side_btn.setChecked(side_open)
             self.side_btn.toggled.connect(self._toggle_side)
-        self._side.setVisible(side and side_open)
-        self.divider.setVisible(side and side_open)
+        self.narrow = self._beside = False
+        self._show_side(side and side_open)
         # From here on, buttons belong to the preview's own group.
         self.bar.tools = self.tools
         self.inspector.tools = self.tools
@@ -2453,8 +2456,7 @@ class Shell(QWidget):
 
     def set_side_width(self, width):
         self.side_width = max(250, min(460, int(width)))
-        self._side.setFixedWidth(self.side_width)
-        self.inspector.setFixedWidth(self.side_width)
+        self._show_side(self._side.isVisibleTo(self))
         self.side_resized.emit(self.side_width)
 
     @property
@@ -2514,14 +2516,38 @@ class Shell(QWidget):
             self.path_bar.setVisible(not enabled)
         self.status.setFixedHeight(0 if enabled else StatusBar.HEIGHT)
         visible = not enabled and bool(self.side_btn and self.side_btn.isChecked())
-        self._side.setVisible(visible)
-        self.divider.setVisible(visible)
+        self._show_side(visible)
         self.side_toggled.emit(visible)
 
     def _toggle_side(self, on: bool):
-        self._side.setVisible(on)
-        self.divider.setVisible(on)
+        self._show_side(on)
         self.side_toggled.emit(on)
+
+    def _show_side(self, on):
+        """Beside the preview, or in its place when both do not fit."""
+        cover = self.narrow and not self._beside
+        for side in {self._side, self.inspector}:
+            if cover:
+                side.setMinimumWidth(0)
+                side.setMaximumWidth(16777215)
+            else:
+                side.setFixedWidth(self.side_width)
+        self._side.setVisible(on)
+        self.divider.setVisible(on and not cover)
+        self._main.setVisible(not (on and cover))
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        narrow = self.width() < self.side_width + MAIN_MIN
+        if self.side_btn is None or narrow == self.narrow:
+            return
+        if narrow:
+            self._wide_open = self.side_btn.isChecked()
+        self.narrow = narrow
+        on = self.side_btn.isChecked() if self._beside else not narrow and self._wide_open
+        with QSignalBlocker(self.side_btn):
+            self.side_btn.setChecked(on)
+        self._show_side(on and not self.bar.isHidden())
 
     def set_pills(self, widget):
         self._above.addWidget(widget)
@@ -2537,15 +2563,15 @@ class Shell(QWidget):
         item = self._body.itemAt(0) if self._body.count() else None
         return item.widget() if item is not None else None
 
-    def set_side(self, widget):
-        """Swap the inspector for another sidebar (a table of contents)."""
+    def set_side(self, widget, beside=False):
+        """Swap the inspector for another sidebar; beside: it is no use without the preview in sight."""
+        self._beside = beside
         visible = not self.bar.isHidden() and self.side_btn is not None and self.side_btn.isChecked()
         self._side_lay.removeWidget(self._side)
         self._side.hide()
         self._side = widget
-        widget.setFixedWidth(self.side_width)
         self._side_lay.addWidget(widget)
-        widget.setVisible(visible)
+        self._show_side(visible)
 
 
 FRACTION_ROLE = Qt.UserRole + 1

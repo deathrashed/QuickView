@@ -353,7 +353,7 @@ The outline beside `system_cleanup.sh` lists ten symbols. Select a function to r
 | `.docx` `.docm` `.dotx` `.odt` `.doc` `.rtf` | Pages, Outline, Text | Navigate headings or read extracted text. WordCraft and LibreOffice provide page layout. Legacy DOC and RTF need a compatible reader and offer Outline and Text with WordCraft. |
 | `.xlsx` `.xlsm` `.ods` `.xls` `.xlsb` | Table, Formatted, Formulas, Charts | Switch sheets using the tabs. Formulas and Charts apply to XLSX and XLSM, plus XLS and XLSB with GridCraft. Layout depends on the reader. |
 | `.pptx` `.ppsx` `.ppt` `.pps` `.pot` `.odp` `.deckcraft` | Slides, Grid, Notes | Browse slide thumbnails or read a slide at full size. DeckCraft adds speaker notes. LibreOffice handles ODP layout. Some files provide only a thumbnail or text. |
-| `.epub` | Book pages, chapter sidebar | Jump to a chapter, search the book or change the reading theme. |
+| `.epub` | Book pages, chapters, file sidebar | Jump to a chapter, search the book or change the reading theme. |
 | `.fb2` `.mobi` `.azw` `.azw3` `.cbz` `.cbr` `.xps` `.oxps` `.djvu` `.djv` | Book or comic preview, text and details as available | Enable **Additional Formats**. Calibre helps with some unencrypted books. DjVu needs `ddjvu`. |
 | `.ps` `.eps` | First page | Render a PostScript or EPS page with Ghostscript. |
 
@@ -501,7 +501,7 @@ Enable **Compare Selections** under **Settings → Engines**, select two compati
 
 ### <img src="resources/icons/peek/actions.png" width="28" align="middle" alt=""> File actions and editing
 
-Buttons that act on the preview sit in the header, left of the view switch. The sidebar holds up to six file actions; **More Actions** and the **…** menu show further options. [Preview tools](docs/guides/previews.md#preview-tools) explains the limits for each action. Quick View asks for a new filename when exporting a transformed copy.
+Buttons that act on the preview sit in the header, left of the view switch. In a narrow window the preview comes first, and the sidebar button swaps between the two. The sidebar holds up to six file actions; **More Actions** and the **…** menu show further options. [Preview tools](docs/guides/previews.md#preview-tools) explains the limits for each action. Quick View asks for a new filename when exporting a transformed copy.
 
 Scripts get a **Run Script** button and executable binaries **Run Program**, `.bin` files included; both ask before anything runs. Other binary files open on an **Overview** page with the icon, kind, permissions and, for programs, the architecture. The header gives the size and type and switches between **Overview** and **Hex**. See-through images have a **Checkerboard** button. **Settings → Button Labels** shows header buttons as icons, text or both.
 
