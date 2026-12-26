@@ -87,9 +87,12 @@ def _summary(doc, options):
 
 def _present(window, path, shell, doc, options):
     from qv.documents import binary_headers, template_packages, template_tables
-    from qv.documents.project_view import git_tabs
     from qv.preview import cards, facets
     from qv.preview.extra_widgets import body
+    from qv.preview.views import SectionTabs
+
+    if doc["kind"] == "SQLite":
+        options = dict(options, table=doc["table"])
 
     def reload(**updates):
         show(window, path, **{**options, **updates})
@@ -149,7 +152,7 @@ def _present(window, path, shell, doc, options):
     if doc["kind"] == "AppImage":
         from qv.preview.launch import appimage
 
-        tabs = git_tabs(window.theme)
+        tabs = SectionTabs(window.theme, overflow_only=True)
         tabs.addTab(appimage(window, shell, path, doc), "Overview")
         if doc.get("rows"):
             tabs.addTab(body(window, shell, doc, options, reload), "Contents")
@@ -186,7 +189,7 @@ def _present(window, path, shell, doc, options):
             window._byte_sample(shell, data)
             page = views_stack
         elif doc.get("resources"):
-            tabs = git_tabs(window.theme)
+            tabs = SectionTabs(window.theme, overflow_only=True)
             tabs.addTab(page, "Overview")
             page = tabs
         shell.set_body(page)
@@ -234,9 +237,12 @@ def show(window, path, **options):
         **options,
     )
     kind = _kind(job["name"], mime)
-    # A binary's two views switch from the header, as they do for any other file.
-    views_of_bytes = ("Overview", "Hex") if kind in binary_headers.KINDS.values() else ()
-    shell = window._make_shell(window._file_icon(path), views_of_bytes)
+    modes = ("Overview", "Hex") if kind in binary_headers.KINDS.values() else ()
+    if kind == "Environment":
+        modes = ("Environment", "Source")
+    shell = window._make_shell(window._file_icon(path), modes)
+    if kind == "Environment":
+        shell.set_mode_enabled("Source", False)
     if kind in ("SQLite", "Parquet"):
         from qv.app.window import SETTINGS
 

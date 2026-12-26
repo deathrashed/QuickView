@@ -174,6 +174,9 @@ QUICKLOOK = {
     "danger": SCARLET,
     "warn_bg": "#341108",
     "ok": TURBO,
+    "diff_add_bg": "#3446bb75",
+    "diff_remove_bg": "#34e76767",
+    "diff_hunk_bg": "#344b95ea",
     # Geometry, and where the close button goes. Quick Look puts it top
     # left, which is the one piece of this that is layout rather than paint.
     "radius_panel": "12px",
@@ -351,6 +354,9 @@ def breeze(palette) -> dict:
         "close_side": "right",
     }
     panel["sel_text"] = panel["accent_text"]
+    alpha = "34" if dark else "24"
+    for role, colour in (("add", panel["ok"]), ("remove", panel["danger"]), ("hunk", "#4b95ea")):
+        panel[f"diff_{role}_bg"] = "#" + alpha + colour[1:]
     for key in ("warn", "ok", "danger"):
         panel[key] = readable(panel[key], panel)
     return panel

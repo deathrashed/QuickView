@@ -13,7 +13,6 @@ from pathlib import Path
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QCursor, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (
-    QDialog,
     QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
@@ -248,8 +247,9 @@ def filter_rows(table, query):
 
 
 def _report(window, title, text, other=None):
-    dialog = QDialog(window)
-    dialog.setWindowTitle(title)
+    from qv.preview.views import ThemedDialog
+
+    dialog = ThemedDialog(window, title)
     dialog.resize(950 if other else 620, 520)
     layout = QVBoxLayout(dialog)
     row = QHBoxLayout()

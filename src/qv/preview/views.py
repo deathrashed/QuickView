@@ -33,7 +33,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRe
 from PySide6.QtGui import QFontMetrics, QColor, QFont, QIcon, QPainter, QPen
 from PySide6.QtWidgets import (
     QStyleOptionButton, QStylePainter,
-    QApplication, QButtonGroup, QComboBox, QFrame, QGridLayout, QHeaderView, QHBoxLayout, QLabel,
+    QApplication, QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QFrame, QGridLayout, QHeaderView, QHBoxLayout, QLabel,
     QMenu, QPushButton, QScrollArea, QSizePolicy, QStyle, QStyledItemDelegate,
     QStackedLayout, QStyleOptionViewItem, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
@@ -315,7 +315,13 @@ STYLE = Template(POPUPS + STEPPERS + """
     }
     #outlineSearch, #keySearch { placeholder-text-color: $text_faint; }
     #outlineSearch:focus, #keySearch:focus { border-color: $ring; }
-    #databasePager:disabled { color: $text_faint; }
+    QPushButton[variant="outline"] { background: $bg; color: $text; border: 1px solid $input_border;
+        border-radius: $radius_btn; padding: 4px 9px; }
+    QPushButton[variant="outline"]:hover { background: $btn_hover; }
+    QPushButton[variant="outline"]:focus, #databasePager:focus { border-color: $ring; }
+    #databasePager:disabled, QPushButton[variant="outline"]:disabled { color: $text_faint; }
+    QSplitter#chartSplit::handle { background: $line; }
+    QSplitter#chartSplit::handle:hover { background: $ring; }
     #splitSource:checked { background: $tint; border-color: $tint_line; }
     QProgressBar#dataProgress, QProgressBar#installProgress {
         background: $slider_groove; border: none; border-radius: 3px; }
@@ -427,7 +433,72 @@ STYLE = Template(POPUPS + STEPPERS + """
    .replace("@drop@", str(ICONS.parent / "qtshadcn/chevron-down.svg")))
 
 
-class PreviewTabs(QTabWidget):
+def set_theme_style(widget, template, colours):
+    widget.setProperty("quickviewThemeStyle", template.template)
+    widget.setStyleSheet(template.substitute(colours))
+
+
+class ThemedDialog(QDialog):
+    STYLE = Template("""
+        QDialog { background: $bg; color: $text; }
+        QLineEdit { background: $surface_alt; color: $text; border: 1px solid $input_border;
+            border-radius: $radius_btn; padding: 4px 7px;
+            selection-background-color: $sel_tree; selection-color: $sel_text; }
+        QLineEdit:focus { border-color: $ring; }
+        QComboBox QLineEdit, QSpinBox QLineEdit { padding: 0; border: none; }
+        QPushButton[variant="default"]:enabled { background: $active; color: $on_active; font-weight: 600; }
+        QPushButton[variant="default"]:hover, QPushButton[variant="default"]:focus { border-color: $on_active; }
+        QPushButton[variant="ghost"] { background: transparent; }
+        QPushButton[variant="ghost"]:hover { background: $btn_hover; }
+    """)
+
+    def __init__(self, parent, title, panel=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.apply_theme(parent.theme if panel is None else panel)
+
+    def apply_theme(self, panel):
+        from qv.desktop import settings_ui
+
+        self.setStyleSheet(settings_ui.STYLE.substitute(panel, icons=ICONS.as_posix())
+                           + self.STYLE.substitute(panel) + palette.SCROLLBARS.substitute(panel)
+                           + checkbox_style(panel))
+
+    def event(self, event):
+        if event.type() == QEvent.Polish:
+            if layout := self.layout():
+                layout.setContentsMargins(18, 18, 18, 18)
+                layout.setSpacing(12)
+            variants = {QDialogButtonBox.AcceptRole: "default", QDialogButtonBox.ActionRole: "ghost",
+                        QDialogButtonBox.DestructiveRole: "destructive"}
+            for box in self.findChildren(QDialogButtonBox):
+                for button in box.buttons():
+                    if not button.property("variant"):
+                        button.setProperty("variant", variants.get(box.buttonRole(button), "outline"))
+        return super().event(event)
+
+
+SECTION_PAGE_STYLE = Template("""
+    QPushButton { background: $surface; color: $text; border: 1px solid $line;
+        border-radius: 6px; padding: 5px 10px; }
+    QPushButton:hover { background: $btn_hover; }
+    QPushButton:focus { border-color: $slider_handle; }
+    QPushButton:disabled { color: $text_muted; }
+    QLineEdit, QFrame#choicePopup { background: $surface_alt; color: $text;
+        border: 1px solid $input_border; border-radius: 6px; }
+    QLineEdit { padding: 6px 9px; placeholder-text-color: $text_muted; }
+    QLineEdit:focus { border-color: $ring; }
+    QTreeWidget, QListView { background: $bg; color: $text; border: none; }
+    QTreeWidget::item, QListView::item { padding: 6px 8px; }
+    QTreeWidget::item:hover, QListView::item:hover { background: $tree_hover; }
+    QTreeWidget::item:selected, QListView::item:selected { background: $sel_tree; color: $sel_text; }
+    QHeaderView::section { background: $surface; color: $text_faint;
+        padding: 6px; border: none; border-bottom: 1px solid $line; }
+    QSplitter::handle { background: $line; }
+""")
+
+
+class SectionTabs(QTabWidget):
     """Keep native tabs and expose a direct jump when the strip overflows."""
 
     def __init__(self, colours, *, overflow_only=False):
@@ -439,28 +510,40 @@ class PreviewTabs(QTabWidget):
             self.setUsesScrollButtons(False)
             self.setElideMode(Qt.ElideRight)
             self.currentChanged.connect(self.fit_tabs)
-        self.tabBar().setStyleSheet(f"""
-            QToolButton {{ background: {colours['surface']}; color: {colours['text']}; border: none; }}
-            QToolButton:hover {{ background: {colours['btn_hover']}; }}
-        """)
+        self.setAttribute(Qt.WA_StyledBackground)
+        set_theme_style(self, Template("QTabWidget { background: $surface; }"
+                                       + (SECTION_PAGE_STYLE.template if overflow_only else "")), colours)
+        set_theme_style(self.tabBar(), Template("""
+            QTabBar::tab { background: transparent; padding: 8px 5px 6px;
+                margin: 0 5px; border: none; border-bottom: 3px solid transparent; color: $text_faint; }
+            QTabBar::tab:hover { color: $text; border-bottom-color: $line; }
+            QTabBar::tab:selected { color: $text_bright; border-bottom-color: $ring; }
+            QTabBar::tab:focus { background: $tree_hover; }
+            QTabBar::tab:disabled { color: $text_muted; }
+            QToolButton { background: $surface; color: $text; border: none; }
+            QToolButton:hover { background: $btn_hover; }
+        """), colours)
         self.tabBar().installEventFilter(self)
         self.picker = QToolButton(objectName="tabPicker")
         label = "More Tabs" if overflow_only else "All Tabs"
         self.picker.setAccessibleName(label)
         self.picker.setToolTip(label)
         self.picker.setFocusPolicy(Qt.StrongFocus)
-        self.picker.setIcon(control_icon("ellipsis" if overflow_only else "chevron-down", colours["text"]))
+        self.refresh_icon(colours)
         self.picker.setPopupMode(QToolButton.InstantPopup)
-        self.picker.setStyleSheet(f"""
-            #tabPicker {{ background: {colours['surface']}; padding: 4px; border-radius: 5px; }}
-            #tabPicker:hover, #tabPicker:focus {{ background: {colours["btn_hover"]}; }}
-            #tabPicker::menu-indicator {{ image: none; }}
-        """)
+        set_theme_style(self.picker, Template("""
+            #tabPicker { background: $surface; padding: 4px; border-radius: $radius_btn; }
+            #tabPicker:hover, #tabPicker:focus { background: $btn_hover; }
+            #tabPicker::menu-indicator { image: none; }
+        """), colours)
         menu = QMenu(self.picker)
         menu.aboutToShow.connect(self.populate)
         self.picker.setMenu(menu)
         self.setCornerWidget(self.picker)
         self.picker.hide()
+
+    def refresh_icon(self, colours):
+        self.picker.setIcon(control_icon("ellipsis", colours["text"]))
 
     def fit_tabs(self):
         bar = self.tabBar()
@@ -523,10 +606,14 @@ class PreviewTabs(QTabWidget):
         return super().event(event)
 
 
+PreviewTabs = SectionTabs
+
+
 MODE_ICONS = {
     "Grid": "blocks", "List": "menu", "Tree": "list-tree", "Sunburst": "chart-pie", "Filmstrip": "film",
     "Treemap": "app-window", "Image": "image", "Source": "code-xml", "Layers": "layers",
     "Histogram": "chart-no-axes-column-decreasing", "EXIF": "camera", "Channels": "palette",
+    "Environment": "list-tree",
     "Pages": "files", "Text": "file-text", "Details": "info", "OCR": "scan-search", "Table": "blocks",
     "Chart": "chart-no-axes-column-decreasing", "Play": "play", "Streams": "layers", "Storyboard": "film",
     "Spectrogram": "activity", "Formatted": "eye", "Structure": "list-tree", "Changes": "git-branch",

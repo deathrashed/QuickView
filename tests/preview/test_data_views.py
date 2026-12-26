@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSpinBox,
+    QSplitter,
     QStyleOptionViewItem,
     QTableView,
 )
@@ -188,8 +189,9 @@ class DataViews(unittest.TestCase):
             self.assertIn("tracks.artist ID", chart.accessibleDescription())
             self.assertIsNotNone(chart.grab())
             next(
-                b for b in shell.findChildren(QPushButton) if b.text() == "Next"
+                b for b in shell.findChildren(QPushButton, "databasePager") if b.text() == "Next"
             ).click()
+            self.assertEqual(self.w._render_job.request["table"], "artists")
             with path.open("rb") as f:
                 page = extra_formats.decode(f.fileno(), self.w._render_job.request)
             self.assertEqual(page["rows"], [["25"]])
@@ -372,6 +374,13 @@ class DataViews(unittest.TestCase):
         app.processEvents()
         chart = shell.findChild(q.QWidget, "seriesChart")
         self.assertTrue(chart.isVisible())
+        split = chart.parentWidget()
+        self.assertIsInstance(split, QSplitter)
+        self.assertEqual(split.orientation(), Qt.Vertical)
+        self.assertIs(split.widget(0), table)
+        self.assertFalse(split.childrenCollapsible())
+        split.setSizes([150, 350])
+        self.assertGreater(chart.height(), table.height())
         series, style = chart.findChildren(QComboBox)
         self.assertEqual([series.itemText(i) for i in range(series.count())], ["Depth", "Temp"])
         series.setCurrentIndex(1)
@@ -385,6 +394,8 @@ class DataViews(unittest.TestCase):
         self.assertNotEqual(chart.grab().toImage(), bars)
         shell.findChild(QPushButton, "splitSource").click()
         self.assertTrue(chart.isVisible())
+        self.assertIs(split.widget(1), chart)
+        self.assertIs(split.widget(0).widget(0), table)
         filter_rows(table, "A")
         app.processEvents()
         QTest.mouseClick(chart, Qt.LeftButton, pos=chart.rect().bottomRight() - q.QPoint(16, 30))

@@ -1042,8 +1042,7 @@ class QuickView(QWidget):
     def _set_theme_style(self, widget, template):
         # Retain the template on the widget so open previews can be repainted
         # without replacing content or losing the selection/scroll position.
-        widget.setProperty("quickviewThemeStyle", template.template)
-        widget.setStyleSheet(template.substitute(self.theme))
+        views.set_theme_style(widget, template, self.theme)
 
     def _refresh_theme(self):
         if self.theme_name != "breeze":
@@ -1056,6 +1055,13 @@ class QuickView(QWidget):
         self.titlebar.place_controls()
         self._style_panel()
         for widget in self.findChildren(QWidget):
+            if isinstance(widget, views.SectionTabs):
+                widget.refresh_icon(values)
+            elif isinstance(widget, views.ThemedDialog):
+                widget.apply_theme(values)
+            elif isinstance(widget, views.Shell):
+                widget.theme = values
+                widget.setStyleSheet(theme.interface_style(views.STYLE.substitute(values), SETTINGS))
             template = widget.property("quickviewThemeStyle")
             if template:
                 widget.setStyleSheet(Template(template).substitute(values))

@@ -445,17 +445,17 @@ def choose_language(window):
     from pathlib import Path
 
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout
+    from PySide6.QtWidgets import QDialogButtonBox, QFormLayout
 
     from qv.app.window import SETTINGS
+    from qv.preview.views import ThemedDialog
 
     try:
         from pygments.lexers import get_all_lexers
     except ImportError:
         window.notify("Install Pygments to choose a language.", "error")
         return
-    dialog = QDialog(window)
-    dialog.setWindowTitle("Open As")
+    dialog = ThemedDialog(window, "Open As")
     form = QFormLayout(dialog)
     languages = QComboBox()
     languages.addItem("Automatic", "")

@@ -48,6 +48,27 @@ class DataReaders(unittest.TestCase):
         self.assertFalse(last["has_next"])
         self.assertEqual(last["rows"], [["100"]])
 
+    def test_sqlite_default_skips_migrations_and_breaks_ties_in_table_order(self):
+        name = "mixed.sqlite"
+        internal = ("_migrations", "alembic_version", "schema_migrations",
+                    "django_migrations", "FLYWAY_SCHEMA_HISTORY")
+        with sqlite3.connect(self.root / name) as db:
+            for table in (*internal, "empty", "first", "second", "third", "x", "y"):
+                db.execute(f'CREATE TABLE "{table}" (id INTEGER)')
+            for table in internal:
+                db.execute(f'INSERT INTO "{table}" VALUES (1), (2), (3)')
+        self.addCleanup(db.close)
+        self.assertEqual(self.read(name)["table"], "FLYWAY_SCHEMA_HISTORY")
+        with db:
+            db.executescript("INSERT INTO first VALUES (1); INSERT INTO x VALUES (1),(2);"
+                             "INSERT INTO y VALUES (1),(2);")
+        doc = self.read(name)
+        self.assertEqual(doc["table"], "x")
+        self.assertIn(["x", 2], doc["table_sizes"])
+        self.assertEqual(len(doc["table_sizes"]), 8)
+        self.assertEqual(self.read(name, table="empty")["table"], "empty")
+        self.assertEqual(self.read(name, table="alembic_version")["table"], "alembic_version")
+
     def test_sqlite_pages(self):
         with sqlite3.connect(self.root / "test.db") as db:
             db.execute("CREATE TABLE t(id INTEGER PRIMARY KEY)")

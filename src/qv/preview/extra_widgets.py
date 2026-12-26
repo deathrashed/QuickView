@@ -592,12 +592,14 @@ def body(window, shell, doc, options, reload):
         copy.clicked.connect(lambda: window._copy_text(table.item(table.currentRow(),0).text(), "Key copied"))
         shell.bar.add_control(copy)
     if kind == "Environment":
+        from PySide6.QtWidgets import QDialogButtonBox, QStackedWidget
+
         from qv.desktop import theme
         from qv.preview import action_ui
 
         reveal = options.get("reveal")
         button = action_ui.FramedButton("Mask Value" if reveal is not None else "Reveal Value", radius=5)
-        button.setObjectName("databasePager")
+        button.setProperty("variant", "outline")
         button.setIcon(theme.icon("eye", window.theme["text"]))
         button.setEnabled(bool(rows))
         if reveal is None:
@@ -612,11 +614,53 @@ def body(window, shell, doc, options, reload):
         shell.bar.add_control(button)
         if rows:
             table.setCurrentCell(reveal if reveal is not None and reveal < len(rows) else 0, 0)
+        stack = QStackedWidget()
+        stack.addWidget(table)
+        gate = QWidget()
+        layout = QVBoxLayout(gate)
+        layout.setAlignment(Qt.AlignCenter)
+        layout.addWidget(QLabel("Source shows all values, including secrets."))
         raw = action_ui.FramedButton("Reveal Source", radius=5)
-        raw.setObjectName("databasePager")
+        raw.setProperty("variant", "outline")
         raw.setIcon(theme.icon("code-xml", window.theme["text"]))
-        raw.clicked.connect(lambda: window.show_text(window.current_path))
-        shell.bar.add_control(raw)
+        actions = QDialogButtonBox()
+        actions.setCenterButtons(True)
+        actions.addButton(raw, QDialogButtonBox.ActionRole)
+        layout.addWidget(actions)
+        stack.addWidget(gate)
+        controls = [widget for widget in shell.tools.items
+                    if widget is button or widget.objectName() in ("facetSearch", "facetGroup")]
+
+        def reveal_source():
+            if window._code_view is None:
+                raw.setEnabled(False)
+                window.show_text(window.current_path, stack=stack)
+            else:
+                stack.setCurrentWidget(window._code_view)
+                window._showing_source = True
+                window._wrap_btn.show()
+                shell.status.show()
+
+        def switch(mode):
+            source = mode == "Source"
+            if source and stack.currentWidget() is not table:
+                return
+            if not source:
+                window.render_request.cancel()
+                window._active_reader = None
+                window._showing_source = False
+                if window._code_view is not None:
+                    window._wrap_btn.hide()
+                    shell.status.hide()
+            for control in controls:
+                control.setVisible(not source)
+            raw.setEnabled(True)
+            stack.setCurrentWidget(gate if source else table)
+
+        raw.clicked.connect(reveal_source)
+        shell.mode_changed.connect(switch)
+        shell.set_mode_enabled("Source", True)
+        return stack
     return table
 
 
@@ -642,12 +686,7 @@ def document_view(window, shell, doc, options, reload):
             remaining = 3_000_000
             for width, height, data in doc["images"][:4]:
                 remaining = _insert_image(cursor, width, height, data, remaining)
-    if doc.get("resources") or doc["kind"] == "DBF":
-        from qv.documents.project_view import git_tabs
-
-        tabs = git_tabs(window.theme)
-    else:
-        tabs = views.PreviewTabs(window.theme)
+    tabs = views.SectionTabs(window.theme, overflow_only=bool(doc.get("resources")) or doc["kind"] == "DBF")
     if view is not None:
         tabs.addTab(view, "Preview")
     if doc.get("image_b64"):
@@ -735,8 +774,6 @@ def document_view(window, shell, doc, options, reload):
     if doc["kind"] == "SQLite" and doc.get("schema"):
         from qv.preview.data_views import sqlite_details
 
-        tabs.setStyleSheet(f"QTabWidget {{ background: {window.theme['surface']}; }}")
-        tabs.setAttribute(Qt.WA_StyledBackground)
         sqlite_details(window, shell.inspector, tabs, doc, graph)
     if doc.get("source"):
         from qv.documents import template_packages

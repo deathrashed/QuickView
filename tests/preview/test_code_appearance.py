@@ -332,6 +332,7 @@ class Appearance(unittest.TestCase):
 
         def apply():
             dialog = app.activeModalWidget()
+            actual.append(isinstance(dialog, q.views.ThemedDialog))
             language = dialog.findChild(QComboBox)
             actual.append(language.currentText())
             size = dialog.findChild(QSpinBox)
@@ -342,7 +343,7 @@ class Appearance(unittest.TestCase):
         for _ in range(2):
             QTimer.singleShot(0, apply)
             button.click()
-        self.assertEqual(actual, ["Python", 7, "Python", 17])
+        self.assertEqual(actual, [True, "Python", 7, True, "Python", 17])
         self.assertEqual(
             profiles(settings.changes()["code_profiles"]), {"Python": {"code_size": 17}}
         )

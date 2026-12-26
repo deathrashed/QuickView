@@ -238,6 +238,30 @@ class PreviewModes(unittest.TestCase):
 class ThemedWindow(BuildsWindows, unittest.TestCase):
     """The widgets built with .format(**theme) rather than a Template."""
 
+    def test_action_dialogs_use_the_preview_palette(self):
+        from PySide6.QtWidgets import QDialog
+        from qv.media import tools
+        from qv.preview import developer, file_tools, quick_actions
+
+        window = self.build("quicklook")
+        window.current_path = "sample.png"
+        window.selection = [window.current_path]
+        opened = []
+
+        def cancel(dialog):
+            dialog.ensurePolished()
+            self.assertIsInstance(dialog, views.ThemedDialog)
+            self.assertEqual(dialog.palette().window().color(), QColor(window.theme["bg"]))
+            opened.append(dialog.windowTitle())
+            return QDialog.Rejected
+
+        with patch.object(QDialog, "exec", cancel):
+            tools.edit_tags(window, {})
+            file_tools._report(window, "Compare", "Left", "Right")
+            quick_actions.batch_images(window)
+            developer.choose_language(window)
+        self.assertEqual(opened, ["Edit Tags", "Compare", "Preview Changes", "Open As"])
+
     def test_toast_does_not_replace_the_full_title(self):
         window = self.build("quicklook")
         window.resize(750, 600)
@@ -406,6 +430,49 @@ class ThemedWindow(BuildsWindows, unittest.TestCase):
 
 class ASchemeChange(BuildsWindows, unittest.TestCase):
     """The daemon is resident: breeze has to follow a live scheme change."""
+
+    def test_diff_rows_have_distinct_translucent_tints(self):
+        dark = theme.breeze(self.dark_palette())
+        light = theme.breeze(QPalette())
+        for colours in (theme.QUICKLOOK, dark, light):
+            tints = [QColor(colours[key]) for key in ("diff_add_bg", "diff_remove_bg", "diff_hunk_bg")]
+            self.assertEqual(len({tint.name() for tint in tints}), 3)
+            for tint in tints:
+                self.assertTrue(0 < tint.alpha() < 80)
+        self.assertNotEqual(dark["diff_add_bg"], light["diff_add_bg"])
+
+    def test_open_tabs_and_dialog_follow_live_palette_without_losing_state(self):
+        from PySide6.QtWidgets import QDialogButtonBox, QVBoxLayout
+
+        window = self.build("breeze")
+        tabs = views.SectionTabs(window.theme)
+        window.content.addWidget(tabs)
+        tabs.addTab(QLabel("One"), "First")
+        tabs.addTab(QLabel("Two"), "Second")
+        tabs.setCurrentIndex(1)
+        icon = tabs.picker.icon().pixmap(16).toImage()
+        dialog = views.ThemedDialog(window, "Edit")
+        self.addCleanup(dialog.close)
+        layout = QVBoxLayout(dialog)
+        field = QLineEdit("Unsaved")
+        layout.addWidget(field)
+        buttons = QDialogButtonBox(QDialogButtonBox.Save | QDialogButtonBox.Cancel)
+        remove = buttons.addButton("Remove", QDialogButtonBox.DestructiveRole)
+        copy = buttons.addButton("Copy", QDialogButtonBox.ActionRole)
+        layout.addWidget(buttons)
+        dialog.show()
+        self.assertEqual(buttons.button(QDialogButtonBox.Save).property("variant"), "default")
+        self.assertEqual(buttons.button(QDialogButtonBox.Cancel).property("variant"), "outline")
+        self.assertEqual(remove.property("variant"), "destructive")
+        self.assertEqual(copy.property("variant"), "ghost")
+        self.send_palette_change(window, self.dark_palette())
+        self.assertEqual(tabs.currentIndex(), 1)
+        self.assertIn(window.theme["ring"], tabs.tabBar().styleSheet())
+        self.assertIn(window.theme["surface"], tabs.picker.styleSheet())
+        self.assertNotEqual(icon, tabs.picker.icon().pixmap(16).toImage())
+        self.assertEqual(dialog.palette().window().color(), QColor(window.theme["bg"]))
+        self.assertEqual(field.palette().text().color(), QColor(window.theme["text"]))
+        self.assertEqual(field.text(), "Unsaved")
 
     def test_json_and_status_colours_remain_legible_after_switching_schemes(self):
         window = self.build("breeze")

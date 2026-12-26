@@ -173,15 +173,13 @@ def plan_images(paths, directory, suffix):
 
 def batch_images(window):
     from qv.app.window import SandboxJob
+    from qv.preview.views import ThemedDialog
 
     paths = [Path(name) for name in window.selection]
     shell = window._shell
-    dialog = QDialog(window)
-    dialog.setWindowTitle("Preview Changes")
+    dialog = ThemedDialog(window, "Preview Changes")
     dialog.resize(680, 430)
     layout = QVBoxLayout(dialog)
-    layout.setContentsMargins(18, 18, 18, 18)
-    layout.setSpacing(12)
     form = QFormLayout()
     layout.addLayout(form)
     formats = QComboBox()

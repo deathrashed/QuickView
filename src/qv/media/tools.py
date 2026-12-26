@@ -6,7 +6,7 @@ import tempfile
 from PySide6.QtCore import QEvent, QPoint, QProcess, QRect, QTime, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QInputDialog, QLabel,
+    QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QInputDialog, QLabel,
     QHBoxLayout, QLineEdit, QProgressDialog, QPushButton, QSizePolicy, QTimeEdit, QToolTip, QVBoxLayout, QWidget,
 )
 
@@ -634,8 +634,9 @@ AUDIO_CODECS = {"FLAC": "flac", "MP3": "libmp3lame", "WAV": "pcm_s16le",
 
 
 def edit_tags(window, info):
-    dialog = QDialog(window)
-    dialog.setWindowTitle("Edit Tags")
+    from qv.preview.views import ThemedDialog
+
+    dialog = ThemedDialog(window, "Edit Tags")
     form = QFormLayout(dialog)
     form.addRow(QLabel("Save your changes to a new copy."))
     fields = {}

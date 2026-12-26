@@ -49,7 +49,13 @@ def split_source(shell, doc, settings):
         if pane is None:
             split = QSplitter(Qt.Horizontal)
             split.setChildrenCollapsible(False)
-            split.addWidget(shell.body())
+            body = shell.body()
+            if isinstance(body, QSplitter) and body.orientation() == Qt.Vertical:
+                split.addWidget(body.widget(0))
+                body.insertWidget(0, split)
+            else:
+                split.addWidget(body)
+                shell.set_body(split)
             pane = QPlainTextEdit()
             pane.setObjectName("dataSource")
             pane.setAccessibleName("Source")
@@ -61,8 +67,6 @@ def split_source(shell, doc, settings):
             )
             split.addWidget(pane)
             split.setSizes([450, 300])
-            # The old body now belongs to the splitter. Keep the chart below it.
-            shell._body.insertWidget(0, split, 1)
         pane.setVisible(show)
 
     button.toggled.connect(toggle)
@@ -183,7 +187,15 @@ def add_chart(shell, table, numeric):
     def switch(mode):
         if mode == "Chart" and table.chart is None:
             table.chart = SeriesChart(table, numeric, shell.theme)
-            shell._body.addWidget(table.chart, 1)
+            split = QSplitter(Qt.Vertical, objectName="chartSplit")
+            split.setChildrenCollapsible(False)
+            split.setHandleWidth(5)
+            split.addWidget(shell.body())
+            split.addWidget(table.chart)
+            split.setStretchFactor(0, 1)
+            split.setStretchFactor(1, 1)
+            split.setSizes([350, 250])
+            shell.set_body(split)
         if table.chart is not None:
             table.chart.setVisible(mode == "Chart")
 

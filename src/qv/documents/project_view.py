@@ -3,7 +3,6 @@
 import json
 import re
 from pathlib import Path
-from string import Template
 
 from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtGui import (
@@ -35,6 +34,7 @@ from shiboken6 import isValid
 from qv.desktop import theme
 from qv.desktop.settings_ui import SearchCombo
 from qv.documents import extra_formats
+from qv.preview.views import SECTION_PAGE_STYLE, SectionTabs
 
 
 def git_icon():
@@ -131,42 +131,15 @@ def plain(text, kind, panel):
 
 
 def git_tabs(panel):
-    from qv.preview.views import PreviewTabs
-
-    tabs = PreviewTabs(panel, overflow_only=True)
-    tabs.tabBar().setObjectName("gitTabs")
-    tabs.setStyleSheet(page_style(panel))
-    return tabs
+    return SectionTabs(panel, overflow_only=True)
 
 
 def page_style(panel):
-    return Template("""
-        QTabBar#gitTabs::tab { background: transparent; padding: 8px 5px 6px;
-            margin: 0 5px; border: none; border-bottom: 3px solid transparent; color: $text_faint; }
-        QTabBar#gitTabs::tab:hover { color: $text; border-bottom-color: $line; }
-        QTabBar#gitTabs::tab:selected { color: $text_bright; border-bottom-color: $ring; }
-        QTabBar#gitTabs::tab:focus { background: $tree_hover; }
-        QPushButton { background: $surface; color: $text; border: 1px solid $line;
-            border-radius: 6px; padding: 5px 10px; }
-        QPushButton:hover { background: $btn_hover; }
-        QPushButton:focus { border-color: $slider_handle; }
-        QPushButton:disabled { color: $text_muted; }
-        QLineEdit, QFrame#choicePopup { background: $surface_alt; color: $text;
-            border: 1px solid $input_border; border-radius: 6px; }
-        QLineEdit { padding: 6px 9px; placeholder-text-color: $text_muted; }
-        QLineEdit:focus { border-color: $ring; }
-        QTreeWidget, QListView { background: $bg; color: $text; border: none; }
-        QTreeWidget::item, QListView::item { padding: 6px 8px; }
-        QTreeWidget::item:hover, QListView::item:hover { background: $tree_hover; }
-        QTreeWidget::item:selected, QListView::item:selected { background: $sel_tree; color: $sel_text; }
-        QHeaderView::section { background: $surface; color: $text_faint;
-            padding: 6px; border: none; border-bottom: 1px solid $line; }
-        QSplitter::handle { background: $line; }
-    """).substitute(panel)
+    return SECTION_PAGE_STYLE.substitute(panel)
 
 
 def revision(root, member, panel, code=None):
-    tabs = git_tabs(panel)
+    tabs = SectionTabs(panel, overflow_only=True)
     views = {
         label: plain("Loading…", label, panel)
         for label in ("Changes", "Blame", "History")
@@ -197,16 +170,13 @@ def revision(root, member, panel, code=None):
             code.set_changes(reply.get("marks"))
         edit = views["Changes"]
         highlights = []
+        tints = {"+": panel["diff_add_bg"], "-": panel["diff_remove_bg"], "@": panel["diff_hunk_bg"]}
         for line, text in enumerate(edit.toPlainText().splitlines()[:4000]):
             if text.startswith(("+", "-", "@@")):
                 sel = QTextEdit.ExtraSelection()
                 sel.cursor = QTextCursor(edit.document().findBlockByNumber(line))
                 sel.format.setProperty(QTextFormat.FullWidthSelection, True)
-                sel.format.setBackground(
-                    QColor(
-                        {"+": "#3446bb75", "-": "#34e76767", "@": "#344b95ea"}[text[0]]
-                    )
-                )
+                sel.format.setBackground(QColor(tints[text[0]]))
                 highlights.append(sel)
         edit.setExtraSelections(highlights)
 
@@ -389,7 +359,7 @@ def _resources(window, root, groups, panel):
 def overview(window, shell, doc):
     root = window.current_path
     panel = shell.theme
-    tabs = git_tabs(panel)
+    tabs = SectionTabs(panel, overflow_only=True)
     tabs.setAccessibleName("Git Repository")
     tree = QTreeWidget()
     _sections(tree)

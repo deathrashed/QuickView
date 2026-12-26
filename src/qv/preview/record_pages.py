@@ -22,8 +22,8 @@ from PySide6.QtWidgets import (
 )
 
 from qv.desktop import theme
-from qv.documents.project_view import git_tabs
 from qv.preview import file_tools
+from qv.preview.views import SectionTabs
 
 KINDS = {
     "DBF": ("Data", "Record", None, None, "Copy Field", None),
@@ -52,7 +52,7 @@ def attach(window, shell, doc, table, tabs=None):
         return table
     listing, detail, breakdown, group_col, action, copy_col = KINDS[kind]
     if tabs is None:
-        tabs = git_tabs(shell.theme)
+        tabs = SectionTabs(shell.theme, overflow_only=True)
         tabs.addTab(table, listing)
     page = QWidget()
     layout = QVBoxLayout(page)
