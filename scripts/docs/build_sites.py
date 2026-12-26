@@ -1117,8 +1117,8 @@ kbd {{
           <div class="seg seg--views" role="group" aria-label="Sample views" id="viewTabs"></div>
           <button type="button" class="split-toggle" id="splitToggle" aria-pressed="false" title="Compare two views side-by-side">Split Compare</button>
           <div class="seg" role="group" aria-label="Capture framing" id="frameSeg">
-            <button type="button" data-framing="body" aria-pressed="true" title="Show pure preview content directly">Preview Content</button>
-            <button type="button" data-framing="full" aria-pressed="false" title="Include Quick View sidebar and header">With Sidebar</button>
+            <button type="button" data-framing="full" aria-pressed="true" title="Include Quick View sidebar and header">With Sidebar</button>
+            <button type="button" data-framing="body" aria-pressed="false" title="Show pure preview content directly">Preview Content</button>
           </div>
         </div>
         <div class="stage-toolbar__right">
@@ -1483,7 +1483,7 @@ let activeViewIdx = 0;
 let splitEnabled = false;
 let activeCat = 'all';
 let visible = files;
-let framing = 'body';
+let framing = 'full';
 let activePage = 'preview';
 let previewOpen = true;
 
