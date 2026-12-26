@@ -14,20 +14,44 @@ Quick View opens a preview without leaving your file manager. Read a document, j
 
 ## <img src="resources/icons/peek/images.png" width="32" align="middle" alt=""> Gallery
 
-**[Explore 24 sample files](https://deathrashed.github.io/QuickView/)** or open the [offline gallery](docs/demo.html) with `xdg-open docs/demo.html` from this checkout.
+**[Explore 36 sample files](https://deathrashed.github.io/QuickView/)** (or try the **[Workbench view](https://deathrashed.github.io/QuickView/linjal.html)**), or open the offline galleries with `xdg-open docs/demo.html` or `xdg-open docs/demo-linjal.html` from this checkout.
 
-Search for a filename or extension, then use **↑ ↓** outside the search box to browse. Press **Space** to hide or show the preview. Drag the amber divider in 19 comparisons to see two views of the same file. The gallery uses screenshots captured in Quick View. Open your own files in the app to rotate models, scrub timelines or explore a tree.
+Search for a filename or extension, then use **↑ ↓** outside the search box to browse. Press **Space** to hide or show the preview. Drag the comparison divider across 28 before/after pairs to see two views of the same file. Every capture comes from real offscreen Quick View renders. Open your own files in the app to rotate models, scrub timelines or explore trees.
 
 | [Routes and Elevation](https://deathrashed.github.io/QuickView/#ridge) | [3D Models](https://deathrashed.github.io/QuickView/#orbit) |
 | --- | --- |
-| [![Route map with waypoint labels and an elevation profile](resources/documentation/screenshots/demo-ridge.png)](https://deathrashed.github.io/QuickView/#ridge)<br>Follow a hike from the trailhead to the lookout | [![Amber 3D mesh with shaded surfaces](resources/documentation/screenshots/demo-orbit.png)](https://deathrashed.github.io/QuickView/#orbit)<br>Compare the mesh with lighting on and off |
+| [![Route map with waypoint labels and an elevation profile](resources/documentation/screenshots/demo-ridge.png)](https://deathrashed.github.io/QuickView/#ridge)<br>Follow a hike from the trailhead to the lookout | [![Amber 3D mesh with shaded surfaces](resources/documentation/screenshots/demo-orbit.png)](https://deathrashed.github.io/QuickView/#orbit)<br>Compare the mesh with lighting on and wireframe |
 
-| [Network Requests](https://deathrashed.github.io/QuickView/#loading) | [Unified Patches](https://deathrashed.github.io/QuickView/#patch) |
+| [Folder Sunburst & Linear](https://deathrashed.github.io/QuickView/#sunburst) | [Light & Dark Themes](https://deathrashed.github.io/QuickView/#light) |
 | --- | --- |
-| [![Request durations and status codes in a HAR capture](resources/documentation/screenshots/demo-loading.png)](https://deathrashed.github.io/QuickView/#loading)<br>Find overlapping requests in a HAR waterfall | [![Side-by-side patch with red deletions and green additions](resources/documentation/screenshots/demo-patch.png)](https://deathrashed.github.io/QuickView/#patch)<br>Match removed lines to their replacements |
+| [![Folder Sunburst chart showing largest items and storage share](resources/documentation/screenshots/demo-sunburst.png)](https://deathrashed.github.io/QuickView/#sunburst)<br>Switch between Radial Sunburst and Linear Icicle layouts | [![Unified diff rendered in Light Breeze theme with red and green row tints](resources/documentation/screenshots/demo-light.png)](https://deathrashed.github.io/QuickView/#light)<br>Compare Follow System light mode against Quick View Dark |
+
+| [Network Requests](https://deathrashed.github.io/QuickView/#loading) | [SQLite Databases](https://deathrashed.github.io/QuickView/#db) |
+| --- | --- |
+| [![Request durations and status codes in a HAR capture](resources/documentation/screenshots/demo-loading.png)](https://deathrashed.github.io/QuickView/#loading)<br>Find overlapping requests in a HAR waterfall | [![SQLite database table rows and schema inspection](resources/documentation/screenshots/demo-db.png)](https://deathrashed.github.io/QuickView/#db)<br>Browse paginated table rows and schema read-only |
 
 <details>
-<summary><strong>12 More Previews</strong> · Maps, subtitles, fonts, design files, structured data, documents and storage</summary>
+<summary><strong>22 More Previews</strong> · Notebooks, logs, cards, CSV histograms, HTML, binaries, fonts, maps and documents</summary>
+
+| [Jupyter Notebooks](https://deathrashed.github.io/QuickView/#notebook) | [Application Logs](https://deathrashed.github.io/QuickView/#log) |
+| --- | --- |
+| [![Jupyter notebook with shaded code cells and saved outputs](resources/documentation/screenshots/demo-notebook.png)](https://deathrashed.github.io/QuickView/#notebook)<br>Read shaded code cells and outputs without executing code | [![Structured application log with level filters and density bar](resources/documentation/screenshots/demo-log.png)](https://deathrashed.github.io/QuickView/#log)<br>Filter info, warnings and errors across a log file |
+
+| [Calendar Events](https://deathrashed.github.io/QuickView/#event) | [Contact Cards](https://deathrashed.github.io/QuickView/#contact) |
+| --- | --- |
+| [![Calendar event preview with dated sidebar hero card](resources/documentation/screenshots/demo-event.png)](https://deathrashed.github.io/QuickView/#event)<br>Inspect event dates, location and one-click sidebar actions | [![vCard contact preview with round initials hero card](resources/documentation/screenshots/demo-contact.png)](https://deathrashed.github.io/QuickView/#contact)<br>Copy email, phone or open mail directly from the sidebar card |
+
+| [Email Messages](https://deathrashed.github.io/QuickView/#mail) | [Environment Secrets](https://deathrashed.github.io/QuickView/#env) |
+| --- | --- |
+| [![Email message preview with sender card and Headers tab](resources/documentation/screenshots/demo-mail.png)](https://deathrashed.github.io/QuickView/#mail)<br>Switch between Message, Headers and Attachments | [![Environment configuration file with masked secrets table](resources/documentation/screenshots/demo-env.png)](https://deathrashed.github.io/QuickView/#env)<br>Inspect keys while keeping tokens and passwords masked |
+
+| [CSV Tables & Histograms](https://deathrashed.github.io/QuickView/#csv) | [Sandboxed HTML](https://deathrashed.github.io/QuickView/#html) |
+| --- | --- |
+| [![CSV table with column type chips and inline distribution bars](resources/documentation/screenshots/demo-csv.png)](https://deathrashed.github.io/QuickView/#csv)<br>Inspect column types, ranges and sparklines alongside Source | [![Sandboxed local HTML rendered with shared header, tabs and sidebar](resources/documentation/screenshots/demo-html.png)](https://deathrashed.github.io/QuickView/#html)<br>Render local pages with JavaScript off and network blocked |
+
+| [Executable Binaries](https://deathrashed.github.io/QuickView/#binary) | [Unified Patches](https://deathrashed.github.io/QuickView/#patch) |
+| --- | --- |
+| [![Executable binary Overview with Run Program button and Hex tab](resources/documentation/screenshots/demo-binary.png)](https://deathrashed.github.io/QuickView/#binary)<br>Check permissions, ELF architecture, Run Program and Hex | [![Side-by-side patch with red deletions and green additions](resources/documentation/screenshots/demo-patch.png)](https://deathrashed.github.io/QuickView/#patch)<br>Match removed lines to their replacements |
 
 | [GeoJSON](https://deathrashed.github.io/QuickView/#loop) | [Subtitles](https://deathrashed.github.io/QuickView/#walk) |
 | --- | --- |

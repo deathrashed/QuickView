@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 ARTWORK = ROOT / "resources" / "documentation"
 HERE = ARTWORK / "screenshots"
+BODY = HERE / "body"
 sys.path.insert(0, str(ROOT / "src"))
 
 
@@ -48,13 +49,21 @@ def main(directory):
     pdf = Path('/usr/share/doc/pigz/pigz.pdf')
     audio = Path('/usr/share/sounds/freedesktop/stereo/complete.oga')
 
+    from PySide6.QtCore import QPoint, QRect
+
     def capture(name, ready, viewer=window):
+        BODY.mkdir(parents=True, exist_ok=True)
         for _ in range(500):
             QTest.qWait(20)
             if ready():
                 QTest.qWait(300)
-                if not viewer.panel.grab().save(str(HERE / f'{name}.png')):
+                panel = viewer.panel.grab()
+                if not panel.save(str(HERE / f'{name}.png')):
                     raise OSError(name)
+                if viewer is window and window._shell and window._shell.body():
+                    b = window._shell.body()
+                    pos = b.mapTo(window.panel, QPoint(0, 0))
+                    panel.copy(QRect(pos, b.size())).save(str(BODY / f'{name}.png'))
                 return
         raise RuntimeError(f'No {name} preview')
 
@@ -66,6 +75,10 @@ def main(directory):
         capture('hero-image', lambda: window._shell and window._shell.findChild(q.views.ImageView))
         window.toggle_mode()
         capture('hero-source', lambda: window._code_view)
+        window.dismiss()
+        owl = copy('resources/icons/quickview.png')
+        window.show_files([str(owl)])
+        capture('owl', lambda: window._shell and window._shell.findChild(q.views.ImageView))
         window.dismiss()
         for path, name in ((index, 'table'), (guide, 'markdown')):
             window.show_files([str(path)])

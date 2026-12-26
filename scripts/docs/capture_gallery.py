@@ -4,6 +4,8 @@ import io
 import json
 import math
 import os
+import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -12,6 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SHOTS = ROOT / "resources/documentation/screenshots"
+BODY = SHOTS / "body"
 sys.path.insert(0, str(ROOT / "src"))
 
 
@@ -342,6 +345,196 @@ The measured distance depends on the spacing of the samples.
             }
         )
     )
+    # New feature fixtures: SQLite, Jupyter, Log, Calendar, Contact, Mail, .env, CSV, HTML, Binary
+    db_path = folder / "Survey.sqlite"
+    con = sqlite3.connect(db_path)
+    con.execute(
+        "CREATE TABLE stations (id INTEGER PRIMARY KEY, name TEXT, elevation_m INTEGER, status TEXT, battery_pct REAL)"
+    )
+    con.execute(
+        "CREATE TABLE readings (id INTEGER PRIMARY KEY, station_id INTEGER, temp_c REAL, wind_kph REAL, recorded_at TEXT)"
+    )
+    stations = [
+        (1, "North Lookout", 520, "online", 96.4),
+        (2, "Creek Footbridge", 348, "online", 88.2),
+        (3, "Tramway Camp", 415, "online", 91.0),
+        (4, "West Saddle", 472, "degraded", 42.5),
+        (5, "Ridge Cairn", 533, "online", 99.1),
+        (6, "South Gate", 298, "online", 84.7),
+    ]
+    con.executemany("INSERT INTO stations VALUES (?, ?, ?, ?, ?)", stations)
+    con.executemany(
+        "INSERT INTO readings VALUES (?, ?, ?, ?, ?)",
+        [
+            (i + 1, (i % 6) + 1, round(11.4 + (i % 9) * 0.8, 1), round(6.5 + (i % 7) * 2.1, 1), f"2026-12-26 0{i % 9}:15")
+            for i in range(125)
+        ],
+    )
+    con.commit()
+    con.close()
+
+    (folder / "Analysis.ipynb").write_text(
+        json.dumps(
+            {
+                "nbformat": 4,
+                "nbformat_minor": 5,
+                "metadata": {"kernelspec": {"display_name": "Python 3", "language": "python", "name": "python3"}},
+                "cells": [
+                    {
+                        "cell_type": "markdown",
+                        "metadata": {},
+                        "source": ["# Ridge Telemetry Analysis\n", "Compute total elevation gain and peak gusts across six stations."],
+                    },
+                    {
+                        "cell_type": "code",
+                        "execution_count": 1,
+                        "metadata": {},
+                        "source": [
+                            "elevations = [520, 348, 415, 472, 533, 298]\n",
+                            "gain = sum(max(0, b - a) for a, b in zip(elevations, elevations[1:]))\n",
+                            "print(f'Total ascent: {gain} m · Peak: {max(elevations)} m')\n",
+                        ],
+                        "outputs": [
+                            {"output_type": "stream", "name": "stdout", "text": ["Total ascent: 185 m · Peak: 533 m\n"]}
+                        ],
+                    },
+                    {
+                        "cell_type": "code",
+                        "execution_count": 2,
+                        "metadata": {},
+                        "source": [
+                            "alerts = [s for s, b in [('West Saddle', 42.5), ('Creek', 88.2)] if b < 50]\n",
+                            "alerts\n",
+                        ],
+                        "outputs": [
+                            {"output_type": "execute_result", "execution_count": 2, "data": {"text/plain": ["['West Saddle']"]}, "metadata": {}}
+                        ],
+                    },
+                ],
+            },
+            indent=2,
+        )
+    )
+    (folder / "Service.log").write_text(
+        "\n".join(
+            [
+                "2026-12-26 08:01:02 INFO  quickview.daemon Listening on /run/user/1000/quickview.sock",
+                "2026-12-26 08:01:04 INFO  quickview.worker Bubblewrap sandbox ready (network=off)",
+                "2026-12-26 08:01:09 DEBUG quickview.cache  Cache hit for Ridge.gpx (1080x720, 1.2 ms)",
+                "2026-12-26 08:01:14 WARN  quickview.office LibreOffice skipped for CSV; using native table",
+                "2026-12-26 08:01:18 INFO  quickview.media  Waveform decoded for complete.oga (0.8s)",
+                "2026-12-26 08:01:22 ERROR quickview.decode Corrupt PNG header in broken-export.png",
+                "2026-12-26 08:01:23 INFO  quickview.ui     Showing damaged-file notice without edit actions",
+                "2026-12-26 08:01:29 WARN  quickview.follow Dolphin busy; retrying selection query (attempt 2)",
+                "2026-12-26 08:01:30 INFO  quickview.follow Synced active file: scratchpad.py",
+            ]
+        )
+        + "\n"
+    )
+    (folder / "Summit.ics").write_text(
+        "\n".join(
+            [
+                "BEGIN:VCALENDAR",
+                "VERSION:2.0",
+                "PRODID:-//QuickView//Gallery//EN",
+                "BEGIN:VEVENT",
+                "SUMMARY:Ridge Trail Survey & Release Check",
+                "DTSTART:20261228T093000Z",
+                "DTEND:20261228T110000Z",
+                "LOCATION:North Lookout Trailhead",
+                "ORGANIZER;CN=Maya Chen:mailto:maya@trail.example",
+                "DESCRIPTION:Review GPX elevation stations, inspect offline maps and sign off on v0.1.0.",
+                "END:VEVENT",
+                "END:VCALENDAR",
+            ]
+        )
+        + "\n"
+    )
+    (folder / "Guide.vcf").write_text(
+        "\n".join(
+            [
+                "BEGIN:VCARD",
+                "VERSION:3.0",
+                "FN:Maya Chen",
+                "N:Chen;Maya;;;",
+                "ORG:Highland Field Survey",
+                "TITLE:Lead Cartographer",
+                "EMAIL;TYPE=WORK:maya@trail.example",
+                "TEL;TYPE=CELL:+61 400 123 456",
+                "URL:https://trail.example/maya",
+                "ADR;TYPE=WORK:;;42 Ridge Road;Hobart;TAS;7000;Australia",
+                "END:VCARD",
+            ]
+        )
+        + "\n"
+    )
+    (folder / "Dispatch.eml").write_text(
+        "\n".join(
+            [
+                "From: Maya Chen <maya@trail.example>",
+                "To: Field Team <team@trail.example>",
+                "Date: Sat, 26 Dec 2026 09:15:00 +1100",
+                "Subject: Ridge Loop telemetry & map pack ready",
+                "Content-Type: text/plain; charset=utf-8",
+                "",
+                "Hi team,",
+                "",
+                "All six elevation stations reported in this morning. West Saddle battery",
+                "dipped to 42.5%, so let's pack a spare cell for Monday's survey.",
+                "",
+                "Attached in the shared folder: Ridge.gpx, Survey.sqlite and Report.html.",
+                "",
+                "-- Maya",
+            ]
+        )
+        + "\n"
+    )
+    (folder / "App.env").write_text(
+        "\n".join(
+            [
+                "# Quick View local preview environment",
+                "APP_ENV=production",
+                "LOG_LEVEL=info",
+                "CACHE_LIMIT_MB=256",
+                "BUBBLEWRAP_NETWORK=off",
+                "API_TOKEN=qv_live_98f2a7c4e1b0d5f6a2c8",
+                "DATABASE_URL=postgres://viewer:s3cr3tPass@localhost:5432/survey",
+                "WEBHOOK_SECRET=whsec_4f8b92c0a1d7e3f5",
+            ]
+        )
+        + "\n"
+    )
+    (folder / "Metrics.csv").write_text(
+        "\n".join(
+            [
+                "station,elevation_m,distance_km,wind_kph,temp_c,battery_pct,status",
+                "North Lookout,520,2.4,18.2,13.4,96,online",
+                "Creek Footbridge,348,5.1,8.6,15.1,88,online",
+                "Tramway Camp,415,8.7,11.4,14.2,91,online",
+                "West Saddle,472,11.9,24.8,11.9,43,check",
+                "Ridge Cairn,533,14.6,27.1,10.8,99,online",
+                "South Gate,298,18.5,7.3,16.0,85,online",
+                "Pine Spur,454,21.2,15.5,12.7,93,online",
+                "Valley Bend,312,24.8,6.9,16.4,90,online",
+            ]
+        )
+        + "\n"
+    )
+    (folder / "Report.html").write_text(
+        """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Ridge Survey Summary</title>
+<style>body{font-family:sans-serif;max-width:680px;margin:28px auto;padding:0 20px;line-height:1.5;color:#e6e6e6;background:#1c1c1c}
+h1{color:#feb802;margin-bottom:6px}table{width:100%;border-collapse:collapse;margin-top:16px}
+th,td{border-bottom:1px solid #383838;padding:8px;text-align:left}th{color:#aaa}</style></head>
+<body><h1>Ridge Survey Summary</h1><p>Sandboxed HTML preview with JavaScript disabled and network requests blocked.</p>
+<table><tr><th>Station</th><th>Elevation</th><th>Battery</th></tr>
+<tr><td>North Lookout</td><td>520 m</td><td>96%</td></tr>
+<tr><td>West Saddle</td><td>472 m</td><td>43%</td></tr>
+<tr><td>Ridge Cairn</td><td>533 m</td><td>99%</td></tr></table></body></html>"""
+    )
+    bin_path = folder / "runner.bin"
+    shutil.copy("/bin/true", bin_path)
+    bin_path.chmod(0o755)
 
 
 def capture(folder):
@@ -372,10 +565,14 @@ def capture(folder):
         )
     )
     os.environ["QT_QPA_PLATFORM"] = f"offscreen:configfile={screen}"
+    from PySide6.QtCore import QPoint, QRect
+    from PySide6.QtGui import QColor, QPalette
     from PySide6.QtTest import QTest
+    from PySide6.QtWebEngineWidgets import QWebEngineView
     from PySide6.QtWidgets import QDoubleSpinBox, QPushButton, QSlider, QTabWidget
 
     from qv.app import window as q
+    from qv.desktop import theme as qtheme
 
     app = q.QApplication([])
     q.QIcon.setThemeName("Papirus-Dark")
@@ -403,12 +600,17 @@ def capture(folder):
         raise RuntimeError(w.current_path)
 
     def shot(key):
+        BODY.mkdir(parents=True, exist_ok=True)
         w.set_panel_size(1080, 720)
-        QTest.qWait(200)
+        QTest.qWait(240)
         panel = w.panel.grab()
         print(key, panel.size(), flush=True)
         if not panel.save(str(SHOTS / f"demo-{key}.png")):
             raise OSError(key)
+        if w._shell and w._shell.body():
+            b = w._shell.body()
+            pos = b.mapTo(w.panel, QPoint(0, 0))
+            panel.copy(QRect(pos, b.size())).save(str(BODY / f"demo-{key}.png"))
 
     try:
         for name, key in [
@@ -428,6 +630,17 @@ def capture(folder):
             ("Cantarell.otf", "font"),
             ("Survey.zip", "zip"),
             ("Fieldwork", "folder"),
+            ("Fieldwork", "sunburst"),
+            ("Survey.sqlite", "db"),
+            ("Analysis.ipynb", "notebook"),
+            ("Service.log", "log"),
+            ("Summit.ics", "event"),
+            ("Guide.vcf", "contact"),
+            ("Dispatch.eml", "mail"),
+            ("App.env", "env"),
+            ("Metrics.csv", "csv"),
+            ("Report.html", "html"),
+            ("runner.bin", "binary"),
         ]:
             w.show_files([str(folder / name)])
             body = ready()
@@ -443,6 +656,16 @@ def capture(folder):
                 w._shell.findChild(QSlider, "cueTimeline").setValue(20600)
             if key == "folder":
                 w._shell.activate_mode("Treemap")
+            if key == "sunburst":
+                w._shell.activate_mode("Sunburst")
+                QTest.qWait(200)
+            if key == "html":
+                for _ in range(300):
+                    QTest.qWait(40)
+                    view = w.panel.findChild(QWebEngineView)
+                    if view and view.page().contentsSize().height() > 0:
+                        QTest.qWait(300)
+                        break
             if key == "font":
                 w._shell.findChild(QDoubleSpinBox).setValue(740)
                 next(
@@ -450,7 +673,37 @@ def capture(folder):
                 ).click()
                 body = ready()
             shot(key)
-            if isinstance(body, QTabWidget) and body.count() > 1:
+            if key == "sunburst":
+                if getattr(w._shell, "chart_layout", None):
+                    w._shell.chart_layout.setCurrentText("Linear")
+                    QTest.qWait(220)
+            elif key == "binary":
+                w._shell.activate_mode("Hex")
+                ready()
+            elif key == "mail":
+                w._shell.activate_mode("Headers")
+                QTest.qWait(200)
+            elif key == "html":
+                w._shell.activate_mode("Source")
+                ready()
+            elif key in ("event", "contact", "csv"):
+                if "Source" in getattr(w._shell, "_modes", {}):
+                    w._shell.activate_mode("Source")
+                else:
+                    w._toggle_source_if_any()
+                ready()
+            elif key in ("notebook", "log", "env"):
+                w.dismiss()
+                continue
+            elif key == "db":
+                tabs = w._shell.findChild(QTabWidget)
+                if tabs and tabs.count() > 1:
+                    tabs.setCurrentIndex(1)
+                    QTest.qWait(200)
+                else:
+                    w.dismiss()
+                    continue
+            elif isinstance(body, QTabWidget) and body.count() > 1:
                 body.setCurrentIndex(1)
             elif key in ("theme", "readings", "walk"):
                 w._toggle_source_if_any()
@@ -474,6 +727,35 @@ def capture(folder):
                 continue
             shot(key + "-alt")
             w.dismiss()
+
+        # Light vs Dark theme comparison on Trail.patch
+        (folder / "kdeglobals").write_text(
+            "[Colors:Window]\nBackgroundNormal=239,240,241\nBackgroundAlternate=227,229,231\nForegroundNormal=35,38,41\n"
+            "[Colors:View]\nBackgroundNormal=255,255,255\nForegroundNormal=35,38,41\n"
+            "[Colors:Button]\nBackgroundNormal=252,252,252\nForegroundNormal=35,38,41\n"
+            "[Colors:Selection]\nBackgroundNormal=61,174,233\nForegroundNormal=255,255,255\n"
+        )
+        pal = QPalette()
+        role = QPalette.ColorRole
+        for r, c in (
+            (role.Window, "#eff0f1"), (role.WindowText, "#232629"), (role.Base, "#ffffff"),
+            (role.AlternateBase, "#e3e5e7"), (role.Button, "#fcfcfc"), (role.ButtonText, "#232629"),
+            (role.Highlight, "#3daee9"), (role.HighlightedText, "#ffffff"),
+        ):
+            pal.setColor(r, QColor(c))
+        app.setPalette(pal)
+        q.apply_settings({**q.SETTINGS, "panel_theme": "breeze", "close_on_blur": "off"})
+        w._refresh_theme()
+        w.show_files([str(folder / "Trail.patch")])
+        ready()
+        shot("light")
+        w.dismiss()
+        q.apply_settings({**q.SETTINGS, "panel_theme": "quicklook", "close_on_blur": "off"})
+        w._refresh_theme()
+        w.show_files([str(folder / "Trail.patch")])
+        ready()
+        shot("light-alt")
+        w.dismiss()
     finally:
         w.dismiss()
         w.pool.shutdown()

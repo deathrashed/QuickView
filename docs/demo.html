@@ -5,14 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quick View — Instant Sandboxed File Previews for Linux</title>
 <meta name="theme-color" content="#f4f4ed">
-<meta name="description" content="Press Space in your Linux file manager to preview 24+ formats — GPS routes, 3D meshes, patches, HAR waterfalls, variable fonts, code, folders and audio — sandboxed with bubblewrap.">
+<meta name="description" content="Press Space in your Linux file manager to preview 36+ formats — routes, 3D meshes, Sunburst folders, SQLite, Jupyter, patches, fonts, code and audio — sandboxed with bubblewrap.">
 <link rel="icon" href="../resources/icons/quickview.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Mona+Sans:ital,wght@0,200..900;1,200..900&display=swap" rel="stylesheet">
 <style>
 :root {
-  /* Extracted Lando Norris DesignMD token palette — adapted for Quick View */
   --color-bg-canvas: #f4f4ed;
   --color-cream: #efefe5;
   --color-grey-1: #ebeee0;
@@ -28,1223 +27,415 @@
   --color-gray-deep: #111112;
   --color-gray-mid: #b4b8a5;
   --color-gray-deep-2: #000000;
-  --color-gray-dark: #55555f;
-
-  /* Typography */
   --font-display: "Mona Sans Variable", "Mona Sans", system-ui, -apple-system, Arial, sans-serif;
   --font-body: "Mona Sans Variable", "Mona Sans", system-ui, -apple-system, Arial, sans-serif;
   --font-editorial: "Instrument Serif", Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
-
-  /* Radii & Spacing */
-  --radius-xs: 3px;
   --radius-md: 7px;
   --radius-lg: 14px;
   --radius-xl: 20px;
   --radius-full: 9999px;
-  --page-max-width: 1380px;
   --container-wide: 1340px;
   --container-mid: 1080px;
-
-  /* Elevation */
   --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.25);
   --shadow-xl: 0 18px 48px rgba(0, 0, 0, 0.45);
-
-  /* Motion */
   --duration-instant: 100ms;
   --duration-base: 300ms;
   --duration-moderate: 600ms;
   --duration-slow: 750ms;
   --ease-default: cubic-bezier(0.65, 0.05, 0, 1);
-  --ease-out: cubic-bezier(0.19, 1, 0.22, 1);
 }
-
 *, *::before, *::after { box-sizing: border-box; }
 html {
   scroll-behavior: smooth;
-  background: var(--color-bg-canvas);
-  color: var(--color-text-secondary);
-  font-family: var(--font-body);
-  font-size: 16px;
-  line-height: 1.35;
+  background: var(--color-bg-canvas); color: var(--color-text-secondary);
+  font-family: var(--font-body); font-size: 16px; line-height: 1.38;
   -webkit-font-smoothing: antialiased;
 }
-body {
-  margin: 0;
-  background: var(--color-bg-canvas);
-  color: var(--color-text-secondary);
-  overflow-x: clip;
-}
-section[id], div[id] { scroll-margin-top: 88px; }
+body { margin: 0; background: var(--color-bg-canvas); color: var(--color-text-secondary); overflow-x: clip; }
+section[id], div[id] { scroll-margin-top: 86px; }
 img { max-width: 100%; display: block; }
 a { color: inherit; text-decoration: none; }
 button { font: inherit; color: inherit; cursor: pointer; }
+kbd {
+  font-family: var(--font-mono); font-size: 12px; padding: 2px 6px;
+  border-radius: 4px; background: var(--color-dark-green); color: var(--color-accent);
+}
 [hidden] { display: none !important; }
-
-/* Skip link */
 .skip-link {
   position: fixed; top: -100px; left: 16px; z-index: 9999;
   background: var(--color-accent); color: var(--color-dark-green);
   padding: 12px 18px; border-radius: var(--radius-md); font-weight: 700;
-  transition: top var(--duration-instant) ease;
 }
 .skip-link:focus { top: 16px; outline: 3px solid var(--color-dark-green); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.band--light :focus-visible, .site-nav:not(.is-dark) :focus-visible { outline: 2px solid var(--color-dark-green); outline-offset: 3px; }
+.panel--dark :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
 
-/* Focus policy: visible keyboard rings everywhere */
-:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
-}
-.band--light :focus-visible,
-.site-nav:not(.is-dark) :focus-visible {
-  outline: 2px solid var(--color-dark-green);
-  outline-offset: 3px;
-}
+.container { width: 100%; max-width: var(--container-wide); margin-inline: auto; padding-inline: clamp(16px, 3vw, 32px); }
+.container--mid { max-width: var(--container-mid); }
 
-/* Containers */
-.container {
-  width: 100%;
-  max-width: var(--container-wide);
-  margin-inline: auto;
-  padding-inline: clamp(16px, 3vw, 32px);
-}
-.container--mid {
-  max-width: var(--container-mid);
-}
-
-/* Buttons — DesignMD measured geometry */
 .btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-height: 44px;
-  padding: 0 18px;
-  border-radius: var(--radius-md);
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
-  border: 1px solid transparent;
-  white-space: nowrap;
-  transition:
-    background-color var(--duration-base) var(--ease-default),
-    color var(--duration-base) var(--ease-default),
-    border-color var(--duration-base) var(--ease-default),
-    transform var(--duration-instant) var(--ease-default);
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 44px; padding: 0 18px; border-radius: var(--radius-md);
+  font-size: 14px; font-weight: 700; letter-spacing: -0.01em;
+  border: 1px solid transparent; white-space: nowrap;
+  transition: background-color var(--duration-base) var(--ease-default), color var(--duration-base) var(--ease-default), border-color var(--duration-base) var(--ease-default);
 }
-.btn:active { transform: translateY(1px); }
+.btn--primary { background: var(--color-accent); color: var(--color-dark-green); border-color: var(--color-accent); }
+.btn--primary:hover { background: var(--color-dark-green); color: var(--color-accent); border-color: var(--color-dark-green); }
+.band--dark .btn--primary:hover, .band--olive .btn--primary:hover, .panel--dark .btn--primary:hover {
+  background: var(--color-bg-canvas); color: var(--color-gray-deep); border-color: var(--color-bg-canvas);
+}
+.btn--outline { background: transparent; color: var(--color-dark-green); border-color: var(--color-grey-2); }
+.btn--outline:hover { background: var(--color-dark-green); color: var(--color-bg-canvas); border-color: var(--color-dark-green); }
+.band--dark .btn--outline, .band--olive .btn--outline, .panel--dark .btn--outline {
+  color: var(--color-bg-canvas); border-color: rgba(221, 225, 210, 0.35);
+}
+.band--dark .btn--outline:hover, .band--olive .btn--outline:hover, .panel--dark .btn--outline:hover {
+  background: var(--color-accent); color: var(--color-dark-green); border-color: var(--color-accent);
+}
+.btn--pill { border-radius: var(--radius-full); }
 
-.btn--primary {
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-  border-color: var(--color-accent);
-}
-.btn--primary:hover {
-  background: var(--color-dark-green);
-  color: var(--color-accent);
-  border-color: var(--color-dark-green);
-}
-.band--dark .btn--primary:hover,
-.band--olive .btn--primary:hover,
-.panel--dark .btn--primary:hover {
-  background: var(--color-bg-canvas);
-  color: var(--color-gray-deep);
-  border-color: var(--color-bg-canvas);
-}
-
-.btn--outline {
-  background: transparent;
-  color: var(--color-dark-green);
-  border-color: var(--color-grey-2);
-}
-.btn--outline:hover {
-  background: var(--color-dark-green);
-  color: var(--color-bg-canvas);
-  border-color: var(--color-dark-green);
-}
-.band--dark .btn--outline,
-.band--olive .btn--outline,
-.panel--dark .btn--outline {
-  color: var(--color-bg-canvas);
-  border-color: rgba(221, 225, 210, 0.35);
-}
-.band--dark .btn--outline:hover,
-.band--olive .btn--outline:hover,
-.panel--dark .btn--outline:hover {
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-  border-color: var(--color-accent);
-}
-.panel--dark :focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 3px;
-}
-
-.btn--pill {
-  border-radius: var(--radius-full);
-}
-
-/* ==========================================================================
-   TOP NAVIGATION BAR (80px fixed, adapts light/dark)
-   ========================================================================== */
+/* Top Nav */
 .site-nav {
-  position: fixed;
-  top: 0; left: 0; right: 0;
-  z-index: 120;
-  height: 76px;
-  display: flex;
-  align-items: center;
-  background: rgba(244, 244, 237, 0.88);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(40, 44, 32, 0.1);
-  color: var(--color-dark-green);
-  transition:
-    background-color var(--duration-moderate) var(--ease-default),
-    color var(--duration-moderate) var(--ease-default),
-    border-color var(--duration-moderate) var(--ease-default);
+  position: fixed; top: 0; left: 0; right: 0; z-index: 120; height: 74px;
+  display: flex; align-items: center;
+  background: rgba(244, 244, 237, 0.9); backdrop-filter: blur(14px);
+  border-bottom: 1px solid rgba(40, 44, 32, 0.1); color: var(--color-dark-green);
+  transition: background-color var(--duration-moderate) var(--ease-default), color var(--duration-moderate) var(--ease-default);
 }
 .site-nav.is-dark {
-  background: rgba(17, 17, 18, 0.86);
-  border-bottom-color: rgba(221, 225, 210, 0.12);
-  color: var(--color-bg-canvas);
+  background: rgba(17, 17, 18, 0.88); border-bottom-color: rgba(221, 225, 210, 0.12); color: var(--color-bg-canvas);
 }
-.site-nav__inner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-}
-.brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 800;
-  font-size: 16px;
-  letter-spacing: -0.03em;
-  line-height: 0.96;
-  min-height: 44px;
-}
-.brand img {
-  width: 34px;
-  height: 34px;
-  object-fit: contain;
-}
-.brand__stack {
-  display: flex;
-  flex-direction: column;
-  text-transform: uppercase;
-  font-size: 13px;
-  letter-spacing: 0.02em;
-}
-.brand__stack span:last-child {
-  font-weight: 500;
-  opacity: 0.72;
-}
-.site-nav__links {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+.site-nav__inner { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 800; line-height: 0.96; min-height: 44px; }
+.brand img { width: 32px; height: 32px; object-fit: contain; }
+.brand__stack { display: flex; flex-direction: column; text-transform: uppercase; font-size: 13px; letter-spacing: 0.02em; }
+.brand__stack span:last-child { font-weight: 500; opacity: 0.72; }
+.site-nav__links { display: flex; align-items: center; gap: 4px; }
 .nav-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 0 14px;
-  border-radius: var(--radius-full);
-  font-size: 14px;
-  font-weight: 600;
-  transition:
-    background-color var(--duration-base) var(--ease-default),
-    color var(--duration-base) var(--ease-default);
+  display: inline-flex; align-items: center; min-height: 38px; padding: 0 12px;
+  border-radius: var(--radius-full); font-size: 14px; font-weight: 600;
+  transition: background-color var(--duration-base) var(--ease-default), color var(--duration-base) var(--ease-default);
 }
-.nav-link:hover {
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-}
-.site-nav__actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
+.nav-link:hover { background: var(--color-accent); color: var(--color-dark-green); }
+.site-nav__actions { display: flex; align-items: center; gap: 8px; }
 
-/* ==========================================================================
-   BAND 1 — HERO (#f4f4ed light canvas)
-   ========================================================================== */
-.hero {
-  position: relative;
-  padding-top: 108px;
-  padding-bottom: clamp(48px, 7vw, 96px);
-  background: var(--color-bg-canvas);
-  color: var(--color-dark-green);
-}
+/* Hero Band */
+.hero { padding: 104px 0 clamp(48px, 7vw, 90px); background: var(--color-bg-canvas); color: var(--color-dark-green); }
 .hero__top {
-  display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr);
-  gap: clamp(24px, 4vw, 56px);
-  align-items: end;
-  margin-bottom: clamp(24px, 3.5vw, 44px);
+  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr);
+  gap: clamp(24px, 4vw, 56px); align-items: end; margin-bottom: clamp(24px, 3.5vw, 44px);
 }
 .hero__display {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(2.9rem, 7.6vw, 7.2rem);
-  font-weight: 800;
-  line-height: 0.9;
-  letter-spacing: -0.045em;
-  color: var(--color-dark-green);
-  text-transform: uppercase;
+  margin: 0; font-family: var(--font-display); font-size: clamp(2.9rem, 7.6vw, 7.2rem);
+  font-weight: 800; line-height: 0.9; letter-spacing: -0.045em; text-transform: uppercase;
 }
 .hero__display .serif-shift {
-  font-family: var(--font-editorial);
-  font-weight: 400;
-  font-style: italic;
-  text-transform: none;
-  letter-spacing: -0.01em;
-  color: var(--color-text-muted);
+  font-family: var(--font-editorial); font-weight: 400; font-style: italic;
+  text-transform: none; letter-spacing: -0.01em; color: var(--color-text-muted);
 }
-.hero__aside {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  padding-bottom: 8px;
-}
-.hero__lead {
-  margin: 0;
-  font-size: clamp(16px, 1.4vw, 19px);
-  line-height: 1.4;
-  color: var(--color-text-muted);
-  max-width: 38ch;
-}
-.hero__ctas {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
+.hero__aside { display: flex; flex-direction: column; gap: 18px; padding-bottom: 6px; }
+.hero__lead { margin: 0; font-size: clamp(16px, 1.35vw, 18px); line-height: 1.45; color: var(--color-text-muted); max-width: 40ch; }
+.hero__ctas { display: flex; flex-wrap: wrap; gap: 10px; }
 
-/* Focal hero visual stage */
-.hero__stage {
-  position: relative;
-  border-radius: var(--radius-xl);
-  background: var(--color-gray-deep);
-  padding: clamp(14px, 2vw, 24px);
-  box-shadow: var(--shadow-xl);
-  overflow: hidden;
-}
-.hero__stage-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-  color: var(--color-text-inverse);
-  font-size: 13px;
-}
-.hero__stage-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  font-weight: 600;
-}
-.hero__stage-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--color-accent);
-  box-shadow: 0 0 12px rgba(210, 255, 0, 0.7);
-}
-.hero__stage-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 12px;
-  border-radius: var(--radius-full);
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-}
-.pill--lime {
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-}
-.pill--dark {
-  background: var(--color-bg-surface);
-  color: var(--color-bg-canvas);
-}
-.pill--light {
-  background: var(--color-grey-1);
-  color: var(--color-dark-green);
-}
-
+/* Hero Preview Triptych (clean direct body previews, zero fake chrome) */
 .hero__media {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1.28fr) minmax(0, 0.72fr);
-  gap: 14px;
-  align-items: stretch;
+  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); gap: 14px; align-items: stretch;
 }
 .hero__frame {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  background: #171717;
-  border: 1px solid rgba(221, 225, 210, 0.14);
-  transition: border-color var(--duration-base) var(--ease-default);
+  display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden;
+  background: #1c1c1c; border: 1px solid rgba(40, 44, 32, 0.16); box-shadow: var(--shadow-xl);
+  transition: transform var(--duration-base) var(--ease-default), border-color var(--duration-base) var(--ease-default);
 }
-.hero__frame:hover {
-  border-color: var(--color-accent);
-}
-.hero__frame img {
-  width: 100%;
-  height: auto;
-  flex: 1 1 auto;
-  object-fit: contain;
-  object-position: center;
-  background: #171717;
-}
+.hero__frame:hover { border-color: var(--color-accent); transform: translateY(-2px); }
+.hero__frame img { width: 100%; flex: 1 1 auto; object-fit: contain; object-position: center; background: #1c1c1c; }
 .hero__frame-caption {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: #141513;
-  color: var(--color-bg-canvas);
-  padding: 9px 14px;
-  font-size: 12px;
-  font-weight: 700;
+  display: flex; align-items: center; justify-content: space-between;
+  background: #141513; color: var(--color-bg-canvas);
+  padding: 10px 14px; font-size: 13px; font-weight: 700;
   border-top: 1px solid rgba(221, 225, 210, 0.1);
 }
-.hero__frame:hover .hero__frame-caption {
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-}
-.hero__stack-col {
-  display: grid;
-  grid-template-rows: 1fr 1fr;
-  gap: 14px;
-}
+.hero__frame:hover .hero__frame-caption { background: var(--color-accent); color: var(--color-dark-green); }
+.hero__stack-col { display: grid; grid-template-rows: 1fr 1fr; gap: 14px; }
 
-/* Telemetry / quick facts bar */
-.hero__facts {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 20px;
-}
-.fact {
-  background: var(--color-cream);
-  border: 1px solid var(--color-grey-2);
-  border-radius: var(--radius-lg);
-  padding: 16px 18px;
-}
-.fact__value {
-  font-size: clamp(22px, 2.2vw, 30px);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1;
-  color: var(--color-dark-green);
-}
-.fact__label {
-  margin-top: 6px;
-  font-size: 13px;
-  color: var(--color-text-muted);
-}
+.hero__facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }
+.fact { background: var(--color-cream); border: 1px solid var(--color-grey-2); border-radius: var(--radius-lg); padding: 16px 18px; }
+.fact__value { font-size: clamp(22px, 2.2vw, 28px); font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+.fact__label { margin-top: 6px; font-size: 13px; color: var(--color-text-muted); }
 
-/* ==========================================================================
-   BAND 2 — MONUMENTAL MANIFESTO (#282c20 deep olive-charcoal, like 01-hero.jpg)
-   ========================================================================== */
+/* Band 2: Manifesto */
 .manifesto {
-  background: var(--color-dark-green);
-  color: var(--color-bg-canvas);
-  padding-block: clamp(72px, 11vw, 148px);
-  text-align: center;
-  position: relative;
-  overflow: hidden;
+  background: var(--color-dark-green); color: var(--color-bg-canvas);
+  padding-block: clamp(68px, 10vw, 136px); text-align: center;
 }
-.manifesto__mark {
-  display: inline-flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: clamp(24px, 3vw, 40px);
-}
-.manifesto__mark img {
-  width: 52px;
-  height: 52px;
-  object-fit: contain;
-}
-.manifesto__caption {
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--color-text-primary);
-}
+.manifesto__mark { display: inline-flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 28px; }
+.manifesto__mark img { width: 48px; height: 48px; }
+.manifesto__caption { font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-text-primary); }
 .manifesto__statement {
-  margin: 0 auto;
-  max-width: 18ch;
-  font-family: var(--font-display);
-  font-size: clamp(2.1rem, 5.4vw, 4.7rem);
-  font-weight: 800;
-  line-height: 0.96;
-  letter-spacing: -0.03em;
-  text-transform: uppercase;
-  color: var(--color-bg-canvas);
+  margin: 0 auto; max-width: 19ch; font-size: clamp(2.1rem, 5.2vw, 4.5rem);
+  font-weight: 800; line-height: 0.96; letter-spacing: -0.03em; text-transform: uppercase;
 }
-.manifesto__statement .accent-serif {
-  font-family: var(--font-editorial);
-  font-weight: 400;
-  font-style: normal;
-  color: var(--color-accent);
-  letter-spacing: -0.01em;
-}
-.manifesto__sub {
-  margin: clamp(24px, 3vw, 40px) auto 0;
-  max-width: 56ch;
-  font-size: clamp(15px, 1.3vw, 18px);
-  line-height: 1.5;
-  color: var(--color-text-inverse);
-}
+.manifesto__statement .accent-serif { font-family: var(--font-editorial); font-weight: 400; color: var(--color-accent); }
+.manifesto__sub { margin: 28px auto 0; max-width: 58ch; font-size: clamp(15px, 1.3vw, 18px); line-height: 1.5; color: var(--color-text-inverse); }
 
-/* ==========================================================================
-   BAND 3 — INTERACTIVE PREVIEW STUDIO + HALL OF FAME (#111112 dark band)
-   ========================================================================== */
-.studio {
-  background: var(--color-gray-deep);
-  color: var(--color-bg-canvas);
-  padding-block: clamp(64px, 8vw, 112px);
-}
+/* Band 3: Dark Interactive Studio + Hall of 36 Previews */
+.studio { background: var(--color-gray-deep); color: var(--color-bg-canvas); padding-block: clamp(64px, 8vw, 108px); }
 .section-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.7fr);
-  gap: 24px;
-  align-items: end;
-  margin-bottom: clamp(28px, 4vw, 48px);
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.72fr);
+  gap: 24px; align-items: end; margin-bottom: clamp(24px, 3.5vw, 44px);
 }
-.section-head__title {
-  margin: 0;
-  font-size: clamp(2.4rem, 5.5vw, 4.5rem);
-  font-weight: 800;
-  line-height: 0.92;
-  letter-spacing: -0.04em;
-}
-.section-head__title .serif-sub {
-  display: block;
-  font-family: var(--font-editorial);
-  font-weight: 400;
-  font-size: 0.92em;
-  color: var(--color-accent);
-  letter-spacing: -0.01em;
-}
-.section-head__desc {
-  margin: 0;
-  font-size: 16px;
-  line-height: 1.5;
-  color: var(--color-text-inverse);
-  max-width: 44ch;
-  justify-self: end;
-}
+.section-head__title { margin: 0; font-size: clamp(2.3rem, 5.2vw, 4.3rem); font-weight: 800; line-height: 0.92; letter-spacing: -0.04em; }
+.section-head__title .serif-sub { display: block; font-family: var(--font-editorial); font-weight: 400; font-size: 0.92em; color: var(--color-accent); }
+.section-head__desc { margin: 0; font-size: 16px; line-height: 1.5; color: var(--color-text-inverse); max-width: 46ch; justify-self: end; }
 
-/* Category filter pills */
-.filter-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 18px;
-}
-.cat-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
+.filter-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.cat-pills { display: flex; flex-wrap: wrap; gap: 8px; }
 .cat-pill {
-  min-height: 38px;
-  padding: 0 14px;
-  border-radius: var(--radius-full);
-  background: var(--color-bg-surface);
-  color: var(--color-text-inverse);
-  border: 1px solid rgba(221, 225, 210, 0.14);
-  font-size: 13px;
-  font-weight: 600;
-  transition:
-    background-color var(--duration-base) var(--ease-default),
-    color var(--duration-base) var(--ease-default),
-    border-color var(--duration-base) var(--ease-default);
+  min-height: 36px; padding: 0 14px; border-radius: var(--radius-full);
+  background: var(--color-bg-surface); color: var(--color-text-inverse);
+  border: 1px solid rgba(221, 225, 210, 0.14); font-size: 13px; font-weight: 600;
 }
-.cat-pill:hover {
-  border-color: var(--color-accent);
-  color: var(--color-bg-canvas);
-}
-.cat-pill[aria-pressed="true"] {
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-  border-color: var(--color-accent);
-}
-.studio__status {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-.studio__status strong {
-  color: var(--color-accent);
-}
+.cat-pill:hover { border-color: var(--color-accent); color: var(--color-bg-canvas); }
+.cat-pill[aria-pressed="true"] { background: var(--color-accent); color: var(--color-dark-green); border-color: var(--color-accent); }
 
-/* Interactive desk */
+.studio__right-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.frame-toggle {
+  display: inline-flex; padding: 2px; border-radius: var(--radius-full);
+  background: #1b1c1a; border: 1px solid rgba(221, 225, 210, 0.16);
+}
+.frame-toggle button {
+  min-height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-full);
+  background: transparent; color: var(--color-text-primary); font-size: 12px; font-weight: 700;
+}
+.frame-toggle button[aria-pressed="true"] { background: var(--color-accent); color: var(--color-dark-green); }
+
 .desk {
-  display: grid;
-  grid-template-columns: clamp(248px, 24%, 310px) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
-  background: #181917;
-  border: 1px solid rgba(221, 225, 210, 0.14);
-  border-radius: var(--radius-xl);
-  padding: clamp(14px, 2vw, 24px);
+  display: grid; grid-template-columns: clamp(248px, 23%, 300px) minmax(0, 1fr);
+  gap: 20px; align-items: start;
 }
 .desk__sidebar {
-  display: flex;
-  flex-direction: column;
-  background: var(--color-gray-deep);
-  border: 1px solid rgba(221, 225, 210, 0.12);
-  border-radius: var(--radius-lg);
-  padding: 12px;
-  min-width: 0;
+  display: flex; flex-direction: column; background: #181917;
+  border: 1px solid rgba(221, 225, 210, 0.12); border-radius: var(--radius-lg); padding: 12px; min-width: 0;
 }
 .desk__sidebar-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 2px 4px 10px;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-text-primary);
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 2px 4px 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-primary);
 }
-#count {
-  background: var(--color-dark-green);
-  color: var(--color-accent);
-  padding: 2px 9px;
-  border-radius: var(--radius-full);
-  font-size: 12px;
-}
+#count { background: var(--color-dark-green); color: var(--color-accent); padding: 2px 9px; border-radius: var(--radius-full); font-size: 12px; }
 #filter {
-  width: 100%;
-  min-height: 42px;
-  border: 1px solid rgba(221, 225, 210, 0.18);
-  border-radius: var(--radius-md);
-  background: #1b1c1a;
-  color: var(--color-bg-canvas);
-  padding: 8px 12px;
-  font: inherit;
-  font-size: 14px;
-  margin-bottom: 10px;
+  width: 100%; min-height: 40px; border: 1px solid rgba(221, 225, 210, 0.18);
+  border-radius: var(--radius-md); background: #121311; color: var(--color-bg-canvas);
+  padding: 8px 12px; font: inherit; font-size: 14px; margin-bottom: 10px;
 }
 #filter::placeholder { color: var(--color-text-primary); }
-#empty {
-  margin: 8px 4px;
-  font-size: 13px;
-  color: var(--color-text-primary);
-}
 .sample-list {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-height: clamp(290px, 46vh, 470px);
-  overflow-y: auto;
-  padding: 2px;
-  scrollbar-color: var(--color-yellow-mid) var(--color-gray-deep);
+  display: flex; flex-direction: column; gap: 3px;
+  max-height: clamp(320px, 50vh, 520px); overflow-y: auto; padding: 2px;
+  scrollbar-color: var(--color-yellow-mid) #181917;
 }
 .sample-btn {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--color-text-inverse);
-  font-size: 14px;
-  font-weight: 500;
-  text-align: left;
-  overflow-wrap: anywhere;
-  transition:
-    background-color var(--duration-instant) var(--ease-default),
-    color var(--duration-instant) var(--ease-default);
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px;
+  padding: 7px 10px; border-radius: var(--radius-md); background: transparent;
+  border: 1px solid transparent; color: var(--color-text-inverse); font-size: 13px; font-weight: 500; text-align: left;
 }
-.sample-btn img {
-  width: 22px;
-  height: 22px;
-  object-fit: contain;
-  flex: none;
-}
-.sample-btn:hover {
-  background: var(--color-bg-surface);
-  color: var(--color-bg-canvas);
-}
-.sample-btn[aria-pressed="true"] {
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-  font-weight: 700;
-}
-
+.sample-btn img { width: 20px; height: 20px; object-fit: contain; flex: none; }
+.sample-btn:hover { background: var(--color-bg-surface); color: var(--color-bg-canvas); }
+.sample-btn[aria-pressed="true"] { background: var(--color-accent); color: var(--color-dark-green); font-weight: 700; }
 .desk__controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(221, 225, 210, 0.12);
-  font-size: 12px;
-  color: var(--color-text-primary);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(221, 225, 210, 0.12);
+  font-size: 12px; color: var(--color-text-primary);
 }
 #space {
-  min-height: 40px;
-  padding: 0 16px;
-  border-radius: var(--radius-md);
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-  border: 1px solid var(--color-accent);
-  font-size: 13px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-  box-shadow: 0 3px 0 var(--color-yellow-mid);
-  transition: transform var(--duration-instant) ease, box-shadow var(--duration-instant) ease;
+  min-height: 38px; padding: 0 16px; border-radius: var(--radius-md);
+  background: var(--color-accent); color: var(--color-dark-green); border: 0;
+  font-size: 13px; font-weight: 800; box-shadow: 0 3px 0 var(--color-yellow-mid);
 }
 #space:active { transform: translateY(2px); box-shadow: none; }
-#space:disabled { opacity: 0.45; cursor: not-allowed; }
 
-/* Preview figure & before/after slider */
-.desk__stage {
-  margin: 0;
-  min-width: 0;
-}
-.labels {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
-  font-size: 13px;
-  font-weight: 700;
-}
-#left {
-  color: var(--color-text-inverse);
-}
-#right {
-  color: var(--color-accent);
-}
+.desk__stage { margin: 0; min-width: 0; }
+.labels { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 13px; font-weight: 700; }
+#left { color: var(--color-text-inverse); }
+#right { color: var(--color-accent); }
 .pane {
-  position: relative;
-  isolation: isolate;
-  border-radius: var(--radius-lg);
-  border: 1px solid rgba(221, 225, 210, 0.16);
-  background: var(--color-gray-deep-2);
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
+  position: relative; isolation: isolate; border-radius: var(--radius-lg);
+  border: 1px solid rgba(221, 225, 210, 0.16); background: #1c1c1c; overflow: hidden;
 }
-.pane img {
-  display: block;
-  width: 100%;
-  pointer-events: none;
-  user-select: none;
-}
-.pane img + img {
-  position: absolute;
-  inset: 0;
-  clip-path: inset(0 calc(100% - var(--split)) 0 0);
-}
-.pane input[type="range"] {
-  appearance: none;
-  position: absolute;
-  inset: 0;
-  margin: 0;
-  width: 100%;
-  height: 100%;
-  background: transparent;
-  cursor: ew-resize;
-  touch-action: pan-y;
-}
-.pane input[type="range"]:focus-visible { outline-offset: -3px; }
+.pane img { display: block; width: 100%; pointer-events: none; user-select: none; }
+.pane img + img { position: absolute; inset: 0; height: 100%; clip-path: inset(0 calc(100% - var(--split)) 0 0); }
+.pane input[type="range"] { appearance: none; position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; background: transparent; cursor: ew-resize; touch-action: pan-y; }
 .pane input::-webkit-slider-thumb { appearance: none; width: 2px; height: 44px; background: transparent; }
 .pane input::-moz-range-thumb { width: 2px; height: 44px; background: transparent; border: 0; }
 .pane input::-moz-range-track { background: transparent; }
 .grip {
-  position: absolute;
-  top: 0; bottom: 0;
-  left: var(--split);
-  width: 2px;
-  background: var(--color-accent);
-  pointer-events: none;
-  transform: translateX(-50%);
+  position: absolute; top: 0; bottom: 0; left: var(--split); width: 2px;
+  background: var(--color-accent); pointer-events: none; transform: translateX(-50%);
 }
 .grip::after {
-  content: '‹ ›';
-  position: absolute;
-  white-space: pre;
-  left: 50%; top: 50%;
-  transform: translate(-50%, -50%);
-  width: 44px; height: 44px;
-  line-height: 44px;
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-  font-size: 20px;
-  font-weight: 800;
-  text-align: center;
-  border-radius: 50%;
-  box-shadow: var(--shadow-sm);
+  content: '‹ ›'; position: absolute; white-space: pre; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: 42px; height: 42px; line-height: 42px; background: var(--color-accent); color: var(--color-dark-green);
+  font-size: 19px; font-weight: 800; text-align: center; border-radius: 50%; box-shadow: var(--shadow-sm);
 }
-.desk__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 14px;
-}
-.desk__stage figcaption {
-  margin: 0;
-  color: var(--color-text-inverse);
-  font-size: 15px;
-  line-height: 1.45;
-  max-width: 64ch;
-}
-#types {
-  margin: 0;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  color: var(--color-accent);
-  background: var(--color-dark-green);
-  padding: 6px 12px;
-  border-radius: var(--radius-full);
-}
+.desk__meta { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-top: 14px; }
+.desk__stage figcaption { margin: 0; color: var(--color-text-inverse); font-size: 15px; line-height: 1.45; max-width: 64ch; }
+#types { margin: 0; font-size: 12px; font-weight: 700; color: var(--color-accent); background: var(--color-dark-green); padding: 6px 12px; border-radius: var(--radius-full); }
 #types:empty { display: none; }
-
 #closed {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  min-height: 420px;
-  padding: 40px 24px;
-  border: 1px dashed rgba(210, 255, 0, 0.35);
-  border-radius: var(--radius-lg);
-  background: #141513;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  min-height: 400px; padding: 40px 24px; border: 1px dashed rgba(210, 255, 0, 0.35); border-radius: var(--radius-lg); background: #141513;
 }
-#closed img { width: 76px; margin-bottom: 16px; }
+#closed img { width: 72px; margin-bottom: 14px; }
 #closed strong { font-size: 20px; color: var(--color-accent); }
-#closed p { margin: 8px 0 0; color: var(--color-text-inverse); }
 
-/* ==========================================================================
-   PREVIEW HALL OF FAME — dark 4-col visual grid (inspired by Helmets grid)
-   ========================================================================== */
-.hall {
-  margin-top: clamp(56px, 7vw, 96px);
-  padding-top: clamp(44px, 6vw, 72px);
-  border-top: 1px solid rgba(221, 225, 210, 0.14);
-}
-.hall__grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 16px;
-}
+/* Hall of Previews */
+.hall { margin-top: clamp(56px, 7vw, 92px); padding-top: clamp(44px, 6vw, 72px); border-top: 1px solid rgba(221, 225, 210, 0.14); }
+.hall__grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }
 .hall-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  background: var(--color-gray-deep-2);
-  border: 1px solid rgba(221, 225, 210, 0.12);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  text-align: left;
-  padding: 0;
-  transition:
-    border-color var(--duration-base) var(--ease-default),
-    transform var(--duration-moderate) var(--ease-default);
+  display: flex; flex-direction: column; background: #141513; border: 1px solid rgba(221, 225, 210, 0.12);
+  border-radius: var(--radius-lg); overflow: hidden; text-align: left; padding: 0;
+  transition: border-color var(--duration-base) var(--ease-default), transform var(--duration-base) var(--ease-default);
 }
-.hall-card:hover {
-  border-color: var(--color-accent);
-  transform: translateY(-4px);
-}
-.hall-card__media {
-  aspect-ratio: 16 / 10;
-  overflow: hidden;
-  background: #0a0a0b;
-}
-.hall-card__media img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: top left;
-  transition: transform var(--duration-slow) var(--ease-default);
-}
-.hall-card:hover .hall-card__media img {
-  transform: scale(1.04);
-}
+.hall-card:hover { border-color: var(--color-accent); transform: translateY(-3px); }
+.hall-card__media { aspect-ratio: 16 / 10; overflow: hidden; background: #181818; }
+.hall-card__media img { width: 100%; height: 100%; object-fit: cover; object-position: top left; }
 .hall-card__body {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 14px;
-  background: #141513;
-  transition:
-    background-color var(--duration-base) var(--ease-default),
-    color var(--duration-base) var(--ease-default);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 10px 12px; background: #141513; color: var(--color-bg-canvas);
 }
-.hall-card:hover .hall-card__body {
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-}
-.hall-card__name {
-  font-size: 14px;
-  font-weight: 700;
-}
-.hall-card__tag {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  opacity: 0.78;
-}
+.hall-card:hover .hall-card__body { background: var(--color-accent); color: var(--color-dark-green); }
+.hall-card__name { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hall-card__tag { font-size: 11px; font-weight: 700; text-transform: uppercase; opacity: 0.78; flex: none; }
 
-/* ==========================================================================
-   BAND 4 — FILE MANAGERS, SANDBOX & INSTALL (#f4f4ed light canvas)
-   ========================================================================== */
-.details {
-  background: var(--color-bg-canvas);
-  color: var(--color-dark-green);
-  padding-block: clamp(68px, 9vw, 124px);
-}
-.details .section-head__title .serif-sub {
-  color: var(--color-text-muted);
-}
-.details .section-head__desc {
-  color: var(--color-text-muted);
-}
+/* Band 4: Searchable In-Site Format Guide & Features (#f4f4ed light canvas) */
+.docs-band { background: var(--color-bg-canvas); color: var(--color-dark-green); padding-block: clamp(64px, 8vw, 112px); }
+.docs-band .section-head__title .serif-sub { color: var(--color-text-muted); }
+.docs-band .section-head__desc { color: var(--color-text-muted); }
 
-/* Hover-tint schedule/matrix rows (DesignMD `.f1-highlight-grid:hover`) */
-.fm-list {
-  border-top: 1px solid var(--color-grey-2);
-  margin-bottom: clamp(56px, 7vw, 96px);
+.fmt-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }
+.fmt-search {
+  min-width: min(100%, 360px); min-height: 44px; padding: 0 16px;
+  border-radius: var(--radius-full); border: 1px solid var(--color-grey-2);
+  background: var(--color-cream); color: var(--color-dark-green); font: inherit; font-size: 14px;
 }
+.fmt-group { margin-bottom: 28px; }
+.fmt-group h3 {
+  margin: 0 0 10px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em;
+  text-transform: uppercase; color: var(--color-text-muted);
+}
+.fmt-table { border-top: 1px solid var(--color-grey-2); }
+.fmt-row {
+  display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, 0.85fr) minmax(0, 1.8fr);
+  gap: 16px; padding: 14px 12px; border-bottom: 1px solid var(--color-grey-2);
+  transition: background-color var(--duration-base) var(--ease-default);
+}
+.fmt-row:hover { background: var(--color-accent); color: var(--color-gray-deep); }
+.fmt-row__ext { font-family: var(--font-mono); font-size: 13px; font-weight: 700; }
+.fmt-row__views { font-size: 13px; font-weight: 700; color: var(--color-dark-green); }
+.fmt-row__desc { font-size: 14px; color: var(--color-text-muted); line-height: 1.45; }
+.fmt-row:hover .fmt-row__desc { color: var(--color-dark-green); }
+
+/* Features & Shortcuts cards */
+.feat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 36px; }
+.feat-card { background: var(--color-cream); border: 1px solid var(--color-grey-2); border-radius: var(--radius-lg); padding: 22px 24px; }
+.feat-card h3 { margin: 0 0 8px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }
+.feat-card p { margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-text-muted); }
+
+.shortcut-table { width: 100%; border-collapse: collapse; background: var(--color-cream); border: 1px solid var(--color-grey-2); border-radius: var(--radius-lg); overflow: hidden; }
+.shortcut-table th, .shortcut-table td { padding: 11px 16px; border-bottom: 1px solid var(--color-grey-2); text-align: left; font-size: 14px; }
+.shortcut-table th { font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--color-text-muted); }
+.shortcut-table tr:last-child td { border-bottom: 0; }
+
+/* Band 5: File Managers, Sandbox, Install, Changelog & License */
+.fm-list { border-top: 1px solid var(--color-grey-2); margin-bottom: clamp(48px, 6vw, 80px); }
 .fm-row {
-  display: grid;
-  grid-template-columns: minmax(170px, 1.1fr) minmax(160px, 1fr) minmax(0, 1.4fr);
-  gap: 16px;
-  align-items: center;
-  padding: 16px 14px;
-  border-bottom: 1px solid var(--color-grey-2);
-  transition:
-    background-color var(--duration-base) var(--ease-default),
-    color var(--duration-base) var(--ease-default);
+  display: grid; grid-template-columns: minmax(170px, 1.1fr) minmax(160px, 1fr) minmax(0, 1.4fr);
+  gap: 16px; align-items: center; padding: 14px 12px; border-bottom: 1px solid var(--color-grey-2);
+  transition: background-color var(--duration-base) var(--ease-default);
 }
-.fm-row--head {
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
-  padding-block: 12px;
-}
-.fm-row:not(.fm-row--head):hover {
-  background: var(--color-accent);
-  color: var(--color-gray-deep);
-}
-.fm-row__name {
-  font-size: 17px;
-  font-weight: 800;
-  letter-spacing: -0.02em;
-}
-.fm-row__key {
-  font-family: var(--font-mono);
-  font-size: 13px;
-  font-weight: 700;
-}
-.fm-row__menu {
-  font-size: 14px;
-  color: var(--color-text-muted);
-}
-.fm-row:not(.fm-row--head):hover .fm-row__menu {
-  color: var(--color-dark-green);
-}
+.fm-row--head { font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); }
+.fm-row:not(.fm-row--head):hover { background: var(--color-accent); color: var(--color-gray-deep); }
+.fm-row__name { font-size: 16px; font-weight: 800; }
+.fm-row__key { font-family: var(--font-mono); font-size: 13px; font-weight: 700; }
+.fm-row__menu { font-size: 14px; color: var(--color-text-muted); }
+.fm-row:not(.fm-row--head):hover .fm-row__menu { color: var(--color-dark-green); }
 
-/* Asymmetric 2-col split: Sandbox Pipeline + Install */
-.split-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-  gap: clamp(24px, 4vw, 48px);
-  align-items: start;
-}
-.panel {
-  border-radius: var(--radius-xl);
-  padding: clamp(24px, 3vw, 36px);
-}
-.panel--cream {
-  background: var(--color-cream);
-  border: 1px solid var(--color-grey-2);
-}
-.panel--dark {
-  background: var(--color-dark-green);
-  color: var(--color-bg-canvas);
-}
-.panel h3 {
-  margin: 0 0 10px;
-  font-size: clamp(24px, 2.6vw, 34px);
-  font-weight: 800;
-  line-height: 1;
-  letter-spacing: -0.03em;
-}
-.panel__intro {
-  margin: 0 0 24px;
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--color-text-muted);
-}
-.panel--dark .panel__intro {
-  color: var(--color-text-inverse);
-}
-
-/* Ordered sandbox sequence */
-.steps {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 14px;
-}
-.steps li {
-  display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
-  gap: 14px;
-  align-items: start;
-  padding-top: 14px;
-  border-top: 1px solid var(--color-grey-2);
-}
+.split-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(20px, 3.5vw, 40px); align-items: start; margin-bottom: 40px; }
+.panel { border-radius: var(--radius-xl); padding: clamp(24px, 3vw, 34px); }
+.panel--cream { background: var(--color-cream); border: 1px solid var(--color-grey-2); }
+.panel--dark { background: var(--color-dark-green); color: var(--color-bg-canvas); }
+.panel h3 { margin: 0 0 10px; font-size: clamp(24px, 2.5vw, 32px); font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; }
+.panel__intro { margin: 0 0 20px; font-size: 15px; line-height: 1.5; color: var(--color-text-muted); }
+.panel--dark .panel__intro { color: var(--color-text-inverse); }
+.steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.steps li { display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 14px; align-items: start; padding-top: 14px; border-top: 1px solid var(--color-grey-2); }
 .steps li:first-child { padding-top: 0; border-top: 0; }
-.steps__num {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  border-radius: var(--radius-full);
-  background: var(--color-dark-green);
-  color: var(--color-accent);
-  font-size: 13px;
-  font-weight: 800;
-}
-.steps strong {
-  display: block;
-  font-size: 15px;
-  font-weight: 800;
-  margin-bottom: 3px;
-}
-.steps p {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--color-text-muted);
-}
+.steps__num { width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--radius-full); background: var(--color-dark-green); color: var(--color-accent); font-size: 13px; font-weight: 800; }
+.steps strong { display: block; font-size: 15px; font-weight: 800; margin-bottom: 3px; }
+.steps p { margin: 0; font-size: 14px; line-height: 1.45; color: var(--color-text-muted); }
 
-/* Code snippet & copy button */
-.code-block {
-  position: relative;
-  background: var(--color-gray-deep);
-  border: 1px solid rgba(221, 225, 210, 0.16);
-  border-radius: var(--radius-lg);
-  padding: 18px 18px 18px 20px;
-  margin-bottom: 18px;
-}
-.code-block pre {
-  margin: 0;
-  overflow-x: auto;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.65;
-  color: var(--color-bg-canvas);
-}
-.code-block .cmd-prompt {
-  color: var(--color-accent);
-  user-select: none;
-}
+.code-block { position: relative; background: var(--color-gray-deep); border: 1px solid rgba(221, 225, 210, 0.16); border-radius: var(--radius-lg); padding: 16px 18px; margin-bottom: 16px; }
+.code-block pre { margin: 0; overflow-x: auto; font-family: var(--font-mono); font-size: 13px; line-height: 1.65; color: var(--color-bg-canvas); }
+.code-block .cmd-prompt { color: var(--color-accent); user-select: none; }
 .copy-btn {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: var(--radius-md);
-  background: var(--color-accent);
-  color: var(--color-dark-green);
-  border: 0;
-  font-size: 12px;
-  font-weight: 800;
+  position: absolute; top: 10px; right: 10px; min-height: 34px; padding: 0 12px;
+  border-radius: var(--radius-md); background: var(--color-accent); color: var(--color-dark-green);
+  border: 0; font-size: 12px; font-weight: 800;
 }
-.copy-btn:hover {
-  background: var(--color-bg-canvas);
-}
-.pkg-badges {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 16px 0 22px;
-}
-.pkg-badge {
-  padding: 6px 12px;
-  border-radius: var(--radius-full);
-  background: var(--color-bg-surface);
-  color: var(--color-bg-canvas);
-  font-size: 12px;
-  font-weight: 700;
-}
-.panel__foot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
+.copy-btn:hover { background: var(--color-bg-canvas); }
+.pkg-badges { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 20px; }
+.pkg-badge { padding: 6px 12px; border-radius: var(--radius-full); background: var(--color-bg-surface); color: var(--color-bg-canvas); font-size: 12px; font-weight: 700; }
 
-/* ==========================================================================
-   BAND 5 — FOOTER (#111112 dark closing band)
-   ========================================================================== */
-.site-footer {
-  background: var(--color-gray-deep);
-  color: var(--color-bg-canvas);
-  padding-block: clamp(56px, 8vw, 96px) clamp(32px, 4vw, 48px);
-}
-.footer__hero {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 24px;
-  padding-bottom: clamp(32px, 4vw, 52px);
-  border-bottom: 1px solid rgba(221, 225, 210, 0.14);
-}
-.footer__display {
-  margin: 0;
-  font-size: clamp(2.8rem, 8.5vw, 7.2rem);
-  font-weight: 800;
-  line-height: 0.88;
-  letter-spacing: -0.045em;
-  text-transform: uppercase;
-}
-.footer__display span {
-  color: var(--color-accent);
-}
-.footer__bottom {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  padding-top: 24px;
-  font-size: 14px;
-  color: var(--color-text-primary);
-}
-.footer__links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-}
-.footer__links a {
-  color: var(--color-text-inverse);
-  font-weight: 600;
-  transition: color var(--duration-base) var(--ease-default);
-}
-.footer__links a:hover {
-  color: var(--color-accent);
-}
+/* Changelog & License inside page */
+.cl-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }
+.cl-card { background: var(--color-cream); border: 1px solid var(--color-grey-2); border-radius: var(--radius-lg); padding: 20px; }
+.cl-card h4 { margin: 0 0 10px; font-size: 16px; font-weight: 800; }
+.cl-card ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--color-text-muted); }
+.license-box { background: var(--color-cream); border: 1px solid var(--color-grey-2); border-radius: var(--radius-lg); padding: 22px 24px; }
+.license-box h3 { margin: 0 0 8px; font-size: 18px; font-weight: 800; }
+.license-box p { margin: 0; font-size: 14px; line-height: 1.55; color: var(--color-text-muted); }
 
-/* ==========================================================================
-   SCROLL REVEAL (DesignMD: 750ms cubic-bezier(0.65, 0.05, 0, 1), progressive)
-   ========================================================================== */
-.reveal.is-pending {
-  opacity: 0;
-  transform: translateY(20px);
-}
-.reveal {
-  transition:
-    opacity var(--duration-slow) var(--ease-default),
-    transform var(--duration-slow) var(--ease-default);
-}
-.reveal.is-visible {
-  opacity: 1;
-  transform: translateY(0);
-}
+/* Footer */
+.site-footer { background: var(--color-gray-deep); color: var(--color-bg-canvas); padding-block: clamp(56px, 8vw, 92px) 36px; }
+.footer__hero { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; padding-bottom: 40px; border-bottom: 1px solid rgba(221, 225, 210, 0.14); }
+.footer__display { margin: 0; font-size: clamp(2.8rem, 8.5vw, 7rem); font-weight: 800; line-height: 0.88; letter-spacing: -0.045em; text-transform: uppercase; }
+.footer__display span { color: var(--color-accent); }
+.footer__bottom { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-top: 24px; font-size: 14px; color: var(--color-text-primary); }
+.footer__links { display: flex; flex-wrap: wrap; gap: 18px; }
+.footer__links a { color: var(--color-text-inverse); font-weight: 600; }
+.footer__links a:hover { color: var(--color-accent); }
 
-/* ==========================================================================
-   RESPONSIVE (DesignMD desktop-first ladder: 991px, 767px, 497px)
-   ========================================================================== */
 @media (max-width: 991px) {
-  .hero__top,
-  .section-head,
-  .split-grid {
-    grid-template-columns: minmax(0, 1fr);
-    align-items: start;
-  }
+  .hero__top, .section-head, .split-grid, .feat-grid, .cl-grid { grid-template-columns: minmax(0, 1fr); align-items: start; }
   .section-head__desc { justify-self: start; }
   .hero__media { grid-template-columns: minmax(0, 1fr); }
   .hero__stack-col { grid-template-columns: 1fr 1fr; grid-template-rows: auto; }
   .hero__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hall__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .desk { grid-template-columns: minmax(0, 1fr); }
-  .sample-list {
-    flex-direction: row;
-    max-height: none;
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding-bottom: 6px;
-  }
-  .sample-btn {
-    width: auto;
-    flex: none;
-    white-space: nowrap;
-  }
+  .sample-list { flex-direction: row; max-height: none; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; }
+  .sample-btn { width: auto; flex: none; white-space: nowrap; }
 }
-
 @media (max-width: 767px) {
   .site-nav__links { display: none; }
-  .fm-row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
+  .fm-row, .fmt-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .fm-row--head { display: none; }
   .hero__stack-col { grid-template-columns: minmax(0, 1fr); }
   #filter { font-size: 16px; }
 }
-
 @media (max-width: 497px) {
-  .hero__facts { grid-template-columns: minmax(0, 1fr); }
-  .hall__grid { grid-template-columns: minmax(0, 1fr); }
+  .hero__facts, .hall__grid { grid-template-columns: minmax(0, 1fr); }
   .site-nav .btn--outline { display: none; }
-  .btn { padding: 0 14px; }
 }
-
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-  .reveal { opacity: 1; transform: none; }
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 </style>
 </head>
 <body>
-<a class="skip-link" href="#studio">Skip to interactive preview</a>
+<a class="skip-link" href="#studio">Skip to interactive studio</a>
 
 <header class="site-nav" id="topNav">
   <div class="container site-nav__inner">
@@ -1254,19 +445,21 @@ button { font: inherit; color: inherit; cursor: pointer; }
     </a>
     <nav class="site-nav__links" aria-label="Primary navigation">
       <a class="nav-link" href="#studio">Live Studio</a>
-      <a class="nav-link" href="#gallery">Hall of Formats</a>
-      <a class="nav-link" href="#integrations">File Managers</a>
+      <a class="nav-link" href="#formats">Formats</a>
+      <a class="nav-link" href="#features">Features</a>
       <a class="nav-link" href="#install">Install</a>
+      <a class="nav-link" href="#changelog">Changelog</a>
     </nav>
     <div class="site-nav__actions">
-      <a class="btn btn--outline btn--pill" href="https://github.com/deathrashed/QuickView">GitHub</a>
+      <a class="btn btn--outline btn--pill" href="demo-linjal.html">Workbench</a>
+      <a class="btn btn--outline btn--pill" href="https://github.com/deathrashed/QuickView" target="_blank" rel="noopener">GitHub</a>
       <a class="btn btn--primary" href="#install">Install on Linux</a>
     </div>
   </div>
 </header>
 
 <main id="top">
-  <!-- BAND 1: LIGHT CANVAS HERO -->
+  <!-- BAND 1: LIGHT HERO -->
   <section class="hero band--light">
     <div class="container">
       <div class="hero__top">
@@ -1276,117 +469,92 @@ button { font: inherit; color: inherit; cursor: pointer; }
         </h1>
         <div class="hero__aside">
           <p class="hero__lead">
-            Instant, sandboxed file previews for KDE Plasma and Linux file managers. Inspect routes, 3D meshes, diffs, waterfalls, variable fonts, code and audio without launching a heavy app.
+            Instant, sandboxed file previews for KDE Plasma and Linux file managers. Inspect routes, 3D meshes, Sunburst folders, SQLite databases, Jupyter notebooks, diffs, fonts, code and audio without leaving your files.
           </p>
           <div class="hero__ctas">
-            <a class="btn btn--primary" href="#studio">Explore 24 Previews</a>
-            <a class="btn btn--outline" href="https://github.com/deathrashed/QuickView#features">View Format Guide</a>
+            <a class="btn btn--primary" href="#studio">Explore 36 Previews</a>
+            <a class="btn btn--outline" href="#formats">Browse All Formats</a>
           </div>
         </div>
       </div>
 
-      <div class="hero__stage reveal">
-        <div class="hero__stage-bar">
-          <span class="hero__stage-title">
-            <span class="hero__stage-dot" aria-hidden="true"></span>
-            Real Linux captures — Wayland &amp; X11 · PySide6 + Bubblewrap
-          </span>
-          <div class="hero__stage-pills">
-            <span class="pill pill--lime">24 Interactive Samples</span>
-            <span class="pill pill--dark">19 Before / After Pairs</span>
-          </div>
-        </div>
-        <div class="hero__media">
-          <a class="hero__frame" href="#ridge" data-jump="ridge" aria-label="Open Ridge.gpx route preview in the studio">
-            <img src="../resources/documentation/screenshots/demo-ridge.png" alt="Quick View displaying a GPX trail route map and elevation profile">
-            <span class="hero__frame-caption">Ridge.gpx · Route &amp; Elevation</span>
+      <div class="hero__media">
+        <a class="hero__frame" href="#sunburst" data-jump="sunburst">
+          <img src="../resources/documentation/screenshots/body/demo-sunburst.png" alt="Quick View Radial Sunburst folder storage breakdown">
+          <span class="hero__frame-caption"><span>Fieldwork · Radial &amp; Linear Sunburst</span><span>Compare →</span></span>
+        </a>
+        <div class="hero__stack-col">
+          <a class="hero__frame" href="#orbit" data-jump="orbit">
+            <img src="../resources/documentation/screenshots/body/demo-orbit.png" alt="Quick View shaded 3D glTF model preview">
+            <span class="hero__frame-caption"><span>Orbit.glb · Interactive 3D Mesh</span><span>Compare →</span></span>
           </a>
-          <div class="hero__stack-col">
-            <a class="hero__frame" href="#orbit" data-jump="orbit" aria-label="Open Orbit.glb 3D mesh preview in the studio">
-              <img src="../resources/documentation/screenshots/demo-orbit.png" alt="Quick View rendering a shaded 3D glTF mesh with material inspection">
-              <span class="hero__frame-caption">Orbit.glb · 3D Mesh</span>
-            </a>
-            <a class="hero__frame" href="#patch" data-jump="patch" aria-label="Open Trail.patch side-by-side diff in the studio">
-              <img src="../resources/documentation/screenshots/demo-patch.png" alt="Quick View showing a side-by-side unified diff with line numbers">
-              <span class="hero__frame-caption">Trail.patch · Side-by-Side Diff</span>
-            </a>
-          </div>
+          <a class="hero__frame" href="#light" data-jump="light">
+            <img src="../resources/documentation/screenshots/body/demo-light.png" alt="Quick View Light Breeze unified diff with red and green row tints">
+            <span class="hero__frame-caption"><span>Trail.patch · Light &amp; Dark Themes</span><span>Compare →</span></span>
+          </a>
         </div>
       </div>
 
-      <div class="hero__facts reveal">
-        <div class="fact">
-          <div class="fact__value">&lt; 1 ms</div>
-          <div class="fact__label">Rust IPC handoff to the running preview daemon</div>
-        </div>
-        <div class="fact">
-          <div class="fact__value">8 File Managers</div>
-          <div class="fact__label">Dolphin, Nautilus, Nemo, Thunar, PCManFM, Caja, COSMIC, Pantheon</div>
-        </div>
-        <div class="fact">
-          <div class="fact__value">Bubblewrap</div>
-          <div class="fact__label">Network-isolated worker processes decode untrusted files</div>
-        </div>
-        <div class="fact">
-          <div class="fact__value">GPL-3.0</div>
-          <div class="fact__label">Local-first, offline previews with zero telemetry</div>
-        </div>
+      <div class="hero__facts">
+        <div class="fact"><div class="fact__value">36 Captures</div><div class="fact__label">Real offscreen Qt renders with 28 live view comparisons</div></div>
+        <div class="fact"><div class="fact__value">&lt; 1 ms IPC</div><div class="fact__label">Rust client hands file paths to the warm user daemon</div></div>
+        <div class="fact"><div class="fact__value">Bubblewrap</div><div class="fact__label">Network-isolated worker processes decode untrusted files</div></div>
+        <div class="fact"><div class="fact__value">8 File Managers</div><div class="fact__label">Dolphin, Nautilus, Nemo, Thunar, PCManFM, Caja, COSMIC, Pantheon</div></div>
       </div>
     </div>
   </section>
 
-  <!-- BAND 2: DEEP OLIVE EDITORIAL MANIFESTO -->
+  <!-- BAND 2: DEEP OLIVE MANIFESTO -->
   <section class="manifesto band--olive" data-nav-dark="true">
-    <div class="container container--mid reveal">
+    <div class="container container--mid">
       <div class="manifesto__mark">
         <img src="../resources/icons/quickview.png" alt="">
-        <span class="manifesto__caption">Linux Quick Look · Built for speed</span>
+        <span class="manifesto__caption">Linux Quick Look · Wayland &amp; X11</span>
       </div>
       <h2 class="manifesto__statement">
         <span class="accent-serif">Instant</span> previews,
         built for <span class="accent-serif">depth</span>.
-        Inspect code, folders, <span class="accent-serif">3D meshes</span>,
-        audio and docs without leaving your file manager.
+        Inspect code, <span class="accent-serif">3D meshes</span>,
+        databases, folders and docs without launching a heavy app.
       </h2>
       <p class="manifesto__sub">
-        Select a file, tap Space, compare views, edit inline, or step through a whole folder with your arrow keys. Every parser runs off the UI thread and untrusted decoders stay inside bubblewrap.
+        Select a file, tap Space, compare views, edit inline or step through an entire folder with your arrow keys. Every parser runs off the UI thread and untrusted decoders stay inside bubblewrap.
       </p>
     </div>
   </section>
 
-  <!-- BAND 3: DARK INTERACTIVE STUDIO & HALL OF FORMATS -->
+  <!-- BAND 3: DARK INTERACTIVE STUDIO + HALL OF 36 PREVIEWS -->
   <section class="studio band--dark" id="studio" data-nav-dark="true">
     <div class="container">
-      <div class="section-head reveal">
-        <h2 class="section-head__title">
-          Live Preview
-          <span class="serif-sub">Interactive Studio</span>
-        </h2>
+      <div class="section-head">
+        <h2 class="section-head__title">Live Preview<span class="serif-sub">Interactive Studio</span></h2>
         <p class="section-head__desc">
-          Pick any of the 24 real captures below and drag the divider to compare two views of the same file. Press <kbd>Space</kbd> to toggle the window and <kbd>↑</kbd> / <kbd>↓</kbd> to browse files.
+          Pick any of the 36 real captures and drag the divider to compare views. Switch between pure <strong>Preview Content</strong> and <strong>Full Window</strong> at any time.
         </p>
       </div>
 
       <div class="filter-strip">
         <div class="cat-pills" role="group" aria-label="Filter samples by category">
-          <button type="button" class="cat-pill" data-cat="all" aria-pressed="true">All 24</button>
-          <button type="button" class="cat-pill" data-cat="code" aria-pressed="false">Code &amp; Data</button>
+          <button type="button" class="cat-pill" data-cat="all" aria-pressed="true">All 36</button>
+          <button type="button" class="cat-pill" data-cat="code" aria-pressed="false">Code &amp; DB</button>
           <button type="button" class="cat-pill" data-cat="folders" aria-pressed="false">Folders &amp; Maps</button>
           <button type="button" class="cat-pill" data-cat="images" aria-pressed="false">3D &amp; Visuals</button>
-          <button type="button" class="cat-pill" data-cat="documents" aria-pressed="false">Docs &amp; Fonts</button>
-          <button type="button" class="cat-pill" data-cat="media" aria-pressed="false">Audio &amp; Subtitles</button>
+          <button type="button" class="cat-pill" data-cat="documents" aria-pressed="false">Docs &amp; Cards</button>
+          <button type="button" class="cat-pill" data-cat="media" aria-pressed="false">Audio &amp; Media</button>
         </div>
-        <span class="studio__status">Showing <strong id="visibleSummary">24</strong> real Quick View captures</span>
+        <div class="studio__right-tools">
+          <div class="frame-toggle" role="group" aria-label="Capture framing" id="frameSeg">
+            <button type="button" data-framing="body" aria-pressed="true">Preview Content</button>
+            <button type="button" data-framing="full" aria-pressed="false">Full Window</button>
+          </div>
+        </div>
       </div>
 
       <div class="desk">
         <aside class="desk__sidebar">
-          <div class="desk__sidebar-head">
-            <span>Sample Files</span>
-            <span id="count" aria-live="polite">24</span>
-          </div>
-          <input type="search" id="filter" placeholder="Find a file or format (gpx, har, glb…)" aria-label="Find a file or format">
-          <p id="empty" hidden>No matches. Clear the search or choose All 24.</p>
+          <div class="desk__sidebar-head"><span>Sample Files</span><span id="count" aria-live="polite">36</span></div>
+          <input type="search" id="filter" placeholder="Find a file or format (sqlite, ics, glb…)" aria-label="Find a file or format">
+          <p id="empty" hidden style="font-size:13px;color:var(--color-text-primary);margin:6px 4px">No matches. Clear search or pick All 36.</p>
           <nav class="sample-list" id="sampleNav" aria-label="Sample files"></nav>
           <div class="desk__controls">
             <span>↑ ↓ Browse files</span>
@@ -1395,10 +563,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
         </aside>
 
         <figure class="desk__stage" id="preview">
-          <div class="labels">
-            <span id="left"></span>
-            <strong id="right"></strong>
-          </div>
+          <div class="labels"><span id="left"></span><strong id="right"></strong></div>
           <div class="pane">
             <div id="photos"></div>
             <input type="range" min="0" max="100" value="36" aria-label="Compare views">
@@ -1417,136 +582,123 @@ button { font: inherit; color: inherit; cursor: pointer; }
         </div>
       </div>
 
-      <!-- HALL OF FORMATS (4-col dark grid inspired by Helmets Hall of Fame) -->
       <div class="hall" id="gallery">
-        <div class="section-head reveal">
-          <h2 class="section-head__title">
-            Formats
-            <span class="serif-sub">Hall of Previews</span>
-          </h2>
-          <p class="section-head__desc">
-            Every tile is a live capture from Quick View. Click any card to load it directly into the comparison studio above.
-          </p>
+        <div class="section-head">
+          <h2 class="section-head__title">Formats<span class="serif-sub">Hall of Previews</span></h2>
+          <p class="section-head__desc">Click any capture to load it directly into the live comparison studio above.</p>
         </div>
-        <div class="hall__grid reveal" id="hallGrid"></div>
+        <div class="hall__grid" id="hallGrid"></div>
       </div>
     </div>
   </section>
 
-  <!-- BAND 4: LIGHT CANVAS — FILE MANAGERS, SANDBOX & INSTALL -->
-  <section class="details band--light" id="integrations">
+  <!-- BAND 4: IN-SITE SEARCHABLE FORMAT GUIDE & FEATURES -->
+  <section class="docs-band band--light" id="formats">
     <div class="container">
-      <div class="section-head reveal">
-        <h2 class="section-head__title">
-          File Managers
-          <span class="serif-sub">&amp; Shortcuts</span>
-        </h2>
-        <p class="section-head__desc">
-          Pick Space, Ctrl+Shift+Space, or context menus during setup. Dolphin integration keeps your selection and preview moving together as you browse with arrow keys.
-        </p>
+      <div class="section-head">
+        <h2 class="section-head__title">All Formats<span class="serif-sub">Format Reference</span></h2>
+        <p class="section-head__desc">Search any extension or capability right here — folders, code, databases, office documents, books, mail/calendar cards, 3D meshes, audio, video and binaries.</p>
       </div>
+      <div class="fmt-toolbar">
+        <input type="search" class="fmt-search" id="fmtSearch" placeholder="Search extensions or features (.sqlite, .ipynb, .ics, OCR…)" aria-label="Search supported formats">
+        <a class="btn btn--outline btn--pill" href="#studio">Back to Live Studio</a>
+      </div>
+      <div id="fmtContainer"><section class="fmt-group" data-group="folders, archives &amp; disk images"><h3>Folders, Archives &amp; Disk Images</h3><div class="fmt-table"><div class="fmt-row" data-search="folders, archives &amp; disk images folder &amp; git repository grid, list, tree, treemap, sunburst (radial/linear), filmstrip, repository recursive folder size &amp; item totals, kind/age/type sidebar filters, 12-week activity grid, sha-256 duplicate finder, copy tree, export listing (csv/md), git status/blame/history/branches/actions."><div class="fmt-row__ext">Folder &amp; Git Repository</div><div class="fmt-row__views">Grid, List, Tree, Treemap, Sunburst (Radial/Linear), Filmstrip, Repository</div><div class="fmt-row__desc">Recursive folder size &amp; item totals, Kind/Age/Type sidebar filters, 12-week activity grid, SHA-256 duplicate finder, Copy Tree, Export Listing (CSV/MD), Git status/blame/history/branches/actions.</div></div><div class="fmt-row" data-search="folders, archives &amp; disk images .zip .rar .7z .tar .tgz .tbz .txz .gz .bz2 .xz tree, flat list built-in zip/tar readers, expansion-ratio warnings, top-5 largest files, enter to preview members privately, backspace to return."><div class="fmt-row__ext">.zip .rar .7z .tar .tgz .tbz .txz .gz .bz2 .xz</div><div class="fmt-row__views">Tree, Flat List</div><div class="fmt-row__desc">Built-in ZIP/TAR readers, expansion-ratio warnings, top-5 largest files, Enter to preview members privately, Backspace to return.</div></div><div class="fmt-row" data-search="folders, archives &amp; disk images .jar .war .apk .aab .ipa tree, flat list browse package entries and preview bundled resources safely."><div class="fmt-row__ext">.jar .war .apk .aab .ipa</div><div class="fmt-row__views">Tree, Flat List</div><div class="fmt-row__desc">Browse package entries and preview bundled resources safely.</div></div><div class="fmt-row" data-search="folders, archives &amp; disk images .iso .dmg .img .vhd .vhdx .vdi .vmdk .qcow2 tree, flat list browse disk image contents without mounting when archive tools are installed."><div class="fmt-row__ext">.iso .dmg .img .vhd .vhdx .vdi .vmdk .qcow2</div><div class="fmt-row__views">Tree, Flat List</div><div class="fmt-row__desc">Browse disk image contents without mounting when archive tools are installed.</div></div><div class="fmt-row" data-search="folders, archives &amp; disk images .deb .rpm .appimage .flatpak .app package details / contents inspect package metadata, type 2 appimage icons/contents (unsquashfs) and apple .app bundles."><div class="fmt-row__ext">.deb .rpm .AppImage .flatpak .app</div><div class="fmt-row__views">Package Details / Contents</div><div class="fmt-row__desc">Inspect package metadata, Type 2 AppImage icons/contents (unsquashfs) and Apple .app bundles.</div></div></div></section>
+<section class="fmt-group" data-group="code, notes &amp; web pages"><h3>Code, Notes &amp; Web Pages</h3><div class="fmt-table"><div class="fmt-row" data-search="code, notes &amp; web pages .md .markdown .textpack .textbundle .canvas .mermaid formatted, source, outline, graph tables, alerts, task lists, local images, rich notes wikilinks/backlinks/callouts, obsidian canvas &amp; optional mermaid/katex."><div class="fmt-row__ext">.md .markdown .textpack .textbundle .canvas .mermaid</div><div class="fmt-row__views">Formatted, Source, Outline, Graph</div><div class="fmt-row__desc">Tables, alerts, task lists, local images, Rich Notes wikilinks/backlinks/callouts, Obsidian Canvas &amp; optional Mermaid/KaTeX.</div></div><div class="fmt-row" data-search="code, notes &amp; web pages .html .htm rendered, source qt webengine render with javascript &amp; plugins disabled and network blocked, sharing the standard header, tabs &amp; sidebar."><div class="fmt-row__ext">.html .htm</div><div class="fmt-row__views">Rendered, Source</div><div class="fmt-row__desc">Qt WebEngine render with JavaScript &amp; plugins disabled and network blocked, sharing the standard header, tabs &amp; sidebar.</div></div><div class="fmt-row" data-search="code, notes &amp; web pages .py .js .ts .rs .go .sh .bash .c .cpp .java .kt .sql .rb .php .lua … formatted, source, structure, edit inline pygments or shiki (vs code themes), light-theme auto-switch, symbol outline, code/comment/blank bars, minimap, format code, run script."><div class="fmt-row__ext">.py .js .ts .rs .go .sh .bash .c .cpp .java .kt .sql .rb .php .lua …</div><div class="fmt-row__views">Formatted, Source, Structure, Edit Inline</div><div class="fmt-row__desc">Pygments or Shiki (VS Code themes), light-theme auto-switch, symbol outline, code/comment/blank bars, Minimap, Format Code, Run Script.</div></div><div class="fmt-row" data-search="code, notes &amp; web pages .diff .patch changes, source side-by-side unified diff with synced line numbers and red/green row tints in both light and dark themes (up to 1,000 rows)."><div class="fmt-row__ext">.diff .patch</div><div class="fmt-row__views">Changes, Source</div><div class="fmt-row__desc">Side-by-side unified diff with synced line numbers and red/green row tints in both light and dark themes (up to 1,000 rows).</div></div><div class="fmt-row" data-search="code, notes &amp; web pages .rst .tex .crash .ips preview / details, source safe docutils rst, pylatexenc latex math reading without running tex, and apple crash report thread frames."><div class="fmt-row__ext">.rst .tex .crash .ips</div><div class="fmt-row__views">Preview / Details, Source</div><div class="fmt-row__desc">Safe Docutils RST, pylatexenc LaTeX math reading without running TeX, and Apple crash report thread frames.</div></div><div class="fmt-row" data-search="code, notes &amp; web pages .log .env .ini .cfg .toml .xml .desktop .service structured / highlighted / source log severity filters &amp; density bars, masked .env secret tables with copy actions, configuration outlines."><div class="fmt-row__ext">.log .env .ini .cfg .toml .xml .desktop .service</div><div class="fmt-row__views">Structured / Highlighted / Source</div><div class="fmt-row__desc">Log severity filters &amp; density bars, masked .env secret tables with copy actions, configuration outlines.</div></div></div></section>
+<section class="fmt-group" data-group="tables, databases &amp; structured data"><h3>Tables, Databases &amp; Structured Data</h3><div class="fmt-table"><div class="fmt-row" data-search="tables, databases &amp; structured data .csv .tsv .tab .psv table, source column type chips, ranges, frequent values, inline histograms &amp; sparklines, row filtering, json export."><div class="fmt-row__ext">.csv .tsv .tab .psv</div><div class="fmt-row__views">Table, Source</div><div class="fmt-row__desc">Column type chips, ranges, frequent values, inline histograms &amp; sparklines, row filtering, JSON export.</div></div><div class="fmt-row" data-search="tables, databases &amp; structured data .sqlite .sqlite3 .db .db3 .parquet data (rows on page), schema read-only sqlite snapshot (up to 64 mib, 200 tables, paginated 100 rows on page) with indexes &amp; foreign keys; parquet via duckdb."><div class="fmt-row__ext">.sqlite .sqlite3 .db .db3 .parquet</div><div class="fmt-row__views">Data (Rows on Page), Schema</div><div class="fmt-row__desc">Read-only SQLite snapshot (up to 64 MiB, 200 tables, paginated 100 rows on page) with indexes &amp; foreign keys; Parquet via DuckDB.</div></div><div class="fmt-row" data-search="tables, databases &amp; structured data .json .json5 .jsonc .jsonl .ndjson .yaml .yml .plist tree, source, compose typed json/json5/jsonl/toml/plist tree navigation, copy field paths, docker compose service summaries."><div class="fmt-row__ext">.json .json5 .jsonc .jsonl .ndjson .yaml .yml .plist</div><div class="fmt-row__views">Tree, Source, Compose</div><div class="fmt-row__desc">Typed JSON/JSON5/JSONL/TOML/plist tree navigation, copy field paths, Docker Compose service summaries.</div></div><div class="fmt-row" data-search="tables, databases &amp; structured data .ipynb notebook shaded code cells, markdown headings and saved outputs without executing code or loading remote embeds."><div class="fmt-row__ext">.ipynb</div><div class="fmt-row__views">Notebook</div><div class="fmt-row__desc">Shaded code cells, Markdown headings and saved outputs without executing code or loading remote embeds.</div></div><div class="fmt-row" data-search="tables, databases &amp; structured data .gpx .kml .kmz .tcx .geojson route / map, details, source offline route drawing with waypoints, linked elevation slider, ascent/descent profile and geojson geometry tree."><div class="fmt-row__ext">.gpx .kml .kmz .tcx .geojson</div><div class="fmt-row__views">Route / Map, Details, Source</div><div class="fmt-row__desc">Offline route drawing with waypoints, linked elevation slider, ascent/descent profile and GeoJSON geometry tree.</div></div><div class="fmt-row" data-search="tables, databases &amp; structured data .har waterfall, tree, source request timing waterfall (up to 1,000 entries) with query strings &amp; credentials stripped from waterfall."><div class="fmt-row__ext">.har</div><div class="fmt-row__views">Waterfall, Tree, Source</div><div class="fmt-row__desc">Request timing waterfall (up to 1,000 entries) with query strings &amp; credentials stripped from waterfall.</div></div><div class="fmt-row" data-search="tables, databases &amp; structured data .npy .npz .gguf .safetensors formatted, source (hex) numpy shapes/dtypes without unpickling objects; gguf v2/v3 &amp; safetensors headers safely inspected."><div class="fmt-row__ext">.npy .npz .gguf .safetensors</div><div class="fmt-row__views">Formatted, Source (Hex)</div><div class="fmt-row__desc">NumPy shapes/dtypes without unpickling objects; GGUF v2/v3 &amp; Safetensors headers safely inspected.</div></div></div></section>
+<section class="fmt-group" data-group="documents, spreadsheets, books &amp; cards"><h3>Documents, Spreadsheets, Books &amp; Cards</h3><div class="fmt-table"><div class="fmt-row" data-search="documents, spreadsheets, books &amp; cards .pdf .ai (pdf-compatible) pages, grid, text, details, ocr progressive multi-page view, ctrl+f, bookmarks, fonts/annotations, png page export, poppler text &amp; tesseract ocr."><div class="fmt-row__ext">.pdf .ai (PDF-compatible)</div><div class="fmt-row__views">Pages, Grid, Text, Details, OCR</div><div class="fmt-row__desc">Progressive multi-page view, Ctrl+F, bookmarks, fonts/annotations, PNG page export, Poppler text &amp; Tesseract OCR.</div></div><div class="fmt-row" data-search="documents, spreadsheets, books &amp; cards .docx .odt .doc .rtf pages, outline, text built-in layout, libreoffice or wordcraft rendering with heading navigation."><div class="fmt-row__ext">.docx .odt .doc .rtf</div><div class="fmt-row__views">Pages, Outline, Text</div><div class="fmt-row__desc">Built-in layout, LibreOffice or WordCraft rendering with heading navigation.</div></div><div class="fmt-row" data-search="documents, spreadsheets, books &amp; cards .xlsx .xlsm .ods .xls .xlsb table, formatted, formulas, charts multi-sheet tabs, sparse cell preservation, formulas &amp; chart ranges with gridcraft/libreoffice."><div class="fmt-row__ext">.xlsx .xlsm .ods .xls .xlsb</div><div class="fmt-row__views">Table, Formatted, Formulas, Charts</div><div class="fmt-row__desc">Multi-sheet tabs, sparse cell preservation, formulas &amp; chart ranges with GridCraft/LibreOffice.</div></div><div class="fmt-row" data-search="documents, spreadsheets, books &amp; cards .pptx .ppsx .ppt .odp slides, grid, notes slide thumbnails, full-size deck reading and speaker notes."><div class="fmt-row__ext">.pptx .ppsx .ppt .odp</div><div class="fmt-row__views">Slides, Grid, Notes</div><div class="fmt-row__desc">Slide thumbnails, full-size deck reading and speaker notes.</div></div><div class="fmt-row" data-search="documents, spreadsheets, books &amp; cards .epub .fb2 .mobi .azw3 .cbz .cbr .djvu .ps .eps book / comic pages, chapters paginated reading with chapter sidebar, file sidebar, search and reading themes."><div class="fmt-row__ext">.epub .fb2 .mobi .azw3 .cbz .cbr .djvu .ps .eps</div><div class="fmt-row__views">Book / Comic Pages, Chapters</div><div class="fmt-row__desc">Paginated reading with chapter sidebar, file sidebar, search and reading themes.</div></div><div class="fmt-row" data-search="documents, spreadsheets, books &amp; cards .eml .mbox .ics .vcf .vcard message / event / contact, source type-specific sidebar hero cards (dated tile for events, round initials for people) with one-click copy &amp; mailto actions."><div class="fmt-row__ext">.eml .mbox .ics .vcf .vcard</div><div class="fmt-row__views">Message / Event / Contact, Source</div><div class="fmt-row__desc">Type-specific sidebar hero cards (dated tile for events, round initials for people) with one-click copy &amp; mailto actions.</div></div></div></section>
+<section class="fmt-group" data-group="images, 3d, fonts &amp; creative projects"><h3>Images, 3D, Fonts &amp; Creative Projects</h3><div class="fmt-table"><div class="fmt-row" data-search="images, 3d, fonts &amp; creative projects .png .jpg .webp .avif .gif .ico .tif .bmp .qoi image, histogram, exif, channels zoom, pixel sampler, proportional palette swatches, checkerboard toggle, largest .ico frame, rotate/flip/crop/adjust/export as."><div class="fmt-row__ext">.png .jpg .webp .avif .gif .ico .tif .bmp .qoi</div><div class="fmt-row__views">Image, Histogram, EXIF, Channels</div><div class="fmt-row__desc">Zoom, pixel sampler, proportional palette swatches, Checkerboard toggle, largest .ico frame, rotate/flip/crop/adjust/Export As.</div></div><div class="fmt-row" data-search="images, 3d, fonts &amp; creative projects .svg image, layers, source interactive multi-layer selection (ctrl/shift-click), copy selected artwork, export png or inspect highlighted xml."><div class="fmt-row__ext">.svg</div><div class="fmt-row__views">Image, Layers, Source</div><div class="fmt-row__desc">Interactive multi-layer selection (Ctrl/Shift-click), copy selected artwork, export PNG or inspect highlighted XML.</div></div><div class="fmt-row" data-search="images, 3d, fonts &amp; creative projects .arw .cr2 .cr3 .dng .nef .orf .raf .rw2 .x3f developed / embedded, exif compare raw photo renderings against embedded camera previews."><div class="fmt-row__ext">.arw .cr2 .cr3 .dng .nef .orf .raf .rw2 .x3f</div><div class="fmt-row__views">Developed / Embedded, EXIF</div><div class="fmt-row__desc">Compare RAW photo renderings against embedded camera previews.</div></div><div class="fmt-row" data-search="images, 3d, fonts &amp; creative projects .psd .psb .kra .ora .sketch .procreate .dwf .dwg composite / package details flattened artwork, sketch page/layer counts, procreate layer opacity records, dwf sheets &amp; optional artcraft readers."><div class="fmt-row__ext">.psd .psb .kra .ora .sketch .procreate .dwf .dwg</div><div class="fmt-row__views">Composite / Package Details</div><div class="fmt-row__desc">Flattened artwork, Sketch page/layer counts, Procreate layer opacity records, DWF sheets &amp; optional ArtCraft readers.</div></div><div class="fmt-row" data-search="images, 3d, fonts &amp; creative projects .glb .gltf .obj .stl .fbx .3mf interactive 3d mesh drag to rotate, scroll to zoom, toggle wireframe / materials &amp; studio lighting (up to 4,000 triangles via assimp)."><div class="fmt-row__ext">.glb .gltf .obj .stl .fbx .3mf</div><div class="fmt-row__views">Interactive 3D Mesh</div><div class="fmt-row__desc">Drag to rotate, scroll to zoom, toggle Wireframe / Materials &amp; studio lighting (up to 4,000 triangles via Assimp).</div></div><div class="fmt-row" data-search="images, 3d, fonts &amp; creative projects .otf .ttf .ttc .woff .woff2 .gpl .pal .ggr specimen, characters, axes custom sample text, glyph counts, fontconfig languages, live variable font axis sliders, gimp/jasc palettes."><div class="fmt-row__ext">.otf .ttf .ttc .woff .woff2 .gpl .pal .ggr</div><div class="fmt-row__views">Specimen, Characters, Axes</div><div class="fmt-row__desc">Custom sample text, glyph counts, Fontconfig languages, live variable font axis sliders, GIMP/JASC palettes.</div></div><div class="fmt-row" data-search="images, 3d, fonts &amp; creative projects .blend .fcstd .xcf .kdenlive .kicad_pcb .drawio .musicxml .aup3 preview &amp; project details thumbnails, schematics, diagrams, musicxml pitches and audacity project levels."><div class="fmt-row__ext">.blend .fcstd .xcf .kdenlive .kicad_pcb .drawio .musicxml .aup3</div><div class="fmt-row__views">Preview &amp; Project Details</div><div class="fmt-row__desc">Thumbnails, schematics, diagrams, MusicXML pitches and Audacity project levels.</div></div></div></section>
+<section class="fmt-group" data-group="audio, video, certificates &amp; binaries"><h3>Audio, Video, Certificates &amp; Binaries</h3><div class="fmt-table"><div class="fmt-row" data-search="audio, video, certificates &amp; binaries .mp4 .mkv .webm .mov .avi .m4v play, streams, storyboard, transcript timeline frame hover, stream/subtitle picker, chapter jump, frame step, hdr details, save frame &amp; 1–15s gif export."><div class="fmt-row__ext">.mp4 .mkv .webm .mov .avi .m4v</div><div class="fmt-row__views">Play, Streams, Storyboard, Transcript</div><div class="fmt-row__desc">Timeline frame hover, stream/subtitle picker, chapter jump, frame step, HDR details, Save Frame &amp; 1–15s GIF export.</div></div><div class="fmt-row" data-search="audio, video, certificates &amp; binaries .flac .mp3 .ogg .oga .wav .opus .aac .m4a play, streams, spectrogram, lyrics seekable waveform (with quiet-track fill &amp; cover fallback icon), ffmpeg spectrogram, timed lyrics, loop/speed/mute."><div class="fmt-row__ext">.flac .mp3 .ogg .oga .wav .opus .aac .m4a</div><div class="fmt-row__views">Play, Streams, Spectrogram, Lyrics</div><div class="fmt-row__desc">Seekable waveform (with quiet-track fill &amp; cover fallback icon), FFmpeg spectrogram, timed lyrics, loop/speed/mute.</div></div><div class="fmt-row" data-search="audio, video, certificates &amp; binaries .srt .vtt .ass .ssa formatted, source scrubbable cue timeline for up to 5,000 subtitle entries alongside raw timing markup."><div class="fmt-row__ext">.srt .vtt .ass .ssa</div><div class="fmt-row__views">Formatted, Source</div><div class="fmt-row__desc">Scrubbable cue timeline for up to 5,000 subtitle entries alongside raw timing markup.</div></div><div class="fmt-row" data-search="audio, video, certificates &amp; binaries .crt .cer .der .pem · elf / .bin executables overview, hex, dependencies x.509 issuer/expiry; binary overview with icon, permissions, elf architecture, sha-256, readelf dependencies &amp; guarded run program."><div class="fmt-row__ext">.crt .cer .der .pem · ELF / .bin Executables</div><div class="fmt-row__views">Overview, Hex, Dependencies</div><div class="fmt-row__desc">X.509 issuer/expiry; binary Overview with icon, permissions, ELF architecture, SHA-256, readelf dependencies &amp; guarded Run Program.</div></div></div></section></div>
 
-      <div class="fm-list reveal" role="table" aria-label="Supported Linux file managers">
+      <div id="features" style="margin-top:clamp(56px,7vw,92px)">
+        <div class="section-head">
+          <h2 class="section-head__title">Built for Flow<span class="serif-sub">Editing, Cards &amp; Shortcuts</span></h2>
+          <p class="section-head__desc">Quick View goes beyond passive viewing: edit text inline, compare two selections, pin notes to a Plasma 6 widget and keep your hands on the keyboard.</p>
+        </div>
+        <div class="feat-grid">
+          <div class="feat-card">
+            <h3>Header Actions &amp; Sidebar Visuals</h3>
+            <p>Action buttons sit in the header beside the icon+name view switch (Checkerboard, Rotate, Adjust, Export, Run Script, guarded Run Program). Sidebars render code/comment/blank bars, CSV histograms, 12-week folder activity grids and hero cards for calendars, contacts and email.</p>
+          </div>
+          <div class="feat-card">
+            <h3>Compare Two Selections</h3>
+            <p>Select two compatible items and open Quick View: Split, Slider, Overlay and Difference modes for images, side-by-side text/JSON diffs, paired PDF pages, audio waveforms/video frames and folder diffs up to 2,000 entries per side.</p>
+          </div>
+          <div class="feat-card">
+            <h3>Inline Editing, Scratchpad &amp; Plasma Widget</h3>
+            <p>Edit supported text/code files inline with live syntax highlighting and Ctrl+S saving. Press Ctrl+N or add the optional KDE Plasma 6 panel widget to share an auto-saved Scratchpad draft and clipboard preview shortcuts.</p>
+          </div>
+          <div class="feat-card">
+            <h3>Follow System &amp; Keyboard Accessibility</h3>
+            <p>Switch effortlessly between Quick View Dark and desktop Follow System light/dark themes. Tab leaves tables in one press, every control displays a clear focus ring, and narrow windows swap cleanly between preview and sidebar.</p>
+          </div>
+        </div>
+        <table class="shortcut-table" aria-label="Keyboard shortcuts">
+          <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+          <tbody><tr><td><kbd>Space / Esc / Q</kbd></td><td>Open or close the preview window</td></tr>
+<tr><td><kbd>← / →</kbd></td><td>Browse neighbouring files in the folder</td></tr>
+<tr><td><kbd>↑ / ↓</kbd></td><td>Move as Dolphin does while following it, or navigate lists/tables</td></tr>
+<tr><td><kbd>Tab / Shift+Tab</kbd></td><td>Escape tables in one press; step top-to-bottom across controls with clear focus outlines</td></tr>
+<tr><td><kbd>Enter / Backspace</kbd></td><td>Open file or peek inside folder/archive entry; Backspace returns</td></tr>
+<tr><td><kbd>Ctrl+U</kbd></td><td>Toggle between Formatted / Rendered preview and Source view</td></tr>
+<tr><td><kbd>Ctrl+F</kbd></td><td>Search inside code, PDFs, EPUBs, folders, archives, tables or Settings</td></tr>
+<tr><td><kbd>Ctrl+K</kbd></td><td>Search actions available for the current file</td></tr>
+<tr><td><kbd>Ctrl+N</kbd></td><td>Open Scratchpad (auto-saved draft shared with Plasma 6 widget)</td></tr>
+<tr><td><kbd>Ctrl+S / Ctrl+Shift+S</kbd></td><td>Save or Save As while editing inline or in Scratchpad</td></tr>
+<tr><td><kbd>Ctrl+Shift+P / F11</kbd></td><td>Pin window above other apps / toggle fullscreen</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- BAND 5: FILE MANAGERS, SANDBOX, INSTALL, CHANGELOG & LICENSE -->
+  <section class="docs-band band--light" id="integrations" style="padding-top:0">
+    <div class="container">
+      <div class="section-head">
+        <h2 class="section-head__title">File Managers<span class="serif-sub">&amp; Shortcuts</span></h2>
+        <p class="section-head__desc">Pick Space, Ctrl+Shift+Space or context menus in setup. Follow Dolphin keeps your highlighted file and preview moving together across Icons and Details layouts.</p>
+      </div>
+      <div class="fm-list" role="table" aria-label="Supported Linux file managers">
         <div class="fm-row fm-row--head" role="row">
           <span role="columnheader">File Manager</span>
           <span role="columnheader">Shortcut</span>
           <span role="columnheader">Menu Action</span>
         </div>
-        <div class="fm-row" role="row">
-          <span class="fm-row__name" role="cell">Dolphin (KDE Plasma)</span>
-          <span class="fm-row__key" role="cell">Space / Ctrl+Shift+Space</span>
-          <span class="fm-row__menu" role="cell">Quick View + Follow Dolphin arrow-key browsing</span>
-        </div>
-        <div class="fm-row" role="row">
-          <span class="fm-row__name" role="cell">Nautilus (GNOME Files)</span>
-          <span class="fm-row__key" role="cell">Native Space</span>
-          <span class="fm-row__menu" role="cell">Scripts → Quick Look</span>
-        </div>
-        <div class="fm-row" role="row">
-          <span class="fm-row__name" role="cell">Nemo</span>
-          <span class="fm-row__key" role="cell">Native Space</span>
-          <span class="fm-row__menu" role="cell">Quick Look action</span>
-        </div>
-        <div class="fm-row" role="row">
-          <span class="fm-row__name" role="cell">Thunar</span>
-          <span class="fm-row__key" role="cell">Space / Ctrl+Shift+Space</span>
-          <span class="fm-row__menu" role="cell">Quick Look custom action</span>
-        </div>
-        <div class="fm-row" role="row">
-          <span class="fm-row__name" role="cell">PCManFM &amp; PCManFM-Qt</span>
-          <span class="fm-row__key" role="cell">Menu action</span>
-          <span class="fm-row__menu" role="cell">Quick Look where custom actions are enabled</span>
-        </div>
-        <div class="fm-row" role="row">
-          <span class="fm-row__name" role="cell">Caja</span>
-          <span class="fm-row__key" role="cell">Menu action</span>
-          <span class="fm-row__menu" role="cell">Scripts → Quick Look</span>
-        </div>
-        <div class="fm-row" role="row">
-          <span class="fm-row__name" role="cell">COSMIC Files</span>
-          <span class="fm-row__key" role="cell">Open With</span>
-          <span class="fm-row__menu" role="cell">Open With → Quick View</span>
-        </div>
-        <div class="fm-row" role="row">
-          <span class="fm-row__name" role="cell">Pantheon Files</span>
-          <span class="fm-row__key" role="cell">Menu action</span>
-          <span class="fm-row__menu" role="cell">Quick Look via Contractor</span>
-        </div>
+        <div class="fm-row" role="row"><span class="fm-row__name" role="cell">Dolphin (KDE Plasma)</span><span class="fm-row__key" role="cell">Space / Ctrl+Shift+Space</span><span class="fm-row__menu" role="cell">Quick View service menu + Follow Dolphin arrow-key browsing (Icons &amp; Details layout aware).</span></div>
+<div class="fm-row" role="row"><span class="fm-row__name" role="cell">Nautilus (GNOME Files)</span><span class="fm-row__key" role="cell">Native Space¹</span><span class="fm-row__menu" role="cell">Scripts → Quick Look menu action + native QtDBus Space preview handoff.</span></div>
+<div class="fm-row" role="row"><span class="fm-row__name" role="cell">Nemo</span><span class="fm-row__key" role="cell">Native Space¹</span><span class="fm-row__menu" role="cell">Quick Look context menu + native Space preview service.</span></div>
+<div class="fm-row" role="row"><span class="fm-row__name" role="cell">Thunar</span><span class="fm-row__key" role="cell">Space / Ctrl+Shift+Space</span><span class="fm-row__menu" role="cell">Quick Look custom action with keyboard shortcut support.</span></div>
+<div class="fm-row" role="row"><span class="fm-row__name" role="cell">PCManFM &amp; PCManFM-Qt</span><span class="fm-row__key" role="cell">Menu action</span><span class="fm-row__menu" role="cell">Quick Look where custom actions are enabled.</span></div>
+<div class="fm-row" role="row"><span class="fm-row__name" role="cell">Caja</span><span class="fm-row__key" role="cell">Menu action</span><span class="fm-row__menu" role="cell">Scripts → Quick Look menu integration.</span></div>
+<div class="fm-row" role="row"><span class="fm-row__name" role="cell">COSMIC Files</span><span class="fm-row__key" role="cell">Open With</span><span class="fm-row__menu" role="cell">Open With → Quick View for supported local files.</span></div>
+<div class="fm-row" role="row"><span class="fm-row__name" role="cell">Pantheon Files</span><span class="fm-row__key" role="cell">Menu action</span><span class="fm-row__menu" role="cell">Quick Look via Contractor integration.</span></div>
       </div>
 
       <div class="split-grid" id="install">
-        <div class="panel panel--cream reveal">
+        <div class="panel panel--cream" id="sandbox">
           <h3>Sandboxed by design</h3>
-          <p class="panel__intro">
-            Untrusted image, document and archive decoders stay out of the main window process and off the network.
-          </p>
-          <ol class="steps">
-            <li>
-              <span class="steps__num">01</span>
-              <div>
-                <strong>Sub-millisecond socket handoff</strong>
-                <p>The compiled Rust client talks to the running user daemon over a private Unix socket, skipping Python and Qt startup.</p>
-              </div>
-            </li>
-            <li>
-              <span class="steps__num">02</span>
-              <div>
-                <strong>Size-aware preview cache</strong>
-                <p>Matching file snapshots return immediately without re-decoding pixels or re-rendering document pages.</p>
-              </div>
-            </li>
-            <li>
-              <span class="steps__num">03</span>
-              <div>
-                <strong>Bubblewrap worker isolation</strong>
-                <p>On a cache miss, an open file descriptor goes to a network-isolated worker that streams pixels back for instant display.</p>
-              </div>
-            </li>
-            <li>
-              <span class="steps__num">04</span>
-              <div>
-                <strong>Clean cancellation on rapid browse</strong>
-                <p>Stepping to the next file cancels stale work so a slow decode can never overwrite your current selection.</p>
-              </div>
-            </li>
-          </ol>
+          <p class="panel__intro">Untrusted image, document and archive decoders stay out of the main window process and off the network.</p>
+          <ol class="steps"><li><span class="steps__num">01</span><div><strong>Sub-millisecond Unix Socket IPC</strong><p>The launcher invokes the compiled Rust client (or Python fallback) over a per-user Unix socket — skipping Python &amp; Qt startup when the daemon is warm.</p></div></li>
+<li><span class="steps__num">02</span><div><strong>Size-Aware Memory &amp; Disk Cache</strong><p>Matches file fingerprint and requested dimensions to return cached bitmaps immediately without waking a decoder.</p></div></li>
+<li><span class="steps__num">03</span><div><strong>Bubblewrap Worker Isolation</strong><p>Cache misses pass an open file descriptor to a network-isolated bubblewrap worker with read-only runtime access; pixels stream back before the cache write completes.</p></div></li>
+<li><span class="steps__num">04</span><div><strong>Stale-Job Cancellation &amp; Privacy</strong><p>Stepping rapidly cancels superseded jobs so late pixels never overwrite the current file. Privacy Mode clears recent paths and disables caching &amp; logging.</p></div></li></ol>
         </div>
 
-        <div class="panel panel--dark reveal">
+        <div class="panel panel--dark">
           <h3>Install on Linux</h3>
-          <p class="panel__intro">
-            Runs on Wayland and X11 with Python 3.10+, Git and bubblewrap. Setup wires your file manager shortcuts, user service and optional KDE Plasma Scratchpad widget.
-          </p>
+          <p class="panel__intro">Runs on Wayland &amp; X11 with Python 3.10+, Git and bubblewrap. Automatically rebuilds <code>.venv</code> if a system cleaner removes it.</p>
           <div class="code-block">
-            <button type="button" class="copy-btn" id="copyInstall" aria-label="Copy install commands">Copy</button>
-            <pre><code id="installCode"><span class="cmd-prompt">$ </span>git clone https://github.com/deathrashed/QuickView.git
+            <button type="button" class="copy-btn" data-copy="install">Copy</button>
+            <pre><span class="cmd-prompt">$ </span>git clone https://github.com/deathrashed/QuickView.git
 <span class="cmd-prompt">$ </span>cd QuickView
 <span class="cmd-prompt">$ </span>./install.sh
-<span class="cmd-prompt">$ </span>./bin/quickview docs/guides/plugins.md</code></pre>
+<span class="cmd-prompt">$ </span>./bin/quickview docs/guides/plugins.md</pre>
           </div>
-          <p class="panel__intro" style="margin-bottom:10px">
-            Linux x86_64 packaging targets prepared for release:
-          </p>
+          <p class="panel__intro" style="margin-bottom:8px">Optional KDE Plasma 6 panel widget:</p>
+          <div class="code-block">
+            <button type="button" class="copy-btn" data-copy="plasma">Copy</button>
+            <pre><span class="cmd-prompt">$ </span>kpackagetool6 -t Plasma/Applet -i "$PWD/resources/plasma"</pre>
+          </div>
           <div class="pkg-badges">
             <span class="pkg-badge">Fedora .rpm</span>
             <span class="pkg-badge">Debian / Ubuntu .deb</span>
@@ -1554,156 +706,93 @@ button { font: inherit; color: inherit; cursor: pointer; }
             <span class="pkg-badge">AppImage</span>
             <span class="pkg-badge">Flatpak</span>
           </div>
-          <div class="panel__foot">
-            <a class="btn btn--primary" href="https://github.com/deathrashed/QuickView#install">View Install Guide</a>
-            <a class="btn btn--outline" href="https://github.com/deathrashed/QuickView/blob/main/CHANGELOG.md">See Changelog</a>
+          <div style="display:flex;flex-wrap:wrap;gap:10px">
+            <a class="btn btn--primary" href="#changelog">Read Changelog</a>
+            <a class="btn btn--outline" href="demo-linjal.html">Open Workbench View</a>
           </div>
+        </div>
+      </div>
+
+      <div id="changelog" style="margin-top:clamp(44px,6vw,76px)">
+        <div class="section-head">
+          <h2 class="section-head__title">What’s New<span class="serif-sub">Release v0.1.0 Changelog</span></h2>
+          <p class="section-head__desc">Highlights from the latest UI review passes, sidebar visual upgrades, new format readers and Linux packaging work.</p>
+        </div>
+        <div class="cl-grid"><div class="cl-card"><h4>UI &amp; Accessibility Polish</h4><ul><li>Tab leaves tables in one press and moves top-to-bottom across every control with clear focus outlines.</li><li>Light themes automatically switch default syntax styles, tint patch diffs red/green, brighten chart greys, make log-level buttons readable, and align Follow System with your desktop accent.</li><li>Narrow windows give space to the preview first and let the sidebar button swap between preview and sidebar.</li><li>Rendered HTML, books, text-only slides and GIFs now share the standard header, tabs and sidebar; .ico files decode their largest frame.</li><li>Damaged, empty and missing files clearly explain the issue and hide actions that cannot work.</li><li>Audio without embedded cover art shows a music symbol above its title and quiet recordings fill the waveform.</li></ul></div>
+<div class="cl-card"><h4>Previews, Sidebar Visuals &amp; Actions</h4><ul><li>Unified folder Contents sidebar with Kind, Age (12-week activity grid) and Type tabs plus Radial &amp; Linear Sunburst layouts.</li><li>Header preview action bar left of the icon+name view switch, with Checkerboard toggle, Run Script, guarded Run Program (including .bin), and Button Labels setting.</li><li>Type-specific sidebar hero cards for calendar events (.ics), contacts (.vcf), email (.eml), patches, GPX routes, .env secrets and subtitles.</li><li>Sidebar visuals: code/comment/blank bars, column type chips &amp; histograms for CSV, proportional image palette swatches, and paginated Rows on Page labels for SQLite.</li><li>Folder tools: Copy Tree, Export Listing (CSV/Markdown), Tree Options, Select by Rule and SHA-256 duplicate finder.</li></ul></div>
+<div class="cl-card"><h4>Runtime, Packaging &amp; Reliability</h4><ul><li>bin/quickview automatically rebuilds .venv (with flock &amp; desktop notification) if a system cleaner removes it.</li><li>AppImage setup writes permanent AppImage &amp; icon paths and cleans up icons on uninstall.</li><li>Portable AppImage &amp; Flatpak packages declare full Python dependencies in requirements/package.txt; native RPM/DEB/Arch packages declare optional recommendations + Fedora CI smoke test.</li><li>uninstall.sh --purge cleans folder history and Shiki modules while preserving your Scratchpad draft.</li></ul></div></div>
+        <div class="license-box" id="license">
+          <h3>GNU General Public License v3.0 (GPL-3.0)</h3>
+          <p>Quick View is free, open-source software licensed under the GNU GPL-3.0. You are free to run, inspect, share and modify it; redistributed copies and binaries must keep the same license and offer matching source code. Portable AppImage and Flatpak bundles also ship PyMuPDF under the AGPL.</p>
         </div>
       </div>
     </div>
   </section>
 </main>
 
-<!-- BAND 5: DARK CLOSING FOOTER -->
 <footer class="site-footer band--dark" data-nav-dark="true">
   <div class="container">
     <div class="footer__hero">
       <p class="footer__display">Press <span>Space.</span></p>
-      <a class="btn btn--primary" href="https://github.com/deathrashed/QuickView">View on GitHub</a>
+      <a class="btn btn--primary" href="#studio">Try 36 Previews</a>
     </div>
     <div class="footer__bottom">
-      <span>Quick View for Linux · 24 live samples · 19 view comparisons · GNU GPL-3.0</span>
-      <nav class="footer__links" aria-label="Footer links">
-        <a href="https://github.com/deathrashed/QuickView#features">All Formats</a>
-        <a href="https://github.com/deathrashed/QuickView/blob/main/docs/guides/previews.md">Format Guide</a>
-        <a href="https://github.com/deathrashed/QuickView/blob/main/docs/architecture/rendering.md">Sandboxing</a>
-        <a href="https://github.com/deathrashed/QuickView/blob/main/LICENSE">License</a>
+      <span>Quick View for Linux · 36 live samples · 28 comparisons · GNU GPL-3.0</span>
+      <nav class="footer__links" aria-label="Footer navigation">
+        <a href="#formats">All Formats</a>
+        <a href="#features">Features &amp; Shortcuts</a>
+        <a href="#sandbox">Sandboxing</a>
+        <a href="#install">Install</a>
+        <a href="#changelog">Changelog</a>
+        <a href="#license">License</a>
+        <a href="demo-linjal.html">Workbench View</a>
       </nav>
     </div>
   </div>
 </footer>
 
-<!-- All 24 real Quick View samples preserved with exact #key deep links -->
 <div id="samples" hidden>
-  <div data-key="ridge" data-cat="folders" data-name="Ridge.gpx" data-types="GPX KML KMZ TCX" data-note="Follow the elevation profile along the trail. The marker links distance and altitude to a point on the route.">
-    <img src="../resources/icons/peek/folders.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-ridge.png" alt="Route">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-ridge-alt.png" alt="Details">
-  </div>
-  <div data-key="orbit" data-cat="images" data-name="Orbit.glb" data-types="GLB glTF FBX 3MF OBJ STL" data-note="Compare the same mesh with and without lighting. In Quick View, drag to rotate it and inspect the material colours.">
-    <img src="../resources/icons/peek/images.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-orbit.png" alt="Lighting On">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-orbit-alt.png" alt="Lighting Off">
-  </div>
-  <div data-key="loading" data-cat="code" data-name="Loading.har" data-types="HAR" data-note="See which requests overlap and which take longest. The waterfall hides query strings. Tree and Source may contain private data.">
-    <img src="../resources/icons/peek/code.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-loading.png" alt="Waterfall">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-loading-alt.png" alt="Tree">
-  </div>
-  <div data-key="patch" data-cat="code" data-name="Trail.patch" data-types="PATCH DIFF" data-note="Match removed lines on the left to their replacements on the right, with line numbers for both versions.">
-    <img src="../resources/icons/peek/code.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-patch.png" alt="Changes">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-patch-alt.png" alt="Source">
-  </div>
-  <div data-key="font" data-cat="documents" data-name="Cantarell.otf" data-types="OTF TTF TTC OTC WOFF WOFF2" data-note="Compare two weights of Cantarell. In the app, adjust a variable axis and choose Apply to update the specimen.">
-    <img src="../resources/icons/peek/documents.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-font.png" alt="Weight 740">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-font-alt.png" alt="Weight 200">
-  </div>
-  <div data-key="walk" data-cat="media" data-name="Walk.srt" data-types="SRT VTT ASS SSA" data-note="Read the dialogue without timing tags. Drag the timeline in Quick View to jump to the corresponding cue.">
-    <img src="../resources/icons/peek/media.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-walk.png" alt="Formatted">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-walk-alt.png" alt="Source">
-  </div>
-  <div data-key="folder" data-cat="folders" data-name="Fieldwork" data-types="Folder" data-note="Spot the largest files by area and see which extensions use the most space. Double-click a tile in the app to open it.">
-    <img src="../resources/icons/peek/folders.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-folder.png" alt="Treemap">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-folder-alt.png" alt="List">
-  </div>
-  <div data-key="loop" data-cat="folders" data-name="Loop.geojson" data-types="GeoJSON" data-note="Trace a line through named points offline, then inspect its geometry and properties in the tree.">
-    <img src="../resources/icons/peek/folders.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-loop.png" alt="Map">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-loop-alt.png" alt="Tree">
-  </div>
-  <div data-key="atlas" data-cat="images" data-name="Atlas.sketch" data-types="Sketch Procreate DWF DWFx" data-note="Compare the embedded artwork with page and layer counts. Package Details can also show Procreate layer records and DWF sheets.">
-    <img src="../resources/icons/peek/images.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-atlas.png" alt="Preview">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-atlas-alt.png" alt="Details">
-  </div>
-  <div data-key="zip" data-cat="folders" data-name="Survey.zip" data-types="ZIP RAR 7Z TAR TGZ TBZ TBZ2 TXZ" data-note="Check the expansion warning and the largest entries before extracting the archive.">
-    <img src="../resources/icons/peek/folders.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-zip.png" alt="Tree">
-  </div>
-  <div data-key="theme" data-cat="code" data-name="Theme.json5" data-types="JSON5 JSONC" data-note="Inspect typed values in a configuration file with comments and trailing commas. JSON5 also allows unquoted keys.">
-    <img src="../resources/icons/peek/code.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-theme.png" alt="Tree">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-theme-alt.png" alt="Source">
-  </div>
-  <div data-key="readings" data-cat="code" data-name="Readings.jsonl" data-types="JSONL NDJSON" data-note="Expand individual sensor readings while keeping one record per line in the original file.">
-    <img src="../resources/icons/peek/code.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-readings-alt.png" alt="Tree">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-readings.png" alt="Source">
-  </div>
-  <div data-key="crash" data-cat="code" data-name="Report.ips" data-types="IPS CRASH" data-note="Find the process, exception, termination reason and available frames from the crashed thread.">
-    <img src="../resources/icons/peek/code.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-crash.png" alt="Details">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-crash-alt.png" alt="Source">
-  </div>
-  <div data-key="journal" data-cat="documents" data-name="Journal.textpack" data-types="TextPack TextBundle" data-note="Read the bundled Markdown with its table and checklist. Embedded resources stay unloaded.">
-    <img src="../resources/icons/peek/documents.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-journal.png" alt="Preview">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-journal-alt.png" alt="Source">
-  </div>
-  <div data-key="survey" data-cat="documents" data-name="Survey.rst" data-types="RST reStructuredText" data-note="Compare headings, lists and a code sample with the original reStructuredText. File inclusion and raw directives are disabled.">
-    <img src="../resources/icons/peek/documents.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-survey.png" alt="Preview">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-survey-alt.png" alt="Source">
-  </div>
-  <div data-key="distance" data-cat="documents" data-name="Distance.tex" data-types="TeX LaTeX" data-note="Read sections and mathematical symbols without running TeX.">
-    <img src="../resources/icons/peek/documents.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-distance.png" alt="Preview">
-    <img loading="lazy" src="../resources/documentation/screenshots/demo-distance-alt.png" alt="Source">
-  </div>
-  <div data-cat="documents" data-name="plugins.md" data-types="Markdown" data-note="Compare the Markdown source with the formatted guide, code block and heading outline.">
-    <img src="../resources/icons/peek/documents.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/markdown.png" alt="Formatted">
-    <img loading="lazy" src="../resources/documentation/screenshots/markdown-source.png" alt="Source">
-  </div>
-  <div data-cat="images" data-name="hero.svg" data-types="SVG" data-note="Reveal the artwork behind the SVG markup in the Quick View README.">
-    <img src="../resources/icons/peek/images.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/hero-image.png" alt="Image">
-    <img loading="lazy" src="../resources/documentation/screenshots/hero-source.png" alt="Source">
-  </div>
-  <div data-cat="code" data-name="scratchpad.py" data-types="Python" data-note="See the same Python file in the inline editor and the highlighted preview with its symbol outline.">
-    <img src="../resources/icons/peek/code.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/python.png" alt="Formatted">
-    <img loading="lazy" src="../resources/documentation/screenshots/inline.png" alt="Edit Inline">
-  </div>
-  <div data-cat="media" data-name="complete.oga" data-types="OGG FLAC MP3 WAV" data-note="Compare the playback controls and waveform with the frequencies in a desktop notification sound.">
-    <img src="../resources/icons/peek/media.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/spectrum.png" alt="Spectrogram">
-    <img loading="lazy" src="../resources/documentation/screenshots/audio.png" alt="Play">
-  </div>
-  <div data-cat="images" data-name="quickview.png" data-types="PNG WebP AVIF" data-note="The owl icon, its dimensions and the palette sampled from its pixels.">
-    <img src="../resources/icons/peek/images.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/owl.png" alt="Image">
-  </div>
-  <div data-cat="code" data-name="metadata.json" data-types="JSON" data-note="The Plasma widget manifest expanded into a tree of typed values.">
-    <img src="../resources/icons/peek/code.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/json.png" alt="Tree">
-  </div>
-  <div data-cat="folders" data-name="quickview-icons.zip" data-types="ZIP Archive" data-note="The icon archive with two folders open and compression savings for each entry.">
-    <img src="../resources/icons/peek/folders.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/archive-icons.png" alt="Tree">
-  </div>
-  <div data-cat="folders" data-name="gupload" data-types="Folder Tree" data-note="A project folder with a breakdown of storage by type, largest files and recent changes.">
-    <img src="../resources/icons/peek/folders.png" alt="">
-    <img loading="lazy" src="../resources/documentation/screenshots/folder-tree.png" alt="Tree">
-  </div>
+  <div data-key="ridge" data-cat="folders" data-cat-label="Folders &amp; Maps" data-name="Ridge.gpx" data-types="GPX KML KMZ TCX" data-note="Follow the elevation profile along the trail. The linked marker connects distance and altitude to a point on the offline route." data-icon="../resources/icons/peek/folders.png" data-right-body="../resources/documentation/screenshots/body/demo-ridge.png" data-right-full="../resources/documentation/screenshots/demo-ridge.png" data-right-alt="Route" data-left-body="../resources/documentation/screenshots/body/demo-ridge-alt.png" data-left-full="../resources/documentation/screenshots/demo-ridge-alt.png" data-left-alt="Details"></div>
+  <div data-key="orbit" data-cat="images" data-cat-label="3D &amp; Visuals" data-name="Orbit.glb" data-types="GLB glTF FBX 3MF OBJ STL" data-note="Compare shaded lighting with wireframe geometry. In Quick View, drag to rotate the mesh and inspect material colours." data-icon="../resources/icons/peek/images.png" data-right-body="../resources/documentation/screenshots/body/demo-orbit.png" data-right-full="../resources/documentation/screenshots/demo-orbit.png" data-right-alt="Lighting On" data-left-body="../resources/documentation/screenshots/body/demo-orbit-alt.png" data-left-full="../resources/documentation/screenshots/demo-orbit-alt.png" data-left-alt="Wireframe"></div>
+  <div data-key="sunburst" data-cat="folders" data-cat-label="Folders &amp; Maps" data-name="Fieldwork (Sunburst)" data-types="Folder Sunburst" data-note="Switch between Radial Sunburst and Linear Icicle charts to spot the heaviest files and directories at a glance." data-icon="../resources/icons/peek/folders.png" data-right-body="../resources/documentation/screenshots/body/demo-sunburst.png" data-right-full="../resources/documentation/screenshots/demo-sunburst.png" data-right-alt="Radial" data-left-body="../resources/documentation/screenshots/body/demo-sunburst-alt.png" data-left-full="../resources/documentation/screenshots/demo-sunburst-alt.png" data-left-alt="Linear"></div>
+  <div data-key="light" data-cat="code" data-cat-label="Themes &amp; UI" data-name="Trail.patch (Themes)" data-types="Light Dark Breeze" data-note="Follow System adapts panels, syntax styles, chart greys and red/green patch tints to your desktop theme automatically." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-light.png" data-right-full="../resources/documentation/screenshots/demo-light.png" data-right-alt="Light Theme" data-left-body="../resources/documentation/screenshots/body/demo-light-alt.png" data-left-full="../resources/documentation/screenshots/demo-light-alt.png" data-left-alt="Dark Theme"></div>
+  <div data-key="loading" data-cat="code" data-cat-label="Code &amp; Data" data-name="Loading.har" data-types="HAR" data-note="Spot overlapping requests and slowest durations in an offline waterfall. Query strings are omitted from the waterfall view." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-loading.png" data-right-full="../resources/documentation/screenshots/demo-loading.png" data-right-alt="Waterfall" data-left-body="../resources/documentation/screenshots/body/demo-loading-alt.png" data-left-full="../resources/documentation/screenshots/demo-loading-alt.png" data-left-alt="Tree"></div>
+  <div data-key="db" data-cat="code" data-cat-label="Code &amp; Data" data-name="Survey.sqlite" data-types="SQLite DB DB3" data-note="Browse paginated table rows (up to 100 rows on page) and inspect columns, indexes and foreign keys in a read-only snapshot." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-db.png" data-right-full="../resources/documentation/screenshots/demo-db.png" data-right-alt="Data" data-left-body="../resources/documentation/screenshots/body/demo-db-alt.png" data-left-full="../resources/documentation/screenshots/demo-db-alt.png" data-left-alt="Schema"></div>
+  <div data-key="csv" data-cat="code" data-cat-label="Code &amp; Data" data-name="Metrics.csv" data-types="CSV TSV PSV" data-note="Inspect detected column types, value distributions, inline histograms and sparklines, or flip directly to raw Source." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-csv.png" data-right-full="../resources/documentation/screenshots/demo-csv.png" data-right-alt="Table" data-left-body="../resources/documentation/screenshots/body/demo-csv-alt.png" data-left-full="../resources/documentation/screenshots/demo-csv-alt.png" data-left-alt="Source"></div>
+  <div data-key="patch" data-cat="code" data-cat-label="Code &amp; Data" data-name="Trail.patch" data-types="PATCH DIFF" data-note="Match removed lines on the left to their replacements on the right with synced line numbers and red/green row tints." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-patch.png" data-right-full="../resources/documentation/screenshots/demo-patch.png" data-right-alt="Changes" data-left-body="../resources/documentation/screenshots/body/demo-patch-alt.png" data-left-full="../resources/documentation/screenshots/demo-patch-alt.png" data-left-alt="Source"></div>
+  <div data-key="binary" data-cat="code" data-cat-label="Code &amp; Data" data-name="runner.bin" data-types="ELF Binary Hex" data-note="Executable binaries open on an Overview page with permissions, ELF architecture and a guarded Run Program button — Hex is one tab away." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-binary.png" data-right-full="../resources/documentation/screenshots/demo-binary.png" data-right-alt="Overview" data-left-body="../resources/documentation/screenshots/body/demo-binary-alt.png" data-left-full="../resources/documentation/screenshots/demo-binary-alt.png" data-left-alt="Hex"></div>
+  <div data-key="html" data-cat="documents" data-cat-label="Docs &amp; Cards" data-name="Report.html" data-types="HTML HTM" data-note="Render local web pages with JavaScript disabled and network requests blocked, using the same header, tabs and sidebar as other docs." data-icon="../resources/icons/peek/documents.png" data-right-body="../resources/documentation/screenshots/body/demo-html.png" data-right-full="../resources/documentation/screenshots/demo-html.png" data-right-alt="Rendered" data-left-body="../resources/documentation/screenshots/body/demo-html-alt.png" data-left-full="../resources/documentation/screenshots/demo-html-alt.png" data-left-alt="Source"></div>
+  <div data-key="notebook" data-cat="code" data-cat-label="Code &amp; Data" data-name="Analysis.ipynb" data-types="Jupyter IPYNB" data-note="Read Markdown headings, shaded code cells and saved outputs without executing cells or loading remote embeds." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-notebook.png" data-right-full="../resources/documentation/screenshots/demo-notebook.png" data-right-alt="Notebook"></div>
+  <div data-key="log" data-cat="code" data-cat-label="Code &amp; Data" data-name="Service.log" data-types="LOG TXT" data-note="Review structured application logs with severity density bars, readable level filter buttons and quick error navigation." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-log.png" data-right-full="../resources/documentation/screenshots/demo-log.png" data-right-alt="Log View"></div>
+  <div data-key="event" data-cat="documents" data-cat-label="Docs &amp; Cards" data-name="Summit.ics" data-types="ICS iCalendar" data-note="Read calendar invitations alongside a dated sidebar hero card with one-click Copy Event and Copy Location actions." data-icon="../resources/icons/peek/documents.png" data-right-body="../resources/documentation/screenshots/body/demo-event.png" data-right-full="../resources/documentation/screenshots/demo-event.png" data-right-alt="Event" data-left-body="../resources/documentation/screenshots/body/demo-event-alt.png" data-left-full="../resources/documentation/screenshots/demo-event-alt.png" data-left-alt="Source"></div>
+  <div data-key="contact" data-cat="documents" data-cat-label="Docs &amp; Cards" data-name="Guide.vcf" data-types="VCF vCard" data-note="Inspect contact details with a round-initials sidebar hero card and instant Copy Email or Write Email actions." data-icon="../resources/icons/peek/documents.png" data-right-body="../resources/documentation/screenshots/body/demo-contact.png" data-right-full="../resources/documentation/screenshots/demo-contact.png" data-right-alt="Contact" data-left-body="../resources/documentation/screenshots/body/demo-contact-alt.png" data-left-full="../resources/documentation/screenshots/demo-contact-alt.png" data-left-alt="Source"></div>
+  <div data-key="mail" data-cat="documents" data-cat-label="Docs &amp; Cards" data-name="Dispatch.eml" data-types="EML MBOX" data-note="Read email messages, inspect full RFC headers or save individual attachments locally without opening a mail client." data-icon="../resources/icons/peek/documents.png" data-right-body="../resources/documentation/screenshots/body/demo-mail.png" data-right-full="../resources/documentation/screenshots/demo-mail.png" data-right-alt="Message" data-left-body="../resources/documentation/screenshots/body/demo-mail-alt.png" data-left-full="../resources/documentation/screenshots/demo-mail-alt.png" data-left-alt="Headers"></div>
+  <div data-key="env" data-cat="code" data-cat-label="Code &amp; Data" data-name="App.env" data-types="ENV Config" data-note="Inspect environment keys grouped by prefix while tokens, database URLs and webhook secrets stay masked until revealed." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-env.png" data-right-full="../resources/documentation/screenshots/demo-env.png" data-right-alt="Environment"></div>
+  <div data-key="font" data-cat="documents" data-cat-label="Docs &amp; Cards" data-name="Cantarell.otf" data-types="OTF TTF TTC WOFF WOFF2" data-note="Type custom specimen text, inspect glyph counts and language coverage, and scrub variable font axes live." data-icon="../resources/icons/peek/documents.png" data-right-body="../resources/documentation/screenshots/body/demo-font.png" data-right-full="../resources/documentation/screenshots/demo-font.png" data-right-alt="Weight 740" data-left-body="../resources/documentation/screenshots/body/demo-font-alt.png" data-left-full="../resources/documentation/screenshots/demo-font-alt.png" data-left-alt="Weight 200"></div>
+  <div data-key="walk" data-cat="media" data-cat-label="Audio &amp; Media" data-name="Walk.srt" data-types="SRT VTT ASS SSA" data-note="Read timed dialogue cleanly without formatting tags and scrub the timeline to jump to any cue." data-icon="../resources/icons/peek/media.png" data-right-body="../resources/documentation/screenshots/body/demo-walk.png" data-right-full="../resources/documentation/screenshots/demo-walk.png" data-right-alt="Formatted" data-left-body="../resources/documentation/screenshots/body/demo-walk-alt.png" data-left-full="../resources/documentation/screenshots/demo-walk-alt.png" data-left-alt="Source"></div>
+  <div data-key="folder" data-cat="folders" data-cat-label="Folders &amp; Maps" data-name="Fieldwork (Treemap)" data-types="Folder Treemap" data-note="Spot the largest files by area and filter by Kind, Age or Type across subfolders. Double-click any tile to open it." data-icon="../resources/icons/peek/folders.png" data-right-body="../resources/documentation/screenshots/body/demo-folder.png" data-right-full="../resources/documentation/screenshots/demo-folder.png" data-right-alt="Treemap" data-left-body="../resources/documentation/screenshots/body/demo-folder-alt.png" data-left-full="../resources/documentation/screenshots/demo-folder-alt.png" data-left-alt="List"></div>
+  <div data-key="loop" data-cat="folders" data-cat-label="Folders &amp; Maps" data-name="Loop.geojson" data-types="GeoJSON" data-note="Trace named points, lines and polygons completely offline, then switch to the geometry and property tree." data-icon="../resources/icons/peek/folders.png" data-right-body="../resources/documentation/screenshots/body/demo-loop.png" data-right-full="../resources/documentation/screenshots/demo-loop.png" data-right-alt="Map" data-left-body="../resources/documentation/screenshots/body/demo-loop-alt.png" data-left-full="../resources/documentation/screenshots/demo-loop-alt.png" data-left-alt="Tree"></div>
+  <div data-key="atlas" data-cat="images" data-cat-label="3D &amp; Visuals" data-name="Atlas.sketch" data-types="Sketch Procreate DWF" data-note="Inspect embedded design artwork alongside page and layer records without launching the creative suite." data-icon="../resources/icons/peek/images.png" data-right-body="../resources/documentation/screenshots/body/demo-atlas.png" data-right-full="../resources/documentation/screenshots/demo-atlas.png" data-right-alt="Preview" data-left-body="../resources/documentation/screenshots/body/demo-atlas-alt.png" data-left-full="../resources/documentation/screenshots/demo-atlas-alt.png" data-left-alt="Details"></div>
+  <div data-key="zip" data-cat="folders" data-cat-label="Folders &amp; Maps" data-name="Survey.zip" data-types="ZIP RAR 7Z TAR" data-note="Check compression savings, largest files and unusual expansion ratio warnings before extracting an archive." data-icon="../resources/icons/peek/folders.png" data-right-body="../resources/documentation/screenshots/body/demo-zip.png" data-right-full="../resources/documentation/screenshots/demo-zip.png" data-right-alt="Tree"></div>
+  <div data-key="theme" data-cat="code" data-cat-label="Code &amp; Data" data-name="Theme.json5" data-types="JSON5 JSONC" data-note="Expand typed configuration values in JSON files with comments, single quotes and trailing commas." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-theme.png" data-right-full="../resources/documentation/screenshots/demo-theme.png" data-right-alt="Tree" data-left-body="../resources/documentation/screenshots/body/demo-theme-alt.png" data-left-full="../resources/documentation/screenshots/demo-theme-alt.png" data-left-alt="Source"></div>
+  <div data-key="readings" data-cat="code" data-cat-label="Code &amp; Data" data-name="Readings.jsonl" data-types="JSONL NDJSON" data-note="Expand individual newline-delimited sensor records into a structured tree while preserving raw Source." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-readings-alt.png" data-right-full="../resources/documentation/screenshots/demo-readings-alt.png" data-right-alt="Tree" data-left-body="../resources/documentation/screenshots/body/demo-readings.png" data-left-full="../resources/documentation/screenshots/demo-readings.png" data-left-alt="Source"></div>
+  <div data-key="crash" data-cat="code" data-cat-label="Code &amp; Data" data-name="Report.ips" data-types="IPS CRASH" data-note="Locate the process, exception signal, termination reason and faulting thread stack frames immediately." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/demo-crash.png" data-right-full="../resources/documentation/screenshots/demo-crash.png" data-right-alt="Details" data-left-body="../resources/documentation/screenshots/body/demo-crash-alt.png" data-left-full="../resources/documentation/screenshots/demo-crash-alt.png" data-left-alt="Source"></div>
+  <div data-key="journal" data-cat="documents" data-cat-label="Docs &amp; Cards" data-name="Journal.textpack" data-types="TextPack TextBundle" data-note="Read bundled Markdown field notes with tables and checklists while external resources stay unloaded." data-icon="../resources/icons/peek/documents.png" data-right-body="../resources/documentation/screenshots/body/demo-journal.png" data-right-full="../resources/documentation/screenshots/demo-journal.png" data-right-alt="Preview" data-left-body="../resources/documentation/screenshots/body/demo-journal-alt.png" data-left-full="../resources/documentation/screenshots/demo-journal-alt.png" data-left-alt="Source"></div>
+  <div data-key="survey" data-cat="documents" data-cat-label="Docs &amp; Cards" data-name="Survey.rst" data-types="RST reStructuredText" data-note="Preview formatted reStructuredText with file inclusion and raw directives safely disabled." data-icon="../resources/icons/peek/documents.png" data-right-body="../resources/documentation/screenshots/body/demo-survey.png" data-right-full="../resources/documentation/screenshots/demo-survey.png" data-right-alt="Preview" data-left-body="../resources/documentation/screenshots/body/demo-survey-alt.png" data-left-full="../resources/documentation/screenshots/demo-survey-alt.png" data-left-alt="Source"></div>
+  <div data-key="distance" data-cat="documents" data-cat-label="Docs &amp; Cards" data-name="Distance.tex" data-types="TeX LaTeX" data-note="Read LaTeX sections, prose and mathematical symbols cleanly without invoking a TeX compiler." data-icon="../resources/icons/peek/documents.png" data-right-body="../resources/documentation/screenshots/body/demo-distance.png" data-right-full="../resources/documentation/screenshots/demo-distance.png" data-right-alt="Preview" data-left-body="../resources/documentation/screenshots/body/demo-distance-alt.png" data-left-full="../resources/documentation/screenshots/demo-distance-alt.png" data-left-alt="Source"></div>
+  <div data-key="plugins.md" data-cat="documents" data-cat-label="Docs &amp; Cards" data-name="plugins.md" data-types="Markdown MD" data-note="Compare formatted Markdown (tables, callouts, code blocks, heading outline) against its highlighted Source." data-icon="../resources/icons/peek/documents.png" data-right-body="../resources/documentation/screenshots/body/markdown.png" data-right-full="../resources/documentation/screenshots/markdown.png" data-right-alt="Formatted" data-left-body="../resources/documentation/screenshots/body/markdown-source.png" data-left-full="../resources/documentation/screenshots/markdown-source.png" data-left-alt="Source"></div>
+  <div data-key="hero.svg" data-cat="images" data-cat-label="3D &amp; Visuals" data-name="hero.svg" data-types="SVG Vector" data-note="Inspect rendered SVG artwork, select individual layers, toggle Checkerboard transparency or view highlighted XML." data-icon="../resources/icons/peek/images.png" data-right-body="../resources/documentation/screenshots/body/hero-image.png" data-right-full="../resources/documentation/screenshots/hero-image.png" data-right-alt="Image" data-left-body="../resources/documentation/screenshots/body/hero-source.png" data-left-full="../resources/documentation/screenshots/hero-source.png" data-left-alt="Source"></div>
+  <div data-key="scratchpad.py" data-cat="code" data-cat-label="Code &amp; Data" data-name="scratchpad.py" data-types="Python Code" data-note="Jump through functions in the symbol outline or switch straight into Edit Inline with Ctrl+S saving." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/python.png" data-right-full="../resources/documentation/screenshots/python.png" data-right-alt="Formatted" data-left-body="../resources/documentation/screenshots/body/inline.png" data-left-full="../resources/documentation/screenshots/inline.png" data-left-alt="Edit Inline"></div>
+  <div data-key="complete.oga" data-cat="media" data-cat-label="Audio &amp; Media" data-name="complete.oga" data-types="OGG FLAC MP3 WAV" data-note="Compare audio playback controls and seekable waveform against an FFmpeg frequency spectrogram." data-icon="../resources/icons/peek/media.png" data-right-body="../resources/documentation/screenshots/body/spectrum.png" data-right-full="../resources/documentation/screenshots/spectrum.png" data-right-alt="Spectrogram" data-left-body="../resources/documentation/screenshots/body/audio.png" data-left-full="../resources/documentation/screenshots/audio.png" data-left-alt="Play"></div>
+  <div data-key="quickview.png" data-cat="images" data-cat-label="3D &amp; Visuals" data-name="quickview.png" data-types="PNG WebP AVIF" data-note="Inspect image dimensions, alpha channel transparency, proportional colour palette swatches and zoom controls." data-icon="../resources/icons/peek/images.png" data-right-body="../resources/documentation/screenshots/body/owl.png" data-right-full="../resources/documentation/screenshots/owl.png" data-right-alt="Image"></div>
+  <div data-key="metadata.json" data-cat="code" data-cat-label="Code &amp; Data" data-name="metadata.json" data-types="JSON TOML" data-note="Expand nested JSON objects into a typed tree, search keys, copy JSON paths or pinpoint syntax errors." data-icon="../resources/icons/peek/code.png" data-right-body="../resources/documentation/screenshots/body/json.png" data-right-full="../resources/documentation/screenshots/json.png" data-right-alt="Tree"></div>
+  <div data-key="pdf" data-cat="documents" data-cat-label="Docs &amp; Cards" data-name="pigz.pdf" data-types="PDF AI" data-note="Scroll multi-page PDF manuals with bookmarks, Page Grid, text extraction and optional Tesseract OCR." data-icon="../resources/icons/peek/documents.png" data-right-body="../resources/documentation/screenshots/body/pdf.png" data-right-full="../resources/documentation/screenshots/pdf.png" data-right-alt="Pages"></div>
+  <div data-key="gupload" data-cat="folders" data-cat-label="Folders &amp; Maps" data-name="QuickView Folder" data-types="Folder Git Repo" data-note="Explore a project tree with recursive folder totals, 12-week activity grid, Kind/Age/Type filters and Git actions." data-icon="../resources/icons/peek/folders.png" data-right-body="../resources/documentation/screenshots/body/folder-tree.png" data-right-full="../resources/documentation/screenshots/folder-tree.png" data-right-alt="Tree"></div>
 </div>
 
 <script>
-const find = selector => document.querySelector(selector);
+const find = s => document.querySelector(s);
+const findAll = s => Array.from(document.querySelectorAll(s));
 const range = find('.pane input[type="range"]');
 const search = find('#filter');
 const preview = find('#preview');
@@ -1712,49 +801,43 @@ const sampleNav = find('#sampleNav');
 const hallGrid = find('#hallGrid');
 
 const files = Array.from(find('#samples').children, (entry, index) => {
-  const [icon, right, left] = entry.children;
+  const d = entry.dataset;
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'sample-btn';
-  button.append(icon, document.createTextNode(entry.dataset.name));
+  const icon = document.createElement('img');
+  icon.src = d.icon;
+  icon.alt = '';
+  button.append(icon, document.createTextNode(d.name));
   sampleNav.append(button);
   return {
-    index,
-    button,
-    right,
-    left,
-    key: entry.dataset.key || entry.dataset.name,
-    cat: entry.dataset.cat || 'code',
-    name: entry.dataset.name,
-    types: entry.dataset.types || '',
-    note: entry.dataset.note || ''
+    index, button, key: d.key, cat: d.cat, name: d.name,
+    types: d.types || '', note: d.note || '',
+    rightBody: d.rightBody, rightFull: d.rightFull, rightAlt: d.rightAlt,
+    leftBody: d.leftBody || null, leftFull: d.leftFull || null, leftAlt: d.leftAlt || null
   };
 });
 
-// Build the Hall of Previews gallery cards (first 12 standout captures)
-const featuredKeys = [
-  'ridge', 'orbit', 'loading', 'patch',
-  'font', 'walk', 'folder', 'loop',
-  'atlas', 'plugins.md', 'scratchpad.py', 'complete.oga'
+// Populate Hall of Previews with 16 standout captures (new + classic)
+const hallKeys = [
+  'sunburst', 'light', 'orbit', 'ridge',
+  'db', 'csv', 'notebook', 'log',
+  'event', 'contact', 'mail', 'env',
+  'html', 'binary', 'loading', 'font'
 ];
-featuredKeys.forEach(key => {
-  const file = files.find(item => item.key === key);
-  if (!file) return;
+hallKeys.forEach(key => {
+  const f = files.find(i => i.key === key);
+  if (!f) return;
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'hall-card';
-  card.innerHTML = `
-    <div class="hall-card__media"><img loading="lazy" src="${file.right.getAttribute('src')}" alt="${file.name} preview"></div>
-    <div class="hall-card__body">
-      <span class="hall-card__name">${file.name}</span>
-      <span class="hall-card__tag">${file.right.alt}</span>
-    </div>
-  `;
+  card.innerHTML = `<div class="hall-card__media"><img loading="lazy" src="${f.rightBody}" alt="${f.name}"></div>
+    <div class="hall-card__body"><span class="hall-card__name">${f.name}</span><span class="hall-card__tag">${f.rightAlt}</span></div>`;
   card.addEventListener('click', () => {
     setCategory('all');
     search.value = '';
     filter();
-    select(file.index, true);
+    select(f.index, true);
     openPreview(true);
     find('#studio').scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
@@ -1763,40 +846,49 @@ featuredKeys.forEach(key => {
 
 let selected = 0;
 let activeCat = 'all';
+let framing = 'body';
 let visible = files;
 
+function makeImg(src, alt) {
+  const img = document.createElement('img');
+  img.src = src;
+  img.alt = alt;
+  return img;
+}
+
+function renderPhotos() {
+  const f = files[selected];
+  const rightSrc = framing === 'body' ? f.rightBody : f.rightFull;
+  const leftSrc = f.leftBody ? (framing === 'body' ? f.leftBody : f.leftFull) : null;
+  find('#photos').replaceChildren(...(leftSrc ? [makeImg(rightSrc, f.rightAlt), makeImg(leftSrc, f.leftAlt)] : [makeImg(rightSrc, f.rightAlt)]));
+}
+
 function split() {
-  const { left, right } = files[selected];
-  if (!left) return;
+  const f = files[selected];
+  if (!f.leftBody) return;
   find('.pane').style.setProperty('--split', range.value + '%');
-  range.setAttribute('aria-valuetext', `${range.value}% ${left.alt}, ${100 - range.value}% ${right.alt}`);
+  range.setAttribute('aria-valuetext', `${range.value}% ${f.leftAlt}, ${100 - range.value}% ${f.rightAlt}`);
 }
 
 function select(index, updateHash = true) {
   selected = index;
-  const { name, note, left, right, button, key, types } = files[index];
-  find('#types').textContent = types ? types.split(' ').join(' · ') : '';
-  if (updateHash && location.hash !== '#' + key) {
-    history.replaceState(null, '', '#' + key);
-  }
-  const box = button.getBoundingClientRect();
+  const f = files[index];
+  find('#types').textContent = f.types ? f.types.split(' ').join(' · ') : '';
+  if (updateHash && location.hash !== '#' + f.key) history.replaceState(null, '', '#' + f.key);
+  const box = f.button.getBoundingClientRect();
   const bounds = sampleNav.getBoundingClientRect();
-  if (box.top < bounds.top || box.bottom > bounds.bottom) {
-    sampleNav.scrollTop += box.top - bounds.top - 6;
-  }
-  if (box.left < bounds.left || box.right > bounds.right) {
-    sampleNav.scrollLeft += box.left - bounds.left - 6;
-  }
-  files.forEach(file => file.button.setAttribute('aria-pressed', String(file.button === button)));
-  find('#closed strong').textContent = name;
-  find('#photos').replaceChildren(...(left ? [right, left] : [right]));
-  find('#left').textContent = left ? left.alt : name;
-  find('#right').textContent = right.alt;
-  find('.desk__stage figcaption').textContent = `${name} — ${note}`;
-  range.hidden = find('.grip').hidden = !left;
-  if (left) {
+  if (box.top < bounds.top || box.bottom > bounds.bottom) sampleNav.scrollTop += box.top - bounds.top - 6;
+  if (box.left < bounds.left || box.right > bounds.right) sampleNav.scrollLeft += box.left - bounds.left - 6;
+  files.forEach(item => item.button.setAttribute('aria-pressed', String(item.index === index)));
+  find('#closed strong').textContent = f.name;
+  renderPhotos();
+  find('#left').textContent = f.leftAlt || f.name;
+  find('#right').textContent = f.rightAlt;
+  find('.desk__stage figcaption').textContent = `${f.name} — ${f.note}`;
+  range.hidden = find('.grip').hidden = !f.leftBody;
+  if (f.leftBody) {
     range.value = 34;
-    range.setAttribute('aria-label', `${name}: ${left.alt} or ${right.alt}`);
+    range.setAttribute('aria-label', `${f.name}: ${f.leftAlt} or ${f.rightAlt}`);
     split();
   }
 }
@@ -1806,164 +898,116 @@ function openPreview(open) {
   preview.hidden = !open;
   find('#closed').hidden = open;
   space.setAttribute('aria-expanded', String(open));
-  space.setAttribute('aria-label', `Space: ${open ? 'close' : 'open'} preview`);
 }
 
 function setCategory(cat) {
   activeCat = cat;
-  document.querySelectorAll('.cat-pill').forEach(btn => {
-    btn.setAttribute('aria-pressed', String(btn.dataset.cat === cat));
-  });
+  findAll('.cat-pill').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.cat === cat)));
 }
 
 function filter() {
   const query = search.value.trim().toLowerCase().replace(/^\./, '');
-  visible = files.filter(file => {
-    const inCat = activeCat === 'all' || file.cat === activeCat;
-    const inQuery = !query || [file.name, file.types, file.note].join(' ').toLowerCase().includes(query);
-    file.button.hidden = !(inCat && inQuery);
-    return !file.button.hidden;
+  visible = files.filter(f => {
+    const ok = (activeCat === 'all' || f.cat === activeCat)
+      && (!query || [f.name, f.types, f.note].join(' ').toLowerCase().includes(query));
+    f.button.hidden = !ok;
+    return ok;
   });
   find('#count').textContent = visible.length;
-  find('#visibleSummary').textContent = visible.length;
   find('#empty').hidden = !!visible.length;
   space.disabled = !visible.length;
-  if (visible.length && !visible.includes(files[selected])) {
-    select(visible[0].index, false);
-  }
+  if (visible.length && !visible.includes(files[selected])) select(visible[0].index, false);
   openPreview(!!visible.length);
   find('#closed').hidden = true;
 }
 
-files.forEach(file => {
-  file.button.addEventListener('click', () => {
-    select(file.index, true);
-    openPreview(true);
-  });
-});
-
-document.querySelectorAll('.cat-pill').forEach(btn => {
-  btn.addEventListener('click', () => {
-    setCategory(btn.dataset.cat);
-    filter();
-  });
-});
-
-document.querySelectorAll('[data-jump]').forEach(link => {
-  link.addEventListener('click', event => {
-    const target = files.find(item => item.key === link.dataset.jump);
-    if (!target) return;
-    event.preventDefault();
-    setCategory('all');
-    search.value = '';
-    filter();
-    select(target.index, true);
-    openPreview(true);
-    find('#studio').scrollIntoView({ behavior: 'smooth', block: 'start' });
-  });
-});
-
+files.forEach(f => f.button.addEventListener('click', () => { select(f.index, true); openPreview(true); }));
+findAll('.cat-pill').forEach(b => b.addEventListener('click', () => { setCategory(b.dataset.cat); filter(); }));
+findAll('#frameSeg button').forEach(b => b.addEventListener('click', () => {
+  framing = b.dataset.framing;
+  findAll('#frameSeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  renderPhotos();
+}));
+findAll('[data-jump]').forEach(link => link.addEventListener('click', e => {
+  const target = files.find(i => i.key === link.dataset.jump);
+  if (!target) return;
+  e.preventDefault();
+  setCategory('all');
+  search.value = '';
+  filter();
+  select(target.index, true);
+  openPreview(true);
+  find('#studio').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}));
 range.addEventListener('input', split);
 space.addEventListener('click', () => openPreview(preview.hidden));
 search.addEventListener('input', filter);
 
-document.addEventListener('keydown', event => {
-  if (
-    event.target === search ||
-    ['INPUT', 'TEXTAREA'].includes(event.target.tagName) ||
-    !visible.length ||
-    event.altKey || event.ctrlKey || event.metaKey
-  ) return;
-  if (event.key === ' ' || event.key === 'Escape') {
-    const studioRect = find('#studio').getBoundingClientRect();
-    const nearStudio = studioRect.top < window.innerHeight * 0.85 && studioRect.bottom > 100;
-    if (!nearStudio && event.key === ' ') return;
-    event.preventDefault();
-    if (!event.repeat) openPreview(event.key === ' ' && preview.hidden);
-  } else if (event.target !== range && ['ArrowDown', 'ArrowUp'].includes(event.key)) {
-    const studioRect = find('#studio').getBoundingClientRect();
-    const nearStudio = studioRect.top < window.innerHeight * 0.85 && studioRect.bottom > 100;
-    if (!nearStudio) return;
-    event.preventDefault();
-    const next = visible.indexOf(files[selected]) + (event.key === 'ArrowDown' ? 1 : -1);
+find('#fmtSearch').addEventListener('input', e => {
+  const q = e.target.value.trim().toLowerCase().replace(/^\./, '');
+  findAll('#fmtContainer .fmt-group').forEach(group => {
+    let shown = 0;
+    group.querySelectorAll('.fmt-row').forEach(row => {
+      const ok = !q || row.dataset.search.includes(q);
+      row.hidden = !ok;
+      if (ok) shown++;
+    });
+    group.hidden = shown === 0;
+  });
+});
+
+document.addEventListener('keydown', e => {
+  if (['INPUT', 'TEXTAREA'].includes(e.target.tagName) || !visible.length || e.altKey || e.ctrlKey || e.metaKey) return;
+  const r = find('#studio').getBoundingClientRect();
+  const near = r.top < window.innerHeight * 0.85 && r.bottom > 100;
+  if (!near) return;
+  if (e.key === ' ' || e.key === 'Escape') {
+    e.preventDefault();
+    if (!e.repeat) openPreview(e.key === ' ' && preview.hidden);
+  } else if (e.target !== range && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+    e.preventDefault();
+    const next = visible.indexOf(files[selected]) + (e.key === 'ArrowDown' ? 1 : -1);
     const target = visible[(next + visible.length) % visible.length];
     select(target.index, true);
     target.button.focus();
   }
 });
 
-// Copy install snippet
-const copyBtn = find('#copyInstall');
-copyBtn.addEventListener('click', async () => {
-  const plain = [
-    'git clone https://github.com/deathrashed/QuickView.git',
-    'cd QuickView',
-    './install.sh',
-    './bin/quickview docs/guides/plugins.md'
-  ].join('\n');
+const COPY_MAP = {
+  install: 'git clone https://github.com/deathrashed/QuickView.git\ncd QuickView\n./install.sh\n./bin/quickview docs/guides/plugins.md',
+  plasma: 'kpackagetool6 -t Plasma/Applet -i "$PWD/resources/plasma"'
+};
+findAll('[data-copy]').forEach(btn => btn.addEventListener('click', async () => {
   try {
-    await navigator.clipboard.writeText(plain);
-    copyBtn.textContent = 'Copied';
-    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1800);
-  } catch {
-    copyBtn.textContent = 'Select text';
-    setTimeout(() => { copyBtn.textContent = 'Copy'; }, 1800);
-  }
-});
+    await navigator.clipboard.writeText(COPY_MAP[btn.dataset.copy] || '');
+    btn.textContent = 'Copied';
+    setTimeout(() => { btn.textContent = 'Copy'; }, 1600);
+  } catch {}
+}));
 
-// Adaptive top nav (light on canvas bands, dark on dark/olive bands)
 const topNav = find('#topNav');
-const darkSections = Array.from(document.querySelectorAll('[data-nav-dark="true"]'));
-function syncNavTheme() {
-  const probeY = 42;
-  const overDark = darkSections.some(sec => {
-    const r = sec.getBoundingClientRect();
-    return r.top <= probeY && r.bottom >= probeY;
-  });
+const darkSections = findAll('[data-nav-dark="true"]');
+function syncNav() {
+  const overDark = darkSections.some(s => { const r = s.getBoundingClientRect(); return r.top <= 42 && r.bottom >= 42; });
   topNav.classList.toggle('is-dark', overDark);
 }
-window.addEventListener('scroll', syncNavTheme, { passive: true });
-window.addEventListener('resize', syncNavTheme, { passive: true });
-syncNavTheme();
+window.addEventListener('scroll', syncNav, { passive: true });
+window.addEventListener('resize', syncNav, { passive: true });
+syncNav();
 
-// Scroll reveal (progressive: only hide elements well below initial viewport)
-const reveals = Array.from(document.querySelectorAll('.reveal'));
-if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  const io = new IntersectionObserver(entries => {
-    entries.forEach(entry => {
-      if (entry.isIntersecting) {
-        entry.target.classList.remove('is-pending');
-        entry.target.classList.add('is-visible');
-        io.unobserve(entry.target);
-      }
-    });
-  }, { threshold: 0.05, rootMargin: '0px 0px 80px 0px' });
-  reveals.forEach(el => {
-    const rect = el.getBoundingClientRect();
-    if (rect.top > window.innerHeight + 60) {
-      el.classList.add('is-pending');
-      io.observe(el);
-    } else {
-      el.classList.add('is-visible');
-    }
-  });
-}
-
-// Hash deep-linking (preserves all README #ridge, #orbit, #patch, etc. links)
 function fromLink(shouldScroll = false) {
   const hash = location.hash.slice(1);
   setCategory('all');
   search.value = '';
   filter();
-  const idx = files.findIndex(file => file.key === hash);
+  const idx = files.findIndex(f => f.key === hash);
   select(idx >= 0 ? idx : 0, false);
   if (idx >= 0 && shouldScroll) {
-    reveals.forEach(el => { el.classList.remove('is-pending'); el.classList.add('is-visible'); });
     requestAnimationFrame(() => find('#studio').scrollIntoView({ behavior: 'auto', block: 'start' }));
   }
 }
 window.addEventListener('hashchange', () => fromLink(true));
-fromLink(Boolean(location.hash && files.some(file => file.key === location.hash.slice(1))));
+fromLink(Boolean(location.hash && files.some(f => f.key === location.hash.slice(1))));
 </script>
 </body>
 </html>
