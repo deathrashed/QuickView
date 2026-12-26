@@ -58,12 +58,12 @@ class BrowsePopup(QScrollArea):
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         views.set_theme_style(self, Template(keycaps.STYLE + """
-            #browsePopup { background: $popover; border: 1px solid $popover_border; border-radius: $radius_btn; }
+            #browsePopup { background: $popover; border: 1px solid $popover_border; border-radius: 8px; }
             #browsePopup > QWidget > QWidget { background: $popover; }
-            #browseTitle { color: $text; font-weight: 600; padding: 3px 0 6px; }
+            #browseTitle { color: $text_bright; font-size: 12.5px; font-weight: 600; padding: 0 0 4px; }
         """), shell.theme)
         self.setWidget(filters)
-        filters.layout().setContentsMargins(10, 10, 10, 10)
+        filters.layout().setContentsMargins(12, 10, 12, 12)
         header = QHBoxLayout()
         self.title = QLabel("Browse", objectName="browseTitle")
         header.addWidget(self.title, 1)
@@ -130,19 +130,24 @@ class FileFilters(QWidget):
         self.name.setClearButtonEnabled(True)
         self.name.focusInEvent = window._wrap_focus(self.name.focusInEvent, False)
         self.name.focusOutEvent = window._wrap_focus(self.name.focusOutEvent, True)
-        views.set_theme_style(self, Template("""
+        from qv.desktop import theme as palette_theme
+
+        views.set_theme_style(self, Template(palette_theme.checkbox_style(window.theme) + """
             #filterName { background: $surface_alt; color: $text; border: 1px solid $input_border;
-                border-radius: $radius_btn; padding: 4px 8px; }
-            #typeChip { background: $surface; color: $text; border: 1px solid $line;
-                border-radius: $radius_btn; min-height: 22px; font-size: 12px; }
-            #typeChip:hover, #typeChip:checked { background: $tint; border-color: $tint_line; }
-            #typeChip:focus { border-color: $ring; }
-            #typeChip:disabled { color: $text_muted; }
+                border-radius: $radius_btn; padding: 4px 9px; min-height: 22px; font-size: 12px; }
             #filterName:focus { border-color: $ring; }
+            QCheckBox { spacing: 8px; color: $text; font-size: 12px; padding: 3px 2px; }
+            #typeChip { background: transparent; color: $text_soft; border: 1px solid $line;
+                border-radius: $radius_btn; min-height: 24px; padding: 3px 9px; font-size: 12px; text-align: left; }
+            #typeChip:hover, #typeChip:checked { background: $tint; border-color: $tint_line; color: $text_bright; }
+            #typeChip:focus { border-color: $ring; }
+            #typeChip[variant="ghost"] { border-color: transparent; color: $muted_fg; }
+            #typeChip[variant="ghost"]:enabled:hover { background: $surface; border-color: $line; color: $text_bright; }
+            #typeChip:disabled { color: $text_muted; }
         """), window.theme)
         grid = QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(4)
+        grid.setSpacing(6)
         grid.addWidget(self.name, 1, 0, 1, 2)
         self.deep = QCheckBox("Include Subfolders")
         self.deep.setVisible(False)

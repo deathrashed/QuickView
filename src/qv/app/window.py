@@ -315,15 +315,20 @@ PANEL_STYLE = Template("""
         /* The speed menu is a popup window, so it takes the desktop
            theme rather than the panel unless it is styled here. */
         QMenu {
-            background-color: $surface; color: $text;
-            border: 1px solid $border; border-radius: 10px;
-            padding: 6px;
+            background-color: $popover; color: $text;
+            border: 1px solid $popover_border; border-radius: 8px;
+            padding: 4px;
         }
-        QMenu::item { padding: 6px 28px 6px 10px; border-radius: 6px; }
-        QMenu::item:selected { background-color: $tint; color: $text_bright; }
-        QMenu::indicator { width: 12px; height: 12px; left: 6px; }
+        QMenu::item {
+            padding: 5px 28px 5px 10px; margin: 1px 0;
+            border-radius: 5px; font-size: 12px; color: $text;
+        }
+        QMenu::item:selected { background-color: $tree_hover; color: $text_bright; }
+        QMenu::item:disabled { color: $muted_fg; }
+        QMenu::icon { padding-left: 6px; }
+        QMenu::indicator { width: 14px; height: 14px; left: 6px; }
         QMenu::separator {
-            height: 1px; background: $border; margin: 4px 8px;
+            height: 1px; background: $line; margin: 4px 2px;
         }
         QTabWidget::pane { border: none; border-top: 1px solid $line; }
         QTabBar::tab {
@@ -378,8 +383,9 @@ PANEL_STYLE = Template("""
             background-color: $sel_tree; color: $sel_text;
         }
         QToolTip {
-            background-color: $surface; color: $text;
-            border: 1px solid $border; padding: 4px 6px;
+            background-color: $popover; color: $text;
+            border: 1px solid $popover_border; border-radius: 6px;
+            padding: 5px 8px; font-size: 11.5px;
         }
         QSlider::groove:horizontal {
             height: 4px; background: $slider_groove; border-radius: 2px;

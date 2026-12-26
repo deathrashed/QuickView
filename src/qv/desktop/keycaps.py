@@ -9,6 +9,9 @@ STYLE = """
 QLineEdit QFrame#keycaps { background: $surface_alt; border: none; }
 QLabel#keycap { background: $bg_alt; color: $text; border: 1px solid $input_border;
     border-radius: 4px; padding: 0 4px; font-size: 11px; font-weight: 600; }
+QMenu#optionsMenu QFrame#keycaps { background: transparent; border: none; }
+QMenu#optionsMenu QLabel#keycap { background: transparent; color: $muted_fg; border: none;
+    padding: 0 2px; font-size: 11px; font-weight: 500; }
 """
 
 

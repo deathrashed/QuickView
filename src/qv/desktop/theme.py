@@ -95,8 +95,14 @@ QPushButton[size="icon"], QPushButton[qvSize="icon"] { padding: 0; min-width: 26
 
 PRIMITIVES = """
 QPlainTextEdit#inlineDraft { border-top: 1px solid $line; }
-QFrame[qvRole="card"], QFrame[qvRole="emptyState"] {
+QFrame[qvRole="card"] {
     background: $card; color: $text; border: 1px solid $card_border; border-radius: $radius_panel;
+}
+QFrame[qvRole="emptyState"] {
+    background: transparent; color: $text; border: none;
+}
+QLabel[qvRole="emptyIcon"] {
+    background: $surface; border: 1px solid $line; border-radius: 10px;
 }
 QLabel[qvRole="emptyState"] { padding: 16px; }
 QLabel[qvRole="badge"] { background: $badge_bg; color: $badge_fg; border: 1px solid $badge_border;
@@ -115,8 +121,8 @@ QLabel[qvRole="badge"][tone="ok"], QFrame[qvRole="alert"][tone="success"] {
     background: $ok_bg; border-color: $ok_border; color: $ok;
 }
 QLabel[qvRole="messageTitle"] { background: transparent; color: $text_bright; font-weight: 600; }
-QLabel[qvRole="messageDetail"] { background: transparent; color: $text_soft; font-size: 12px; }
-QFrame[qvRole="emptyState"] QLabel[qvRole="messageTitle"] { font-size: 15px; }
+QLabel[qvRole="messageDetail"] { background: transparent; color: $muted_fg; font-size: 12px; }
+QFrame[qvRole="emptyState"] QLabel[qvRole="messageTitle"] { font-size: 14px; }
 """
 
 DESTRUCTIVE = BUTTON_VARIANTS + PRIMITIVES
@@ -125,11 +131,11 @@ POPUPS = """
 QComboBox { combobox-popup: 0; }
 QComboBox QAbstractItemView {
     background: $popover; color: $text; border: 1px solid $popover_border;
-    border-radius: $radius_btn; padding: 4px; outline: none;
-    selection-background-color: $sel_tree; selection-color: $sel_text;
+    border-radius: 8px; padding: 4px; outline: none;
+    selection-background-color: $tree_hover; selection-color: $text_bright;
 }
-QComboBox QAbstractItemView::item { min-height: 23px; padding: 1px 7px; border-radius: 4px; }
-QComboBox QAbstractItemView::item:selected { background: $sel_tree; color: $sel_text; }
+QComboBox QAbstractItemView::item { min-height: 24px; padding: 2px 8px; border-radius: 5px; }
+QComboBox QAbstractItemView::item:selected { background: $tree_hover; color: $text_bright; }
 QComboBox QAbstractItemView::item:disabled { color: $text_muted; background: transparent; }
 """
 

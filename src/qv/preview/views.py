@@ -107,10 +107,9 @@ class Toast(QLabel):
         self.outcome = outcome
         self.refresh_icon(theme)
         set_theme_style(self, Template(
-            "background: $popover; color: $text;"
-            "border: 1px solid $popover_border; border-radius: $radius_btn;"
-            f"border-left: 3px solid ${self.tones[outcome]};"
-            "padding: 9px 14px 9px 38px; font-size: 13px; font-weight: 600;"), theme)
+            "background: $popover; color: $text_bright;"
+            "border: 1px solid $popover_border; border-radius: 8px;"
+            "padding: 8px 14px 8px 36px; font-size: 12.5px; font-weight: 500;"), theme)
         from qv.app.window import SETTINGS
 
         self.drop.stop()
@@ -288,6 +287,20 @@ STYLE = Template(POPUPS + STEPPERS + palette.BUTTON_VARIANTS + palette.PRIMITIVE
     #seg QPushButton:enabled:hover:!checked:!pressed { background-color: $tint; color: $text_bright; }
     #seg QPushButton:disabled { color: $text_muted; }
     #previewTools QPushButton[compact="true"] { padding: 0; text-align: center; }
+    #previewTools QComboBox {
+        background: $surface; color: $text; border: 1px solid $line;
+        border-radius: $radius_btn; padding: 1px 20px 1px 8px; font-size: 12px;
+        min-height: 20px; max-height: 26px;
+    }
+    #previewTools QComboBox:hover { background: $tint; border-color: $tint_line; color: $text_bright; }
+    #previewTools QComboBox::drop-down { width: 20px; border: none; }
+    #previewTools QComboBox::down-arrow { image: url("@chevron@"); width: 13px; height: 13px; }
+    #previewTools QLineEdit {
+        background: $btn; color: $text; border: 1px solid $input_border;
+        border-radius: $radius_btn; padding: 1px 8px; font-size: 12px;
+        min-height: 20px; max-height: 26px;
+    }
+    #previewTools QLineEdit:focus { border-color: $ring; }
     #typeChip { background: transparent; color: $text; border: 1px solid $line; border-radius: $radius_btn;
         font-size: 11px; padding: 2px 8px; text-align: left; min-height: 18px; }
     #typeChip:hover, #typeChip:checked { background: $tint; border-color: $tint_line; color: $text_bright; }
@@ -303,13 +316,13 @@ STYLE = Template(POPUPS + STEPPERS + palette.BUTTON_VARIANTS + palette.PRIMITIVE
     #seg QPushButton:checked { background-color: $tint; border-color: $tint_line; color: $text_bright; font-weight: 600; }
     QComboBox {
         background: $btn; color: $text; border: 1px solid $line;
-        border-radius: $radius_btn; padding: 4px 8px; font-size: 12px;
+        border-radius: $radius_btn; padding: 2px 22px 2px 8px; font-size: 12px;
     }
     QComboBox:hover { background: $btn_hover; }
     QComboBox::drop-down { width: 22px; border: none; }
     QComboBox::down-arrow { image: url("@chevron@"); width: 14px; height: 14px; }
     QComboBox#archiveEncoding, QComboBox#viewMode {
-        padding: 5px 22px 5px 10px; border-radius: $radius_btn;
+        padding: 2px 22px 2px 10px; border-radius: $radius_btn;
     }
     QTreeWidget::item:selected, QListWidget::item:selected { background: $sel_tree; color: $sel_text; }
     #gallerySize { border-radius: $radius_btn; padding: 1px 3px 1px 6px; }
@@ -349,7 +362,7 @@ STYLE = Template(POPUPS + STEPPERS + palette.BUTTON_VARIANTS + palette.PRIMITIVE
     #barBtn:pressed, #seg QPushButton:pressed { background-color: $bg; color: $text; }
 
     #banner[kind="warn"] { background-color: $warn_bg; border-bottom: 1px solid $warn_border; }
-    #banner[kind="info"] { background-color: $info_bg; border-bottom: 1px solid $info_border; }
+    #banner[kind="info"] { background-color: $bg_alt; border-bottom: 1px solid $line; }
     #banner QLabel { color: $text; font-size: 12px; }
     #banner #bannerNote { background: $badge_bg; color: $badge_fg; border: 1px solid $badge_border;
         padding: 2px 6px; border-radius: $radius_btn; }
@@ -751,7 +764,7 @@ class PreviewTools(QWidget):
 
     Placed by hand: what does not fit moves into the panel below, which the buttons share."""
 
-    GAP, PAD, HIGH = 6, 4, 32
+    GAP, PAD, HIGH = 4, 3, 32
 
     def __init__(self, theme, labels="icons", host=None, duration=0):
         super().__init__(host)
@@ -775,7 +788,7 @@ class PreviewTools(QWidget):
         self.presenting = False
         self._arranging = False
         set_theme_style(self.pill, Template(
-            "#previewTools { border: 1px solid $card_border; background: $card; border-radius: $radius_btn; }"), theme)
+            "#previewTools { border: 1px solid $line; background: $muted; border-radius: $radius_btn; }"), theme)
         self.more.installEventFilter(self)
         self.hide()
 
@@ -848,6 +861,8 @@ class PreviewTools(QWidget):
                 width = widget.fontMetrics().horizontalAdvance(text) + 26
                 width += (0 if icon.isNull() else widget.iconSize().width() + 6) + (14 if widget.menu() else 0)
             height = 26
+        else:
+            height = min(height, 26)
         return width, height
 
     def _shown(self):

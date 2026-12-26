@@ -84,6 +84,6 @@ class ToolPanel(QFrame):
         neck.closeSubpath()
         with QPainter(self) as painter:
             painter.setRenderHint(QPainter.Antialiasing)
-            painter.setBrush(QColor(self.colours["surface"]))
-            painter.setPen(QPen(QColor(self.colours["line"]), 1))
+            painter.setBrush(QColor(self.colours.get("popover", self.colours["surface"])))
+            painter.setPen(QPen(QColor(self.colours.get("popover_border", self.colours["line"])), 1))
             painter.drawPath(path.united(neck))

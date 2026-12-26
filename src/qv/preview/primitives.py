@@ -99,24 +99,38 @@ class Alert(QFrame):
         self.symbol.setPixmap(theme.icon(name, colours[ink]).pixmap(18))
 
 
-class EmptyState(Card):
+class EmptyState(QFrame):
     def __init__(self, title, *, description=None, icon_name="file", action=None, colours=None):
-        super().__init__(padding=20)
+        super().__init__()
         self.setProperty("qvRole", "emptyState")
         self.setAccessibleName(title)
         self.setAccessibleDescription(description or "")
-        column = self.layout()
+        column = QVBoxLayout(self)
+        column.setContentsMargins(24, 24, 24, 24)
+        column.setSpacing(10)
         column.addStretch()
+        inner = QVBoxLayout()
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(8)
         self.icon_name = "file-text" if icon_name == "file" else icon_name
         if self.icon_name:
             self.symbol = QLabel()
+            self.symbol.setProperty("qvRole", "emptyIcon")
+            self.symbol.setFixedSize(44, 44)
+            self.symbol.setAlignment(Qt.AlignCenter)
             self.refresh_icon(colours or theme.QUICKLOOK)
-            column.addWidget(self.symbol, 0, Qt.AlignHCenter)
-        _message(column, title, description, centered=True)
+            inner.addWidget(self.symbol, 0, Qt.AlignHCenter)
+            inner.addSpacing(2)
+        _message(inner, title, description, centered=True)
         if action:
-            column.addWidget(_action(action), 0, Qt.AlignHCenter)
+            inner.addSpacing(4)
+            inner.addWidget(_action(action), 0, Qt.AlignHCenter)
+        holder = QWidget()
+        holder.setMaximumWidth(380)
+        holder.setLayout(inner)
+        column.addWidget(holder, 0, Qt.AlignHCenter)
         column.addStretch()
 
     def refresh_icon(self, colours):
         if self.icon_name:
-            self.symbol.setPixmap(theme.icon(self.icon_name, colours["muted_fg"]).pixmap(32))
+            self.symbol.setPixmap(theme.icon(self.icon_name, colours["muted_fg"]).pixmap(20))
