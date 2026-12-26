@@ -14,9 +14,9 @@ Quick View opens a preview without leaving your file manager. Read a document, j
 
 ## <img src="resources/icons/peek/images.png" width="32" align="middle" alt=""> Gallery
 
-**[Explore 42 sample files & 104 interactive views](https://deathrashed.github.io/QuickView/)** (or try the **[Workbench view](https://deathrashed.github.io/QuickView/linjal.html)**), or open the offline galleries with `xdg-open docs/demo.html` or `xdg-open docs/demo-linjal.html` from this checkout.
+**[Explore 42 sample files & 104 interactive views](https://deathrashed.github.io/QuickView/)**, or open the offline gallery with `xdg-open docs/demo.html` from this checkout.
 
-Search for a filename, extension or view, then use **↑ ↓** to browse samples and **1–7** to switch between views of the active file. Press **Space** to hide or show the preview, toggle **Split Compare** on any multi-view sample, or switch between **Preview Content** and **With Sidebar**. Every capture comes from real offscreen Quick View renders.
+Browse samples in the left file list (or with **↑ ↓**), press **1–7** to switch between views of the active file, press **Space** to hide or show the preview, toggle **Split Compare** to scrub any two views side-by-side, or switch between **Preview Only** and **Full App + Sidebar**. Every capture comes from real offscreen Quick View renders.
 
 | [Git Repository, Diffs & History](https://deathrashed.github.io/QuickView/#git-repo) | [Bash Scripts, Structure & Blame](https://deathrashed.github.io/QuickView/#script) |
 | --- | --- |

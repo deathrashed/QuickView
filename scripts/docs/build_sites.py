@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build standalone Quick View websites (Editorial & Linjal Workbench) into docs/."""
+"""Build the standalone Quick View Workbench website into docs/demo.html."""
 import html
 import json
 from pathlib import Path
@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 
-# 42 real offscreen Quick View samples spanning 95+ interactive views & modes.
+# 42 real offscreen Quick View samples spanning 104 interactive views & modes.
 # Format: (key, cat, cat_label, name, types, note, icon, [(view_label, filename), ...], default_split)
 SAMPLES = [
     ("git-repo", "code", "Git & Code", "TrailKit (Git Repo)", "Git Repo Diff Blame History",
@@ -286,7 +286,6 @@ SAMPLES = [
 
 TOTAL_SAMPLES = len(SAMPLES)
 TOTAL_VIEWS = sum(len(s[7]) for s in SAMPLES)
-MULTI_VIEW_COUNT = sum(1 for s in SAMPLES if len(s[7]) >= 2)
 
 FORMAT_GROUPS = [
     ("Folders, Git Repositories & Archives", [
@@ -420,41 +419,25 @@ def samples_json(prefix="../resources/"):
     return json.dumps(data).replace("</", "<\\/")
 
 
-def build_format_cards_html(mode="editorial"):
+def build_format_cards_html():
     out = []
     for group_title, rows in FORMAT_GROUPS:
         items_html = []
         for exts, views, desc in rows:
             search_blob = esc(f"{group_title} {exts} {views} {desc}".lower())
-            if mode == "linjal":
-                items_html.append(
-                    f'<tr class="fmt-row" data-search="{search_blob}">'
-                    f'<td class="fmt-ext">{esc(exts)}</td>'
-                    f'<td class="fmt-views">{esc(views)}</td>'
-                    f'<td class="fmt-desc">{esc(desc)}</td>'
-                    f'</tr>'
-                )
-            else:
-                items_html.append(
-                    f'<div class="fmt-row" data-search="{search_blob}">'
-                    f'<div class="fmt-row__ext">{esc(exts)}</div>'
-                    f'<div class="fmt-row__views">{esc(views)}</div>'
-                    f'<div class="fmt-row__desc">{esc(desc)}</div>'
-                    f'</div>'
-                )
-        if mode == "linjal":
-            out.append(
-                f'<section class="doc-group" data-group="{esc(group_title.lower())}">'
-                f'<h3>{esc(group_title)}</h3>'
-                f'<table class="doc-table"><thead><tr><th>Formats</th><th>Views</th><th>Capabilities</th></tr></thead>'
-                f'<tbody>{"".join(items_html)}</tbody></table></section>'
+            items_html.append(
+                f'<tr class="fmt-row" data-search="{search_blob}">'
+                f'<td class="fmt-ext">{esc(exts)}</td>'
+                f'<td class="fmt-views">{esc(views)}</td>'
+                f'<td class="fmt-desc">{esc(desc)}</td>'
+                f'</tr>'
             )
-        else:
-            out.append(
-                f'<section class="fmt-group" data-group="{esc(group_title.lower())}">'
-                f'<h3>{esc(group_title)}</h3>'
-                f'<div class="fmt-table">{"".join(items_html)}</div></section>'
-            )
+        out.append(
+            f'<section class="doc-group" data-group="{esc(group_title.lower())}">'
+            f'<h3>{esc(group_title)}</h3>'
+            f'<table class="doc-table"><thead><tr><th>Formats</th><th>Views</th><th>Capabilities</th></tr></thead>'
+            f'<tbody>{"".join(items_html)}</tbody></table></section>'
+        )
     return "\n".join(out)
 
 
@@ -473,9 +456,9 @@ def build_shortcuts_html():
     )
 
 
-def build_linjal():
+def build_workbench():
     data_json = samples_json("../resources/")
-    formats_html = build_format_cards_html("linjal")
+    formats_html = build_format_cards_html()
     changelog_html = build_changelog_html()
     shortcuts_html = build_shortcuts_html()
     fm_cards = "\n".join(
@@ -494,8 +477,8 @@ def build_linjal():
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quick View — Linux File Preview Workbench</title>
-<meta name="theme-color" content="#18181a">
+<title>Quick View — Instant Sandboxed File Previews for Linux</title>
+<meta name="theme-color" content="#1c1c1c">
 <meta name="color-scheme" content="dark">
 <meta name="description" content="Quick View for Linux — {TOTAL_SAMPLES} sandboxed file samples across {TOTAL_VIEWS} real interactive views (Git, SQLite, CSV charts, Logs, Video Storyboards, Audio Cue Points & Loudness, SVG Layers, Photo EXIF/Histogram, Binary Byte Samples and more).">
 <link rel="icon" href="../resources/icons/quickview.png">
@@ -504,209 +487,339 @@ def build_linjal():
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 :root {{
+  /* Quick View native dark palette (src/qv/desktop/theme.py) + Linjal Workbench precision */
   --bg: #161617;
-  --surface-sunken: #18181a;
-  --surface: #212123;
-  --surface-raised: #2c2c2f;
-  --control-on: #46464a;
+  --panel: #1c1c1c;
+  --surface-sunken: #181819;
+  --surface: #222224;
+  --surface-raised: #2c2c2e;
+  --control-on: #3b3b3e;
   --divider: #0e0e0f;
-  --border: #ffffff12;
-  --border-strong: #ffffff21;
-  --text: #e6e6e6;
-  --text-muted: #9b9b9f;
-  --text-muted-lit: #a9a9ad;
-  --text-faint: #67676b;
-  --control-line: #7c7c80;
-  --brand: #2ff0b4;
-  --brand-soft: #2ff0b41a;
-  --brand-line: #2ff0b459;
-  --accent: #2476d6;
-  --selected: #263f5e;
-  --focus-ring: #6aa9f7;
-  --blue-mid: #9e9eff;
-  --guide: #2fd3e0;
-  --amber: #ffb224;
-  --success: #3fb950;
+  --border: #ffffff14;
+  --border-strong: #ffffff24;
+  --line: #3b3b3b;
+  --text-bright: #f5f5f5;
+  --text: #ebebeb;
+  --text-muted: #a6a6aa;
+  --text-muted-lit: #bdbdc2;
+  --text-faint: #78787e;
+  --control-line: #68686e;
+
+  /* Quick View signature Amber / Gold accent tokens */
+  --accent: #febb02;
+  --accent-gold: #fedb01;
+  --accent-orange: #fe9702;
+  --accent-text: #1c1c1c;
+  --accent-tint: #473c1f;
+  --accent-soft: rgba(254, 187, 2, 0.14);
+  --accent-line: #866815;
+  --accent-glow: rgba(254, 187, 2, 0.42);
+  --success: #62cc94;
+
   --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", "Cascadia Code", Menlo, monospace;
-  --radius-xs: 3px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
   --radius-pill: 9999px;
-  --shadow-md: rgba(0, 0, 0, 0.25) 0px 2px 12px 0px;
-  --row-h: 36px;
-  --rail-w: 44px;
-  --inspector-w: 316px;
-  --dock-h: 204px;
-  --status-h: 26px;
-  --dur-fast: 80ms;
-  --dur-instant: 100ms;
+  --shadow-md: rgba(0, 0, 0, 0.35) 0px 4px 18px 0px;
+  --topbar-h: 44px;
+  --left-w: 272px;
+  --right-w: 292px;
+  --status-h: 28px;
+  --dur-fast: 90ms;
 }}
 *, *::before, *::after {{ box-sizing: border-box; }}
 html, body {{
   margin: 0; height: 100%;
-  background: var(--surface-sunken); color: var(--text);
-  font-family: var(--font-sans); font-size: 13px; line-height: 1.42;
+  background: var(--bg); color: var(--text);
+  font-family: var(--font-sans); font-size: 13px; line-height: 1.45;
   -webkit-font-smoothing: antialiased;
 }}
 img {{ max-width: 100%; display: block; }}
-a {{ color: var(--blue-mid); text-decoration: none; }}
+a {{ color: var(--accent); text-decoration: none; }}
 a:hover {{ text-decoration: underline; text-underline-offset: 3px; }}
-button, input {{ font: inherit; color: inherit; }}
+button, input, select {{ font: inherit; color: inherit; }}
 button {{ cursor: pointer; }}
 kbd {{
-  font-family: var(--font-mono); font-size: 11px;
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600;
   background: var(--surface-sunken); border: 1px solid var(--border-strong);
-  border-radius: var(--radius-xs); padding: 1px 5px; color: var(--brand);
+  border-radius: var(--radius-xs); padding: 1px 6px; color: var(--accent);
+}}
+code {{
+  font-family: var(--font-mono); font-size: 11.5px;
+  background: var(--surface-sunken); border: 1px solid var(--border);
+  border-radius: var(--radius-xs); padding: 1px 5px; color: var(--accent-gold);
 }}
 [hidden] {{ display: none !important; }}
-:focus-visible {{ outline: 1.5px solid var(--focus-ring); outline-offset: 1px; }}
+:focus-visible {{ outline: 2px solid var(--accent); outline-offset: 1px; }}
 .skip-link {{
-  position: fixed; top: -60px; left: 8px; z-index: 400;
-  background: var(--brand); color: #0e0e0f; padding: 6px 10px;
-  border-radius: var(--radius-sm); font-size: 12px; font-weight: 600;
+  position: fixed; top: -60px; left: 10px; z-index: 400;
+  background: var(--accent); color: var(--accent-text); padding: 6px 12px;
+  border-radius: var(--radius-sm); font-size: 12px; font-weight: 700;
 }}
-.skip-link:focus {{ top: 6px; }}
-.ico {{ width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.875; stroke-linecap: round; stroke-linejoin: round; fill: none; flex: none; }}
+.skip-link:focus {{ top: 8px; }}
+.ico {{ width: 15px; height: 15px; stroke: currentColor; stroke-width: 1.85; stroke-linecap: round; stroke-linejoin: round; fill: none; flex: none; }}
 .ico--sm {{ width: 13px; height: 13px; }}
 
-/* App Workbench Shell */
+/* App Workbench Shell: spacious 3-pane desktop layout (no cramped bottom dock) */
 .app {{
   display: grid;
-  grid-template-rows: var(--row-h) minmax(0, 1fr) var(--dock-h) var(--status-h);
-  height: 100dvh; min-height: 680px;
+  grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--status-h);
+  height: 100dvh; min-height: 640px;
   background: var(--bg); overflow: hidden;
 }}
 
-/* Header (36px) */
+/* Top Bar (44px) */
 .topbar {{
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  height: var(--row-h); padding: 0 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  height: var(--topbar-h); padding: 0 12px;
   background: var(--surface); border-bottom: 1px solid var(--divider);
   box-shadow: inset 0 -1px 0 var(--border); user-select: none;
 }}
-.topbar__left, .topbar__center, .topbar__right {{ display: flex; align-items: center; gap: 4px; min-width: 0; }}
+.topbar__left, .topbar__right {{ display: flex; align-items: center; gap: 4px; min-width: 0; }}
+.topbar__nav {{ display: flex; align-items: center; gap: 3px; overflow-x: auto; scrollbar-width: none; }}
+.topbar__nav::-webkit-scrollbar {{ display: none; }}
 .brand {{
-  display: inline-flex; align-items: center; gap: 7px; padding: 0 6px 0 2px;
-  color: var(--text); font-size: 12px; font-weight: 600; text-decoration: none !important;
-  background: transparent; border: 0;
+  display: inline-flex; align-items: center; gap: 8px; padding: 4px 8px 4px 2px;
+  color: var(--text-bright); font-size: 13px; font-weight: 700;
+  background: transparent; border: 0; border-radius: var(--radius-sm); white-space: nowrap;
 }}
-.brand img {{ width: 18px; height: 18px; object-fit: contain; }}
+.brand:hover {{ background: var(--surface-raised); }}
+.brand img {{ width: 22px; height: 22px; object-fit: contain; }}
 .brand__badge {{
   padding: 1px 6px; border-radius: var(--radius-xs);
-  background: var(--brand-soft); border: 1px solid var(--brand-line);
-  color: var(--brand); font-size: 10px; font-weight: 600;
+  background: var(--accent-tint); border: 1px solid var(--accent-line);
+  color: var(--accent); font-size: 10px; font-weight: 700; letter-spacing: 0.02em;
 }}
-.vsep {{ width: 1px; height: 16px; background: var(--border-strong); margin: 0 3px; }}
-.tb-btn {{
-  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  height: 26px; padding: 0 8px; border-radius: var(--radius-sm);
+.vsep {{ width: 1px; height: 18px; background: var(--border-strong); margin: 0 4px; flex: none; }}
+.nav-btn {{
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 29px; padding: 0 10px; border-radius: var(--radius-sm);
   background: transparent; border: 1px solid transparent;
-  color: var(--text-muted); font-size: 12px; font-weight: 500; white-space: nowrap;
+  color: var(--text-muted); font-size: 12.5px; font-weight: 500; white-space: nowrap;
   text-decoration: none !important;
   transition: background var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
 }}
-.tb-btn:hover {{ background: var(--surface-raised); color: var(--text); }}
-.tb-btn[aria-pressed="true"], .tb-btn.is-active {{
-  background: var(--surface-raised); color: var(--text); border-color: var(--border-strong);
+.nav-btn:hover {{ background: var(--surface-raised); color: var(--text-bright); }}
+.nav-btn[aria-pressed="true"], .nav-btn.is-active {{
+  background: var(--accent-tint); color: var(--accent); border-color: var(--accent-line); font-weight: 600;
 }}
-.tb-btn--brand {{ background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); }}
-.tb-btn--brand:hover {{ background: var(--brand); border-color: var(--brand); color: #0e0e0f; }}
-.doc-title {{
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 0 10px; height: 24px; border-radius: var(--radius-sm);
-  background: var(--surface-sunken); border: 1px solid var(--border);
-  font-size: 12px; color: var(--text); max-width: 360px;
+.nav-btn--solid {{
+  background: var(--accent); color: var(--accent-text); border-color: var(--accent); font-weight: 700;
 }}
-.doc-title__name {{ font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-.doc-title__mode {{ font-family: var(--font-mono); font-size: 11px; color: var(--brand); white-space: nowrap; }}
+.nav-btn--solid:hover {{ background: var(--accent-gold); border-color: var(--accent-gold); color: var(--accent-text); }}
+.nav-btn--outline {{
+  background: var(--surface-raised); border-color: var(--border-strong); color: var(--text);
+}}
+.nav-btn--outline:hover {{ border-color: var(--accent-line); color: var(--accent); }}
 
-/* Middle Workspace */
+/* Workspace Grid */
 .workspace {{
   display: grid;
-  grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--inspector-w);
+  grid-template-columns: var(--left-w) minmax(0, 1fr) var(--right-w);
   min-height: 0; overflow: hidden;
 }}
-.rail {{
-  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-  padding: 6px 0; background: var(--surface);
-  border-right: 1px solid var(--divider); box-shadow: inset -1px 0 0 var(--border);
+.workspace.is-doc-mode {{
+  grid-template-columns: minmax(0, 1fr);
 }}
-.rail__group {{ display: flex; flex-direction: column; align-items: center; gap: 4px; }}
-.rail-btn {{
-  display: grid; place-items: center; width: 30px; height: 30px;
-  border-radius: var(--radius-sm); background: transparent; border: 1px solid transparent;
-  color: var(--text-muted); transition: background var(--dur-instant) ease, color var(--dur-instant) ease;
-}}
-.rail-btn:hover {{ background: var(--surface-raised); color: var(--text); }}
-.rail-btn[aria-pressed="true"] {{ background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); }}
-.rail-sep {{ width: 22px; height: 1px; background: var(--border); margin: 3px 0; }}
+.workspace.is-doc-mode .explorer,
+.workspace.is-doc-mode .inspector {{ display: none; }}
 
-/* Center Stage — directly displays the preview content */
+/* LEFT PANEL: Intuitive Quick View File Explorer (like Dolphin) */
+.explorer {{
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  background: var(--surface); border-right: 1px solid var(--divider);
+  box-shadow: inset -1px 0 0 var(--border);
+}}
+.explorer__head {{
+  padding: 10px 10px 8px; display: flex; flex-direction: column; gap: 8px;
+  border-bottom: 1px solid var(--border); background: var(--surface-sunken);
+}}
+.explorer__title-row {{
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}}
+.explorer__title {{
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-muted);
+}}
+.explorer__count {{
+  font-family: var(--font-mono); font-size: 10.5px; color: var(--accent);
+  background: var(--accent-tint); border: 1px solid var(--accent-line);
+  padding: 1px 7px; border-radius: var(--radius-pill);
+}}
+.search-box {{
+  display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px;
+  border-radius: var(--radius-sm); background: var(--panel); border: 1px solid var(--border-strong);
+}}
+.search-box:focus-within {{ border-color: var(--accent); }}
+.search-box input {{
+  width: 100%; border: 0; background: transparent; font-size: 12.5px; color: var(--text-bright); outline: none;
+}}
+.search-box input::placeholder {{ color: var(--text-faint); }}
+.cat-grid {{ display: flex; flex-wrap: wrap; gap: 4px; }}
+.cat-chip {{
+  height: 23px; padding: 0 8px; border-radius: var(--radius-xs);
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text-muted); font-size: 11px; font-weight: 500;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease, border-color var(--dur-fast) ease;
+}}
+.cat-chip:hover {{ color: var(--text-bright); border-color: var(--border-strong); }}
+.cat-chip[aria-pressed="true"] {{
+  background: var(--accent-tint); border-color: var(--accent-line); color: var(--accent); font-weight: 600;
+}}
+
+.explorer__list {{
+  flex: 1 1 auto; overflow-y: auto; padding: 6px;
+  display: flex; flex-direction: column; gap: 2px;
+  scrollbar-color: var(--control-on) var(--surface);
+}}
+.file-row {{
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-height: 32px; padding: 5px 8px; border-radius: var(--radius-sm);
+  background: transparent; border: 1px solid transparent;
+  color: var(--text-muted-lit); font-size: 12.5px; text-align: left;
+  transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
+}}
+.file-row:hover {{ background: var(--surface-raised); color: var(--text-bright); }}
+.file-row[aria-pressed="true"] {{
+  background: var(--accent-tint); border-color: var(--accent-line);
+  color: var(--text-bright); font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent);
+}}
+.file-row__left {{ display: flex; align-items: center; gap: 8px; min-width: 0; }}
+.file-row__left img {{ width: 16px; height: 16px; object-fit: contain; flex: none; }}
+.file-row__name {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.file-row__badge {{
+  font-family: var(--font-mono); font-size: 10px; padding: 1px 6px;
+  border-radius: var(--radius-pill); background: var(--surface-sunken);
+  border: 1px solid var(--border); color: var(--text-faint); flex: none;
+}}
+.file-row[aria-pressed="true"] .file-row__badge {{
+  background: rgba(254, 187, 2, 0.16); border-color: var(--accent-line); color: var(--accent);
+}}
+.explorer__empty {{
+  padding: 20px 12px; text-align: center; color: var(--text-muted); font-size: 12px;
+}}
+.explorer__foot {{
+  padding: 7px 10px; border-top: 1px solid var(--border); background: var(--surface-sunken);
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  font-size: 11px; color: var(--text-faint);
+}}
+.step-group {{ display: inline-flex; gap: 4px; }}
+.icon-btn {{
+  display: inline-grid; place-items: center; width: 24px; height: 24px;
+  border-radius: var(--radius-xs); background: var(--surface); border: 1px solid var(--border);
+  color: var(--text-muted);
+}}
+.icon-btn:hover {{ background: var(--surface-raised); color: var(--accent); border-color: var(--accent-line); }}
+
+/* CENTER STAGE: Direct, Full-Height Preview Canvas */
 .canvas-wrap {{
   position: relative; display: flex; flex-direction: column;
   min-width: 0; min-height: 0;
   background-color: var(--bg);
-  background-image: radial-gradient(rgba(255, 255, 255, 0.055) 1px, transparent 1px);
-  background-size: 16px 16px;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 18px 18px;
   overflow: hidden;
 }}
 .stage-toolbar {{
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  min-height: 32px; padding: 3px 10px;
-  background: rgba(33, 33, 35, 0.94); border-bottom: 1px solid var(--border);
-  font-size: 11px; color: var(--text-muted); flex: none; flex-wrap: wrap;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 40px; padding: 5px 12px;
+  background: rgba(34, 34, 36, 0.96); border-bottom: 1px solid var(--border);
+  flex: none; flex-wrap: wrap;
 }}
-.stage-toolbar__left, .stage-toolbar__right {{ display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
-.seg {{
-  display: inline-flex; align-items: center; flex-wrap: wrap;
+.stage-toolbar__left, .stage-toolbar__right {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }}
+.stage-file {{
+  display: inline-flex; align-items: center; gap: 7px; padding-right: 4px;
+  font-size: 13px; font-weight: 700; color: var(--text-bright);
+}}
+.stage-file img {{ width: 16px; height: 16px; object-fit: contain; }}
+
+.view-tabs {{
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px;
   background: var(--surface-sunken); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 1px; gap: 1px;
+  border-radius: var(--radius-sm); padding: 2px;
 }}
-.seg button {{
-  height: 21px; padding: 0 8px; border: 0; border-radius: 3px;
-  background: transparent; color: var(--text-muted); font-size: 11px; font-weight: 500;
+.view-tab {{
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 24px; padding: 0 9px; border: 1px solid transparent; border-radius: var(--radius-xs);
+  background: transparent; color: var(--text-muted); font-size: 12px; font-weight: 500;
   transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }}
-.seg button:hover {{ color: var(--text); }}
-.seg button[aria-pressed="true"] {{ background: var(--control-on); color: var(--text); }}
-.seg--views button[aria-pressed="true"] {{ background: var(--brand-soft); color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand-line); }}
+.view-tab:hover {{ color: var(--text-bright); background: var(--surface-raised); }}
+.view-tab[aria-pressed="true"] {{
+  background: var(--accent-tint); border-color: var(--accent-line); color: var(--accent); font-weight: 600;
+}}
+.view-tab__num {{
+  font-family: var(--font-mono); font-size: 10px; opacity: 0.65;
+}}
+.view-tab[aria-pressed="true"] .view-tab__num {{ opacity: 1; }}
+
+.seg {{
+  display: inline-flex; align-items: center;
+  background: var(--surface-sunken); border: 1px solid var(--border);
+  border-radius: var(--radius-sm); padding: 2px; gap: 2px;
+}}
+.seg button {{
+  height: 24px; padding: 0 9px; border: 0; border-radius: var(--radius-xs);
+  background: transparent; color: var(--text-muted); font-size: 11.5px; font-weight: 500;
+}}
+.seg button:hover {{ color: var(--text-bright); }}
+.seg button[aria-pressed="true"] {{ background: var(--control-on); color: var(--text-bright); font-weight: 600; }}
+
 .split-toggle {{
-  height: 23px; padding: 0 9px; border-radius: var(--radius-sm);
+  display: inline-flex; align-items: center; gap: 5px;
+  height: 28px; padding: 0 10px; border-radius: var(--radius-sm);
   background: var(--surface-sunken); border: 1px solid var(--border-strong);
-  color: var(--text-muted-lit); font-size: 11px; font-weight: 600;
+  color: var(--text-muted-lit); font-size: 11.5px; font-weight: 600;
 }}
-.split-toggle:hover {{ color: var(--text); border-color: var(--control-line); }}
-.split-toggle[aria-pressed="true"] {{ background: var(--brand); color: #0e0e0f; border-color: var(--brand); }}
-.chip {{
-  display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 7px;
-  border-radius: var(--radius-xs); background: var(--surface-sunken); border: 1px solid var(--border);
-  font-family: var(--font-mono); font-size: 10px; color: var(--text-muted-lit);
+.split-toggle:hover {{ color: var(--accent); border-color: var(--accent-line); }}
+.split-toggle[aria-pressed="true"] {{
+  background: var(--accent); color: var(--accent-text); border-color: var(--accent);
 }}
-.chip--brand {{ color: var(--brand); border-color: var(--brand-line); background: var(--brand-soft); }}
+
+/* Split Compare Sub-bar (appears only when Split Compare is turned on) */
+.split-bar {{
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 5px 14px; background: rgba(71, 60, 31, 0.32);
+  border-bottom: 1px solid var(--accent-line); font-size: 11.5px; flex: none; flex-wrap: wrap;
+}}
+.split-bar__side {{ display: inline-flex; align-items: center; gap: 6px; color: var(--text); }}
+.split-bar__side strong {{ color: var(--accent); }}
+.split-select {{
+  height: 24px; padding: 0 8px; border-radius: var(--radius-xs);
+  background: var(--panel); border: 1px solid var(--accent-line);
+  color: var(--text-bright); font-size: 11.5px; outline: none;
+}}
+.split-bar__hint {{ font-family: var(--font-mono); font-size: 11px; color: var(--accent); }}
 
 /* Direct Preview Canvas (NO double window frame!) */
 .artboard-area {{
   flex: 1 1 auto; min-height: 0;
   display: flex; align-items: center; justify-content: center;
-  padding: 12px 16px; overflow: auto;
+  padding: 16px 20px; overflow: auto;
 }}
 .pane {{
   position: relative; isolation: isolate;
   width: auto; max-width: 100%; max-height: 100%;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: #1c1c1c; overflow: hidden; line-height: 0;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--line);
+  background: var(--panel); overflow: hidden; line-height: 0;
+  box-shadow: var(--shadow-md);
 }}
 .pane img {{
   display: block; width: auto; height: auto;
   max-width: 100%;
-  max-height: calc(100dvh - var(--row-h) - var(--dock-h) - var(--status-h) - 64px);
+  max-height: calc(100dvh - var(--topbar-h) - var(--status-h) - 86px);
   object-fit: contain; pointer-events: none; user-select: none;
+}}
+.pane.has-split-bar img {{
+  max-height: calc(100dvh - var(--topbar-h) - var(--status-h) - 122px);
 }}
 .pane img + img {{
   position: absolute; inset: 0; width: 100%; height: 100%;
-  clip-path: inset(0 calc(100% - var(--split, 38%)) 0 0);
+  clip-path: inset(0 calc(100% - var(--split, 42%)) 0 0);
 }}
 .pane input[type="range"] {{
   appearance: none; position: absolute; inset: 0; margin: 0;
@@ -716,314 +829,239 @@ kbd {{
 .pane input::-moz-range-thumb {{ width: 2px; height: 40px; background: transparent; border: 0; }}
 .pane input::-moz-range-track {{ background: transparent; }}
 .grip {{
-  position: absolute; top: 0; bottom: 0; left: var(--split, 38%);
-  width: 1.5px; background: var(--brand); pointer-events: none; transform: translateX(-50%);
-  box-shadow: 0 0 10px rgba(47, 240, 180, 0.55);
+  position: absolute; top: 0; bottom: 0; left: var(--split, 42%);
+  width: 2px; background: var(--accent); pointer-events: none; transform: translateX(-50%);
+  box-shadow: 0 0 12px var(--accent-glow);
 }}
 .grip::before {{
   content: ''; position: absolute; top: 0; left: 50%; transform: translateX(-50%);
-  width: 10px; height: 9px; background: var(--brand); clip-path: polygon(0 0, 100% 0, 50% 100%);
+  width: 12px; height: 9px; background: var(--accent); clip-path: polygon(0 0, 100% 0, 50% 100%);
 }}
 .grip::after {{
   content: '‹ ›'; position: absolute; white-space: pre; left: 50%; top: 50%;
-  transform: translate(-50%, -50%); width: 28px; height: 28px; line-height: 26px;
-  background: var(--surface); border: 1.5px solid var(--brand); color: var(--brand);
-  font-size: 13px; font-weight: 700; text-align: center; border-radius: var(--radius-pill);
+  transform: translate(-50%, -50%); width: 32px; height: 32px; line-height: 30px;
+  background: var(--accent); border: 2px solid var(--panel); color: var(--accent-text);
+  font-size: 14px; font-weight: 800; text-align: center; border-radius: var(--radius-pill);
   box-shadow: var(--shadow-md);
 }}
 
 #closed {{
-  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
-  width: min(100%, 480px); padding: 40px 24px; border-radius: var(--radius-md);
-  background: var(--surface); border: 1px dashed var(--border-strong); text-align: center;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  width: min(100%, 460px); padding: 44px 28px; border-radius: var(--radius-md);
+  background: var(--surface); border: 1px dashed var(--accent-line); text-align: center;
 }}
-#closed img {{ width: 44px; height: 44px; }}
-#closed strong {{ font-size: 14px; color: var(--text); }}
-#closed p {{ margin: 0; font-size: 12px; color: var(--text-muted); }}
+#closed img {{ width: 52px; height: 52px; }}
+#closed strong {{ font-size: 15px; color: var(--text-bright); }}
+#closed p {{ margin: 0; font-size: 12.5px; color: var(--text-muted); }}
 
-/* Grid Mode (All samples) */
-.grid-board {{
-  flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
-  gap: 10px; align-content: start;
-}}
-.grid-tile {{
-  display: flex; flex-direction: column; padding: 0; border-radius: var(--radius-sm);
-  background: var(--surface); border: 1px solid var(--border); overflow: hidden; text-align: left;
-  transition: border-color var(--dur-instant) ease, background var(--dur-instant) ease;
-}}
-.grid-tile:hover {{ border-color: var(--brand-line); background: var(--surface-raised); }}
-.grid-tile[aria-pressed="true"] {{ border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand-line); }}
-.grid-tile__img {{ aspect-ratio: 16 / 10; background: #141416; overflow: hidden; }}
-.grid-tile__img img {{ width: 100%; height: 100%; object-fit: cover; object-position: top left; }}
-.grid-tile__foot {{ display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; font-size: 11px; }}
-.grid-tile__name {{ font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-.grid-tile__tag {{ font-family: var(--font-mono); font-size: 10px; color: var(--brand); flex: none; }}
-
-/* In-Workbench Full Documentation Views (NO GitHub redirects!) */
-.doc-view {{
-  flex: 1 1 auto; min-height: 0; overflow-y: auto;
-  padding: 20px 24px 36px; background: var(--bg);
-}}
-.doc-inner {{ max-width: 980px; margin: 0 auto; }}
-.doc-head {{
-  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px;
-  padding-bottom: 14px; margin-bottom: 18px; border-bottom: 1px solid var(--border);
-}}
-.doc-head h1 {{ margin: 0; font-size: 20px; font-weight: 700; color: var(--text); }}
-.doc-head p {{ margin: 4px 0 0; font-size: 12px; color: var(--text-muted); max-width: 62ch; }}
-.doc-search {{
-  display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px;
-  border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--border-strong);
-  min-width: 240px;
-}}
-.doc-search input {{ width: 100%; border: 0; background: transparent; font-size: 12px; color: var(--text); outline: none; }}
-.doc-group {{ margin-bottom: 22px; }}
-.doc-group h3 {{
-  margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--brand);
-  letter-spacing: 0.04em; text-transform: uppercase;
-}}
-.doc-table {{
-  width: 100%; border-collapse: collapse; background: var(--surface);
-  border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden;
-}}
-.doc-table th, .doc-table td {{
-  padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top;
-}}
-.doc-table th {{ font-size: 11px; color: var(--text-muted); background: var(--surface-sunken); font-weight: 600; }}
-.doc-table tr:last-child td {{ border-bottom: 0; }}
-.fmt-ext {{ font-family: var(--font-mono); font-size: 11px; color: var(--text); width: 26%; }}
-.fmt-views {{ font-size: 11px; color: var(--brand); font-weight: 500; width: 26%; }}
-.fmt-desc {{ font-size: 12px; color: var(--text-muted-lit); }}
-
-.doc-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }}
-.doc-card {{
-  padding: 14px; border-radius: var(--radius-sm);
-  background: var(--surface); border: 1px solid var(--border);
-}}
-.doc-card h3, .doc-card h4 {{ margin: 0 0 6px; font-size: 13px; font-weight: 600; color: var(--text); }}
-.doc-card p, .doc-card li {{ margin: 0; font-size: 12px; color: var(--text-muted-lit); line-height: 1.5; }}
-.doc-card ul {{ margin: 6px 0 0; padding-left: 16px; display: grid; gap: 4px; }}
-.cl-grid {{ display: grid; gap: 12px; }}
-.cl-card {{ padding: 14px; border-radius: var(--radius-sm); background: var(--surface); border: 1px solid var(--border); }}
-.cl-card h4 {{ margin: 0 0 8px; font-size: 13px; color: var(--brand); }}
-.cl-card ul {{ margin: 0; padding-left: 18px; display: grid; gap: 5px; font-size: 12px; color: var(--text-muted-lit); }}
-.cmd-box {{
-  position: relative; padding: 12px 14px; border-radius: var(--radius-sm);
-  background: #121214; border: 1px solid var(--border-strong);
-  font-family: var(--font-mono); font-size: 11px; line-height: 1.65; color: var(--text);
-  margin: 8px 0 12px;
-}}
-.cmd-box pre {{ margin: 0; overflow-x: auto; }}
-.cmd-box .ps {{ color: var(--brand); user-select: none; }}
-.cmd-copy {{
-  position: absolute; top: 8px; right: 8px; height: 24px; padding: 0 8px;
-  border-radius: var(--radius-xs); background: var(--surface-raised);
-  border: 1px solid var(--border-strong); color: var(--text); font-size: 11px; font-weight: 500;
-}}
-.cmd-copy:hover {{ border-color: var(--brand); color: var(--brand); }}
-
-/* Right Inspector (316px) */
+/* RIGHT INSPECTOR (292px) */
 .inspector {{
-  display: flex; flex-direction: column; background: var(--surface);
-  border-left: 1px solid var(--divider); box-shadow: inset 1px 0 0 var(--border);
-  min-height: 0; overflow: hidden;
+  display: flex; flex-direction: column; min-height: 0; overflow: hidden;
+  background: var(--surface); border-left: 1px solid var(--divider);
+  box-shadow: inset 1px 0 0 var(--border);
 }}
-.panel-tabs {{
-  display: flex; align-items: center; height: 30px; padding: 0 8px; gap: 4px;
-  border-bottom: 1px solid var(--border); flex: none;
-}}
-.panel-tab {{
-  height: 28px; padding: 0 8px; border: 0; border-bottom: 2px solid transparent;
-  background: transparent; color: var(--text-faint); font-size: 11px; font-weight: 600;
-}}
-.panel-tab:hover {{ color: var(--text); }}
-.panel-tab[aria-selected="true"] {{ color: var(--text); border-bottom-color: var(--brand); }}
-.inspector__body {{ flex: 1 1 auto; overflow-y: auto; scrollbar-color: var(--control-on) var(--surface); }}
-.prop-sec {{ border-bottom: 1px solid var(--border); }}
-.prop-sec summary {{
+.inspector__head {{
   display: flex; align-items: center; justify-content: space-between;
-  padding: 8px 10px; font-size: 11px; font-weight: 600; color: var(--text);
-  cursor: pointer; list-style: none;
+  padding: 10px 12px; border-bottom: 1px solid var(--border);
+  background: var(--surface-sunken);
 }}
-.prop-sec summary::-webkit-details-marker {{ display: none; }}
-.prop-sec summary::after {{ content: '▾'; font-size: 10px; color: var(--text-faint); }}
-.prop-sec:not([open]) summary::after {{ transform: rotate(-90deg); }}
-.prop-sec__content {{ padding: 2px 10px 10px; display: grid; gap: 6px; }}
-.prop-row {{ display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 24px; }}
-.prop-label {{ font-size: 11px; color: var(--text-muted); }}
-.prop-val {{
-  font-size: 12px; color: var(--text); background: var(--surface-sunken);
-  border: 1px solid var(--border); border-radius: var(--radius-xs);
-  padding: 3px 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+.inspector__title {{
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--text-muted);
 }}
-.prop-val--mono {{ font-family: var(--font-mono); font-size: 11px; }}
-.prop-note {{ margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted-lit); }}
-.view-pills {{ display: flex; flex-wrap: wrap; gap: 4px; }}
-.view-pill {{
-  height: 23px; padding: 0 8px; border-radius: var(--radius-xs);
-  background: var(--surface-sunken); border: 1px solid var(--border);
-  color: var(--text-muted-lit); font-size: 11px; font-weight: 500;
+.inspector__pos {{ font-family: var(--font-mono); font-size: 11px; color: var(--text-faint); }}
+.inspector__body {{
+  flex: 1 1 auto; overflow-y: auto; scrollbar-color: var(--control-on) var(--surface);
 }}
-.view-pill:hover {{ border-color: var(--control-line); color: var(--text); }}
-.view-pill[aria-pressed="true"] {{ background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); font-weight: 600; }}
+.insp-sec {{ padding: 12px; border-bottom: 1px solid var(--border); display: grid; gap: 8px; }}
+.insp-sec__label {{
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+  color: var(--text-muted);
+}}
+.insp-sec__label span {{ color: var(--accent); font-family: var(--font-mono); }}
+.insp-title {{ margin: 0; font-size: 15px; font-weight: 700; color: var(--text-bright); }}
+.insp-cat {{
+  display: inline-flex; width: fit-content; padding: 2px 8px; border-radius: var(--radius-pill);
+  background: var(--accent-tint); border: 1px solid var(--accent-line);
+  color: var(--accent); font-size: 11px; font-weight: 600;
+}}
+.insp-note {{ margin: 0; font-size: 12.5px; line-height: 1.5; color: var(--text-muted-lit); }}
 .tag-list {{ display: flex; flex-wrap: wrap; gap: 4px; }}
 .tag {{
-  padding: 2px 6px; border-radius: var(--radius-xs);
+  padding: 2px 7px; border-radius: var(--radius-xs);
   background: var(--surface-sunken); border: 1px solid var(--border);
-  font-family: var(--font-mono); font-size: 10px; color: var(--brand);
+  font-family: var(--font-mono); font-size: 10.5px; color: var(--accent-gold);
 }}
+
+.insp-views {{ display: flex; flex-direction: column; gap: 4px; }}
+.insp-view-btn {{
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; height: 30px; padding: 0 9px; border-radius: var(--radius-sm);
+  background: var(--surface-sunken); border: 1px solid var(--border);
+  color: var(--text-muted-lit); font-size: 12px; font-weight: 500; text-align: left;
+}}
+.insp-view-btn:hover {{ border-color: var(--border-strong); color: var(--text-bright); background: var(--surface-raised); }}
+.insp-view-btn[aria-pressed="true"] {{
+  background: var(--accent-tint); border-color: var(--accent-line); color: var(--accent); font-weight: 600;
+}}
+.insp-view-btn kbd {{
+  font-size: 10px; padding: 0 5px; background: rgba(0,0,0,0.28); border-color: var(--border);
+}}
+
 .scrubber-row {{ display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }}
-.scrubber-row input[type="range"] {{ width: 100%; accent-color: var(--brand); cursor: pointer; }}
-.scrubber-pct {{ font-family: var(--font-mono); font-size: 11px; color: var(--brand); min-width: 34px; text-align: right; }}
+.scrubber-row input[type="range"] {{ width: 100%; accent-color: var(--accent); cursor: pointer; }}
+.scrubber-pct {{ font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; color: var(--accent); min-width: 36px; text-align: right; }}
+
 .action-grid {{ display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }}
 .act-btn {{
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
-  height: 28px; padding: 0 8px; border-radius: var(--radius-sm);
+  height: 30px; padding: 0 9px; border-radius: var(--radius-sm);
   background: var(--surface-raised); border: 1px solid var(--border-strong);
-  color: var(--text); font-size: 11px; font-weight: 500; text-decoration: none !important;
-  transition: background var(--dur-instant) ease, border-color var(--dur-instant) ease;
+  color: var(--text); font-size: 12px; font-weight: 500; text-decoration: none !important;
+  transition: background var(--dur-fast) ease, border-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }}
-.act-btn:hover {{ background: var(--control-on); border-color: var(--control-line); }}
-.act-btn--primary {{ background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); }}
-.act-btn--primary:hover {{ background: var(--brand); border-color: var(--brand); color: #0e0e0f; }}
+.act-btn:hover {{ background: var(--control-on); border-color: var(--accent-line); color: var(--text-bright); }}
+.act-btn--accent {{
+  background: var(--accent-tint); border-color: var(--accent-line); color: var(--accent); font-weight: 600;
+}}
+.act-btn--accent:hover {{ background: var(--accent); border-color: var(--accent); color: var(--accent-text); }}
+.act-btn--full {{ grid-column: 1 / -1; }}
 
-.file-tree {{ padding: 6px; display: flex; flex-direction: column; gap: 2px; }}
-.tree-item {{
-  display: flex; align-items: center; justify-content: space-between; gap: 6px;
-  width: 100%; height: 26px; padding: 0 7px; border: 0; border-radius: var(--radius-xs);
-  background: transparent; color: var(--text-muted-lit); font-size: 12px; text-align: left;
+/* FULL-WIDTH VIEWS (Gallery Grid + In-Site Docs — ZERO GitHub redirects!) */
+.grid-page, .doc-view {{
+  flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  padding: 22px 28px 44px; background: var(--bg);
 }}
-.tree-item:hover {{ background: var(--surface-raised); color: var(--text); }}
-.tree-item[aria-pressed="true"] {{ background: var(--selected); color: var(--text); box-shadow: inset 2px 0 0 var(--brand); }}
-.tree-item__left {{ display: flex; align-items: center; gap: 7px; min-width: 0; }}
-.tree-item__left img {{ width: 14px; height: 14px; object-fit: contain; flex: none; }}
-.tree-item__name {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-.tree-item__ext {{ font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); flex: none; }}
-.tree-item[aria-pressed="true"] .tree-item__ext {{ color: var(--brand); }}
-
-/* Bottom Filmstrip Dock */
-.dock {{
-  display: grid; grid-template-rows: 28px minmax(0, 1fr);
-  background: var(--surface); border-top: 1px solid var(--divider);
-  box-shadow: inset 0 1px 0 var(--border); min-height: 0;
+.doc-inner {{ max-width: 1120px; margin: 0 auto; }}
+.doc-head {{
+  display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 14px;
+  padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--border);
 }}
-.dock__bar {{
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 0 10px; border-bottom: 1px solid var(--border);
-}}
-.dock__tabs {{ display: flex; align-items: center; gap: 2px; overflow-x: auto; }}
-.dock__tab {{
-  height: 26px; padding: 0 10px; border: 0; border-bottom: 2px solid transparent;
-  background: transparent; color: var(--text-muted); font-size: 11px; font-weight: 600; white-space: nowrap;
-}}
-.dock__tab:hover {{ color: var(--text); }}
-.dock__tab[aria-selected="true"] {{ color: var(--text); border-bottom-color: var(--brand); }}
-.dock__hint {{ font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); white-space: nowrap; }}
-.dock__panel {{ min-height: 0; overflow: hidden; }}
-
-.filmstrip-layout {{ display: grid; grid-template-columns: 224px minmax(0, 1fr); height: 100%; min-height: 0; }}
-.filmstrip-ctrl {{
-  display: flex; flex-direction: column; gap: 6px; padding: 8px 10px;
-  border-right: 1px solid var(--border); background: var(--surface-sunken); overflow-y: auto;
-}}
-.search-box {{
-  display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px;
+.doc-head h1 {{ margin: 0; font-size: 22px; font-weight: 700; color: var(--text-bright); }}
+.doc-head p {{ margin: 5px 0 0; font-size: 13px; color: var(--text-muted); max-width: 66ch; }}
+.doc-search {{
+  display: flex; align-items: center; gap: 7px; height: 32px; padding: 0 11px;
   border-radius: var(--radius-pill); background: var(--surface); border: 1px solid var(--border-strong);
+  min-width: 260px;
 }}
-.search-box input {{ width: 100%; border: 0; background: transparent; font-size: 12px; color: var(--text); outline: none; }}
-.search-box input::placeholder {{ color: var(--text-faint); }}
-.cat-grid {{ display: flex; flex-wrap: wrap; gap: 4px; }}
-.cat-chip {{
-  height: 21px; padding: 0 7px; border-radius: var(--radius-xs);
+.doc-search:focus-within {{ border-color: var(--accent); }}
+.doc-search input {{ width: 100%; border: 0; background: transparent; font-size: 12.5px; color: var(--text-bright); outline: none; }}
+
+.grid-board {{
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+  gap: 12px; align-content: start;
+}}
+.grid-tile {{
+  display: flex; flex-direction: column; padding: 0; border-radius: var(--radius-md);
+  background: var(--surface); border: 1px solid var(--border); overflow: hidden; text-align: left;
+  transition: border-color var(--dur-fast) ease, transform var(--dur-fast) ease;
+}}
+.grid-tile:hover {{ border-color: var(--accent); transform: translateY(-2px); }}
+.grid-tile[aria-pressed="true"] {{ border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-line); }}
+.grid-tile__img {{ aspect-ratio: 16 / 10; background: var(--panel); overflow: hidden; }}
+.grid-tile__img img {{ width: 100%; height: 100%; object-fit: cover; object-position: top left; }}
+.grid-tile__foot {{
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 10px; font-size: 12px; border-top: 1px solid var(--border);
+}}
+.grid-tile__name {{ font-weight: 600; color: var(--text-bright); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.grid-tile__tag {{
+  font-family: var(--font-mono); font-size: 10.5px; color: var(--accent);
+  background: var(--accent-tint); border: 1px solid var(--accent-line);
+  padding: 1px 6px; border-radius: var(--radius-pill); flex: none;
+}}
+
+.doc-group {{ margin-bottom: 24px; }}
+.doc-group h3 {{
+  margin: 0 0 10px; font-size: 12px; font-weight: 700; color: var(--accent);
+  letter-spacing: 0.05em; text-transform: uppercase;
+}}
+.doc-table {{
+  width: 100%; border-collapse: collapse; background: var(--surface);
+  border: 1px solid var(--border); border-radius: var(--radius-md); overflow: hidden;
+}}
+.doc-table th, .doc-table td {{
+  padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top;
+}}
+.doc-table th {{ font-size: 11px; color: var(--text-muted); background: var(--surface-sunken); font-weight: 600; }}
+.doc-table tr:last-child td {{ border-bottom: 0; }}
+.fmt-ext {{ font-family: var(--font-mono); font-size: 11.5px; color: var(--text-bright); width: 26%; }}
+.fmt-views {{ font-size: 12px; color: var(--accent); font-weight: 500; width: 26%; }}
+.fmt-desc {{ font-size: 12.5px; color: var(--text-muted-lit); }}
+
+.doc-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 18px; }}
+.doc-card {{
+  padding: 16px 18px; border-radius: var(--radius-md);
   background: var(--surface); border: 1px solid var(--border);
-  color: var(--text-muted); font-size: 11px; font-weight: 500;
 }}
-.cat-chip:hover {{ color: var(--text); border-color: var(--border-strong); }}
-.cat-chip[aria-pressed="true"] {{ background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); }}
-.filmstrip-meta {{ margin-top: auto; font-size: 11px; color: var(--text-muted); display: flex; justify-content: space-between; }}
-.filmstrip-meta strong {{ color: var(--brand); }}
+.doc-card h3, .doc-card h4 {{ margin: 0 0 8px; font-size: 14px; font-weight: 700; color: var(--text-bright); }}
+.doc-card p, .doc-card li {{ margin: 0; font-size: 12.5px; color: var(--text-muted-lit); line-height: 1.55; }}
+.doc-card ul {{ margin: 8px 0 0; padding-left: 18px; display: grid; gap: 5px; }}
+.fm-grid, .pipe-grid {{ display: grid; grid-template-columns: repeat(4, minmax(180px, 1fr)); gap: 10px; }}
+.fm-card, .pipe-card {{
+  padding: 12px 14px; border-radius: var(--radius-md);
+  background: var(--surface); border: 1px solid var(--border);
+}}
+.fm-card__top {{ display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 6px; }}
+.fm-card__name, .pipe-card h4 {{ margin: 0 0 4px; font-size: 13px; font-weight: 600; color: var(--text-bright); }}
+.fm-card__key {{
+  font-family: var(--font-mono); font-size: 10.5px; color: var(--accent);
+  background: var(--accent-tint); border: 1px solid var(--accent-line);
+  padding: 1px 6px; border-radius: var(--radius-xs);
+}}
+.fm-card__desc, .pipe-card p {{ margin: 0; font-size: 12px; color: var(--text-muted); line-height: 1.45; }}
+.pipe-card__step {{ font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; color: var(--accent); margin-bottom: 4px; }}
 
-.filmstrip-track-wrap {{ display: grid; grid-template-rows: 20px minmax(0, 1fr); min-width: 0; height: 100%; }}
-.ruler {{
-  display: flex; align-items: center; gap: 10px; padding: 0 12px;
-  background: var(--surface); border-bottom: 1px solid var(--border);
-  font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); user-select: none; overflow: hidden;
+.cl-grid {{ display: grid; gap: 14px; }}
+.cl-card {{ padding: 16px 18px; border-radius: var(--radius-md); background: var(--surface); border: 1px solid var(--border); }}
+.cl-card h4 {{ margin: 0 0 10px; font-size: 14px; color: var(--accent); }}
+.cl-card ul {{ margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 12.5px; color: var(--text-muted-lit); }}
+.cmd-box {{
+  position: relative; padding: 14px 16px; border-radius: var(--radius-sm);
+  background: #121213; border: 1px solid var(--border-strong);
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.7; color: var(--text-bright);
+  margin: 10px 0 14px;
 }}
-.ruler__mark {{ display: inline-flex; align-items: center; gap: 4px; }}
-.ruler__dot {{ width: 5px; height: 5px; border-radius: 50%; background: var(--brand); }}
-.filmstrip-track {{
-  display: flex; align-items: center; gap: 8px; padding: 8px 12px;
-  overflow-x: auto; overflow-y: hidden; scrollbar-color: var(--control-on) var(--surface);
+.cmd-box pre {{ margin: 0; overflow-x: auto; }}
+.cmd-box .ps {{ color: var(--accent); user-select: none; }}
+.cmd-copy {{
+  position: absolute; top: 9px; right: 9px; height: 26px; padding: 0 10px;
+  border-radius: var(--radius-xs); background: var(--accent-tint);
+  border: 1px solid var(--accent-line); color: var(--accent); font-size: 11px; font-weight: 600;
 }}
-.thumb {{
-  flex: none; width: 156px; display: flex; flex-direction: column; padding: 0;
-  border-radius: var(--radius-sm); background: var(--surface-sunken); border: 1px solid var(--border);
-  overflow: hidden; text-align: left;
-}}
-.thumb:hover {{ border-color: var(--control-line); }}
-.thumb[aria-pressed="true"] {{ border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand-line); }}
-.thumb__img {{ height: 86px; background: #141416; overflow: hidden; position: relative; }}
-.thumb__img img {{ width: 100%; height: 100%; object-fit: cover; object-position: top left; }}
-.thumb__count {{
-  position: absolute; top: 4px; right: 4px; padding: 1px 5px; border-radius: var(--radius-xs);
-  background: rgba(14, 14, 16, 0.85); border: 1px solid var(--brand-line);
-  color: var(--brand); font-family: var(--font-mono); font-size: 9px; font-weight: 600;
-}}
-.thumb__bar {{ display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 7px; background: var(--surface); font-size: 11px; }}
-.thumb__name {{ color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-.thumb[aria-pressed="true"] .thumb__name {{ color: var(--brand); font-weight: 600; }}
-.thumb__idx {{ font-family: var(--font-mono); font-size: 10px; color: var(--text-faint); }}
+.cmd-copy:hover {{ background: var(--accent); color: var(--accent-text); }}
 
-.drawer-scroll {{ height: 100%; overflow: auto; padding: 10px 12px; }}
-.fm-grid, .pipe-grid {{ display: grid; grid-template-columns: repeat(4, minmax(175px, 1fr)); gap: 8px; }}
-.fm-card, .pipe-card {{ padding: 8px 10px; border-radius: var(--radius-sm); background: var(--surface-sunken); border: 1px solid var(--border); }}
-.fm-card__top {{ display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }}
-.fm-card__name, .pipe-card h4 {{ margin: 0 0 3px; font-size: 12px; font-weight: 600; color: var(--text); }}
-.fm-card__key {{ font-family: var(--font-mono); font-size: 10px; color: var(--brand); background: var(--brand-soft); padding: 1px 5px; border-radius: var(--radius-xs); }}
-.fm-card__desc, .pipe-card p {{ margin: 0; font-size: 11px; color: var(--text-muted); line-height: 1.4; }}
-.pipe-card__step {{ font-family: var(--font-mono); font-size: 10px; color: var(--guide); margin-bottom: 3px; }}
-
-/* Status Bar (26px) */
+/* Status Bar (28px) */
 .statusbar {{
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
-  height: var(--status-h); padding: 0 10px;
+  height: var(--status-h); padding: 0 12px;
   background: var(--surface); border-top: 1px solid var(--divider);
-  box-shadow: inset 0 1px 0 var(--border); font-size: 11px; color: var(--text-muted);
+  box-shadow: inset 0 1px 0 var(--border); font-size: 11.5px; color: var(--text-muted);
 }}
-.statusbar__left, .statusbar__right {{ display: flex; align-items: center; gap: 10px; white-space: nowrap; overflow: hidden; }}
-.status-dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--success); margin-right: 4px; }}
-.status-btn {{ border: 0; background: transparent; padding: 0; font-size: 11px; color: var(--text-muted-lit); }}
-.status-btn:hover {{ color: var(--brand); }}
+.statusbar__left, .statusbar__right {{ display: flex; align-items: center; gap: 12px; white-space: nowrap; overflow: hidden; }}
+.status-dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); margin-right: 6px; }}
+.status-btn {{ border: 0; background: transparent; padding: 0; font-size: 11.5px; color: var(--text-muted-lit); }}
+.status-btn:hover {{ color: var(--accent); }}
 
-@media (max-width: 980px) {{
+/* Responsive: Mobile & Narrow Viewports */
+@media (max-width: 1080px) {{
   .app {{ display: flex; flex-direction: column; height: auto; min-height: 100dvh; overflow: visible; }}
-  .topbar {{ position: relative; height: auto; min-height: 40px; flex-wrap: wrap; padding: 6px 10px; row-gap: 6px; }}
-  .topbar__left {{ flex-wrap: wrap; }}
-  .topbar__center, .topbar__left [data-hide-mobile], .dock__hint {{ display: none; }}
+  .topbar {{ height: auto; min-height: 44px; flex-wrap: wrap; padding: 7px 10px; gap: 6px; }}
+  .topbar__left {{ width: 100%; justify-content: space-between; }}
+  .topbar__right {{ width: 100%; justify-content: flex-end; }}
   .workspace {{ display: flex; flex-direction: column; overflow: visible; }}
-  .stage-toolbar {{ height: auto; min-height: 30px; padding: 5px 10px; }}
-  .stage-toolbar__right {{ display: none; }}
-  .rail {{ flex-direction: row; width: 100%; padding: 4px 8px; border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto; }}
-  .rail__group {{ flex-direction: row; }}
-  .rail-sep {{ width: 1px; height: 18px; margin: 0 4px; }}
-  .pane img {{ max-height: 52vh; }}
+  .explorer {{ border-right: 0; border-bottom: 1px solid var(--border); }}
+  .explorer__list {{ flex-direction: row; overflow-x: auto; overflow-y: hidden; padding: 8px; gap: 6px; }}
+  .file-row {{ width: auto; flex: none; padding: 6px 10px; border: 1px solid var(--border); }}
+  .explorer__foot {{ display: none; }}
+  .pane img {{ max-height: 54vh; }}
   .inspector {{ border-left: 0; border-top: 1px solid var(--border); }}
-  .dock {{ display: block; height: auto; }}
-  .filmstrip-layout, .fm-grid, .pipe-grid, .doc-grid {{ grid-template-columns: minmax(0, 1fr); height: auto; }}
-  .filmstrip-ctrl {{ border-right: 0; border-bottom: 1px solid var(--border); }}
-  .statusbar {{ height: auto; padding: 6px 10px; flex-wrap: wrap; }}
-}}
-@media (pointer: coarse) {{
-  .tb-btn, .act-btn, .cat-chip {{ min-height: 32px; }}
-  .rail-btn {{ width: 34px; height: 34px; }}
-  .tree-item {{ height: 32px; }}
+  .fm-grid, .pipe-grid, .doc-grid {{ grid-template-columns: minmax(0, 1fr); }}
+  .statusbar {{ height: auto; padding: 7px 10px; flex-wrap: wrap; }}
 }}
 @media (prefers-reduced-motion: reduce) {{
   *, *::before, *::after {{ transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }}
-}}
-@media (prefers-contrast: more) {{
-  :root {{ --border: rgba(255,255,255,0.28); --border-strong: rgba(255,255,255,0.5); --text-muted: #c8c8cc; }}
 }}
 </style>
 </head>
@@ -1033,86 +1071,93 @@ kbd {{
 <div class="app">
   <header class="topbar">
     <div class="topbar__left">
-      <button type="button" class="brand" data-view="preview">
+      <button type="button" class="brand" data-page="preview">
         <img src="../resources/icons/quickview.png" alt="">
         <span>Quick View</span>
         <span class="brand__badge">Linux</span>
       </button>
       <span class="vsep" aria-hidden="true"></span>
-      <button type="button" class="tb-btn is-active" data-view="preview" aria-pressed="true">Preview</button>
-      <button type="button" class="tb-btn" data-view="grid" aria-pressed="false">All {TOTAL_SAMPLES}</button>
-      <button type="button" class="tb-btn" data-view="formats" aria-pressed="false">Formats</button>
-      <button type="button" class="tb-btn" data-view="features" aria-pressed="false" data-hide-mobile="1">Features</button>
-      <button type="button" class="tb-btn" data-view="sandbox" aria-pressed="false" data-hide-mobile="1">Sandboxing</button>
-      <button type="button" class="tb-btn" data-view="install" aria-pressed="false">Install</button>
-      <button type="button" class="tb-btn" data-view="changelog" aria-pressed="false" data-hide-mobile="1">Changelog</button>
-    </div>
-
-    <div class="topbar__center">
-      <div class="doc-title" aria-live="polite">
-        <span class="doc-title__name" id="topFileName">TrailKit (Git Repo)</span>
-        <span class="doc-title__mode" id="topFileMode">Overview</span>
-      </div>
+      <nav class="topbar__nav" aria-label="Main navigation">
+        <button type="button" class="nav-btn is-active" data-page="preview" aria-pressed="true">Live Previews</button>
+        <button type="button" class="nav-btn" data-page="grid" aria-pressed="false">All {TOTAL_SAMPLES} Gallery</button>
+        <button type="button" class="nav-btn" data-page="formats" aria-pressed="false">Formats</button>
+        <button type="button" class="nav-btn" data-page="features" aria-pressed="false">Features &amp; Shortcuts</button>
+        <button type="button" class="nav-btn" data-page="sandbox" aria-pressed="false">Sandboxing</button>
+        <button type="button" class="nav-btn" data-page="install" aria-pressed="false">Install</button>
+        <button type="button" class="nav-btn" data-page="changelog" aria-pressed="false">Changelog</button>
+      </nav>
     </div>
 
     <div class="topbar__right">
-      <a class="tb-btn" href="demo.html">Editorial</a>
-      <a class="tb-btn" href="https://github.com/deathrashed/QuickView" target="_blank" rel="noopener">GitHub</a>
-      <button type="button" class="tb-btn tb-btn--brand" id="topSpace" aria-keyshortcuts="Space">Space</button>
+      <button type="button" class="nav-btn nav-btn--outline" id="topSpace" aria-keyshortcuts="Space" title="Simulate pressing Space in your file manager">Press Space</button>
+      <a class="nav-btn nav-btn--solid" href="https://github.com/deathrashed/QuickView" target="_blank" rel="noopener">GitHub</a>
     </div>
   </header>
 
-  <div class="workspace">
-    <aside class="rail" aria-label="Workbench views">
-      <div class="rail__group">
-        <button type="button" class="rail-btn" data-view="preview" aria-pressed="true" title="Preview canvas">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
-        </button>
-        <button type="button" class="rail-btn" data-view="grid" aria-pressed="false" title="All {TOTAL_SAMPLES} samples grid">
-          <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
-        </button>
-        <div class="rail-sep" aria-hidden="true"></div>
-        <button type="button" class="rail-btn" data-view="formats" aria-pressed="false" title="Format encyclopedia">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
-        </button>
-        <button type="button" class="rail-btn" data-view="features" aria-pressed="false" title="Features, editing & shortcuts">
-          <svg class="ico" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-        </button>
-        <button type="button" class="rail-btn" data-view="sandbox" aria-pressed="false" title="Sandboxed rendering & file managers">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/></svg>
-        </button>
-        <button type="button" class="rail-btn" data-view="install" aria-pressed="false" title="Install & packages">
-          <svg class="ico" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
-        </button>
-        <button type="button" class="rail-btn" data-view="changelog" aria-pressed="false" title="Changelog & license">
-          <svg class="ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg>
-        </button>
+  <div class="workspace" id="workspace">
+    <!-- LEFT FILE EXPLORER (Dolphin-style file list) -->
+    <aside class="explorer" aria-label="Sample files">
+      <div class="explorer__head">
+        <div class="explorer__title-row">
+          <span class="explorer__title">Sample Files</span>
+          <span class="explorer__count" id="count">{TOTAL_SAMPLES} / {TOTAL_SAMPLES}</span>
+        </div>
+        <div class="search-box">
+          <svg class="ico ico--sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input type="search" id="filter" placeholder="Search files or views (git, sql, mp4…)" aria-label="Filter files or views">
+        </div>
+        <div class="cat-grid" role="group" aria-label="Filter by category">
+          <button type="button" class="cat-chip" data-cat="all" aria-pressed="true">All</button>
+          <button type="button" class="cat-chip" data-cat="code" aria-pressed="false">Git &amp; Data</button>
+          <button type="button" class="cat-chip" data-cat="media" aria-pressed="false">Video &amp; Audio</button>
+          <button type="button" class="cat-chip" data-cat="images" aria-pressed="false">Images &amp; 3D</button>
+          <button type="button" class="cat-chip" data-cat="folders" aria-pressed="false">Folders</button>
+          <button type="button" class="cat-chip" data-cat="documents" aria-pressed="false">Docs &amp; Cards</button>
+        </div>
       </div>
-      <div class="rail__group">
-        <button type="button" class="rail-btn" id="prevBtn" title="Previous sample (↑)">
-          <svg class="ico" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>
-        </button>
-        <button type="button" class="rail-btn" id="nextBtn" title="Next sample (↓)">
-          <svg class="ico" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-        </button>
+
+      <div class="explorer__list" id="fileList" role="listbox" aria-label="Sample file list"></div>
+      <div class="explorer__empty" id="emptyMsg" hidden>No matching files. Clear search or click <strong>All</strong>.</div>
+
+      <div class="explorer__foot">
+        <span><kbd>↑</kbd> <kbd>↓</kbd> Browse · <kbd>1–7</kbd> Views</span>
+        <div class="step-group">
+          <button type="button" class="icon-btn" id="prevBtn" title="Previous file (↑)" aria-label="Previous file">
+            <svg class="ico ico--sm" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="nextBtn" title="Next file (↓)" aria-label="Next file">
+            <svg class="ico ico--sm" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+          </button>
+        </div>
       </div>
     </aside>
 
+    <!-- CENTER STAGE & FULL-WIDTH PAGES -->
     <main class="canvas-wrap">
-      <!-- Stage Toolbar (multi-view tabs + Split Compare + Framing toggle) -->
+      <!-- Preview Mode Toolbar -->
       <div class="stage-toolbar" id="stageToolbar">
         <div class="stage-toolbar__left">
-          <div class="seg seg--views" role="group" aria-label="Sample views" id="viewTabs"></div>
-          <button type="button" class="split-toggle" id="splitToggle" aria-pressed="false" title="Compare two views side-by-side">Split Compare</button>
-          <div class="seg" role="group" aria-label="Capture framing" id="frameSeg">
-            <button type="button" data-framing="body" aria-pressed="true" title="Show pure preview content directly">Preview Content</button>
-            <button type="button" data-framing="full" aria-pressed="false" title="Include Quick View sidebar and header">With Sidebar</button>
-          </div>
+          <span class="stage-file"><img id="stageIcon" src="../resources/icons/peek/code.png" alt=""><span id="stageName">TrailKit (Git Repo)</span></span>
+          <div class="view-tabs" role="group" aria-label="Switch preview mode" id="viewTabs"></div>
         </div>
         <div class="stage-toolbar__right">
-          <span class="chip chip--brand" id="stageCat">Git &amp; Code</span>
-          <span class="chip" id="stageSplit">4 views</span>
-          <span class="chip" id="stageIndex">01 / {TOTAL_SAMPLES}</span>
+          <button type="button" class="split-toggle" id="splitToggle" aria-pressed="false" title="Drag a divider to compare two views side-by-side">Split Compare</button>
+          <div class="seg" role="group" aria-label="Preview framing" id="frameSeg">
+            <button type="button" data-framing="body" aria-pressed="true" title="Show the preview content directly">Preview Only</button>
+            <button type="button" data-framing="full" aria-pressed="false" title="Show the full Quick View window with its inspector sidebar">Full App + Sidebar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Contextual Split Compare Bar (visible only while comparing 2 views) -->
+      <div class="split-bar" id="splitBar" hidden>
+        <div class="split-bar__side">
+          <span>◀ Left:</span>
+          <select class="split-select" id="compareWithSelect" aria-label="Choose left view to compare"></select>
+        </div>
+        <span class="split-bar__hint" id="splitReadout">Drag divider · 42%</span>
+        <div class="split-bar__side">
+          <span>Right: <strong id="splitRightLabel">Overview</strong> ▶</span>
         </div>
       </div>
 
@@ -1120,22 +1165,33 @@ kbd {{
       <div class="artboard-area" id="artboardArea">
         <div class="pane" id="pane">
           <div id="photos"></div>
-          <input type="range" id="paneRange" min="0" max="100" value="40" aria-label="Compare views">
+          <input type="range" id="paneRange" min="0" max="100" value="42" aria-label="Compare views">
           <span class="grip" id="grip" aria-hidden="true"></span>
         </div>
         <div id="closed" hidden>
           <img src="../resources/icons/quickview.png" alt="">
           <strong id="closedName">TrailKit (Git Repo)</strong>
-          <p>Preview hidden. Press <kbd>Space</kbd> or click Space in the top bar to reopen.</p>
-          <button type="button" class="act-btn act-btn--primary" id="reopenBtn">Open Preview</button>
+          <p>Preview hidden — just like pressing <kbd>Space</kbd> in Dolphin or Nautilus. Press <kbd>Space</kbd> again to reopen immediately.</p>
+          <button type="button" class="act-btn act-btn--accent" id="reopenBtn">Reopen Preview</button>
         </div>
       </div>
 
-      <!-- VIEW 2: ALL SAMPLES GRID -->
-      <div class="grid-board" id="view-grid" hidden aria-label="All {TOTAL_SAMPLES} sample previews"></div>
+      <!-- VIEW 2: ALL 42 GALLERY GRID -->
+      <div class="grid-page" id="page-grid" hidden>
+        <div class="doc-inner">
+          <div class="doc-head">
+            <div>
+              <h1>All {TOTAL_SAMPLES} Live Captures ({TOTAL_VIEWS} Views)</h1>
+              <p>Every capture comes from a real offscreen Quick View render. Click any card to open it in Live Previews and explore all of its views.</p>
+            </div>
+            <button type="button" class="act-btn act-btn--accent" data-page="preview">Back to Live Previews</button>
+          </div>
+          <div class="grid-board" id="gridBoard" aria-label="All {TOTAL_SAMPLES} sample previews"></div>
+        </div>
+      </div>
 
       <!-- VIEW 3: SEARCHABLE FORMAT ENCYCLOPEDIA -->
-      <div class="doc-view" id="view-formats" hidden>
+      <div class="doc-view" id="page-formats" hidden>
         <div class="doc-inner">
           <div class="doc-head">
             <div>
@@ -1151,15 +1207,15 @@ kbd {{
         </div>
       </div>
 
-      <!-- VIEW 4: FEATURES, EDITING & KEYBOARD SHORTCUTS -->
-      <div class="doc-view" id="view-features" hidden>
+      <!-- VIEW 4: FEATURES & KEYBOARD SHORTCUTS -->
+      <div class="doc-view" id="page-features" hidden>
         <div class="doc-inner">
           <div class="doc-head">
             <div>
               <h1>Features, Views &amp; Shortcuts</h1>
               <p>Multi-tab inspectors, Git blame &amp; history, CSV charts, SQLite foreign key graphs, audio cue points &amp; loudness, video storyboards, inline editing and keyboard workflow.</p>
             </div>
-            <button type="button" class="act-btn act-btn--primary" data-view="preview">Back to Preview</button>
+            <button type="button" class="act-btn act-btn--accent" data-page="preview">Back to Live Previews</button>
           </div>
           <div class="doc-grid">
             <div class="doc-card">
@@ -1190,14 +1246,14 @@ kbd {{
       </div>
 
       <!-- VIEW 5: SANDBOXED RENDERING & FILE MANAGERS -->
-      <div class="doc-view" id="view-sandbox" hidden>
+      <div class="doc-view" id="page-sandbox" hidden>
         <div class="doc-inner">
           <div class="doc-head">
             <div>
               <h1>Sandboxed Rendering &amp; File Managers</h1>
               <p>How Quick View isolates untrusted decoders with bubblewrap and integrates with 8 Linux file managers on Wayland and X11.</p>
             </div>
-            <button type="button" class="act-btn act-btn--primary" data-view="install">Install Guide</button>
+            <button type="button" class="act-btn act-btn--accent" data-page="install">Install Guide</button>
           </div>
           <div class="doc-group">
             <h3>Bubblewrap Preview Pipeline</h3>
@@ -1229,14 +1285,14 @@ kbd {{
       </div>
 
       <!-- VIEW 6: INSTALL & PACKAGES -->
-      <div class="doc-view" id="view-install" hidden>
+      <div class="doc-view" id="page-install" hidden>
         <div class="doc-inner">
           <div class="doc-head">
             <div>
               <h1>Install Quick View on Linux</h1>
               <p>Wayland &amp; X11 · Requires Python 3.10+, Git and bubblewrap (<code>bwrap</code>). Reuses system PySide6 6.4+ when available.</p>
             </div>
-            <button type="button" class="act-btn act-btn--primary" data-view="formats">Browse Formats</button>
+            <button type="button" class="act-btn act-btn--accent" data-page="formats">Browse Formats</button>
           </div>
           <div class="doc-grid">
             <div class="doc-card">
@@ -1266,14 +1322,14 @@ kbd {{
       </div>
 
       <!-- VIEW 7: CHANGELOG & LICENSE -->
-      <div class="doc-view" id="view-changelog" hidden>
+      <div class="doc-view" id="page-changelog" hidden>
         <div class="doc-inner">
           <div class="doc-head">
             <div>
               <h1>Changelog &amp; License</h1>
               <p>Recent highlights on <code>release/v0.1.0</code> and Quick View’s GNU GPL-3.0 licensing terms.</p>
             </div>
-            <button type="button" class="act-btn act-btn--primary" data-view="preview">Back to Preview</button>
+            <button type="button" class="act-btn act-btn--accent" data-page="preview">Back to Live Previews</button>
           </div>
           <div class="cl-grid">{changelog_html}</div>
           <div class="doc-card" style="margin-top:14px">
@@ -1284,133 +1340,62 @@ kbd {{
       </div>
     </main>
 
-    <!-- RIGHT INSPECTOR (316px) -->
-    <aside class="inspector" aria-label="Sample inspector">
-      <div class="panel-tabs" role="tablist">
-        <button type="button" class="panel-tab" role="tab" data-insp-tab="props" aria-selected="true">Inspector</button>
-        <button type="button" class="panel-tab" role="tab" data-insp-tab="files" aria-selected="false">Samples (<span id="inspFileCount">{TOTAL_SAMPLES}</span>)</button>
+    <!-- RIGHT INSPECTOR: Clean, Scannable Context & Controls -->
+    <aside class="inspector" aria-label="Preview details and controls">
+      <div class="inspector__head">
+        <span class="inspector__title">Preview Details</span>
+        <span class="inspector__pos" id="inspPos">01 / {TOTAL_SAMPLES}</span>
       </div>
 
-      <div class="inspector__body" id="inspProps">
-        <details class="prop-sec" open>
-          <summary>Selection</summary>
-          <div class="prop-sec__content">
-            <div class="prop-row"><span class="prop-label">Sample</span><span class="prop-val prop-val--mono" id="propName">TrailKit (Git Repo)</span></div>
-            <div class="prop-row"><span class="prop-label">Group</span><span class="prop-val" id="propCat">Git &amp; Code</span></div>
-            <div class="prop-row"><span class="prop-label">Active View</span><span class="prop-val prop-val--mono" id="propViews">Overview</span></div>
-          </div>
-        </details>
+      <div class="inspector__body">
+        <section class="insp-sec">
+          <h2 class="insp-title" id="inspName">TrailKit (Git Repo)</h2>
+          <span class="insp-cat" id="inspCat">Git &amp; Code</span>
+          <p class="insp-note" id="inspNote"></p>
+          <div class="tag-list" id="inspTags"></div>
+        </section>
 
-        <details class="prop-sec" open id="viewsSec">
-          <summary><span>Views &amp; Interactions (<span id="propViewCount">4</span>)</span></summary>
-          <div class="prop-sec__content">
-            <div class="view-pills" id="inspViewPills"></div>
-          </div>
-        </details>
+        <section class="insp-sec" id="inspViewsSec">
+          <div class="insp-sec__label">Views for this file <span id="inspViewCount">4</span></div>
+          <div class="insp-views" id="inspViews"></div>
+        </section>
 
-        <details class="prop-sec" open id="compareSec">
-          <summary>Split Comparison</summary>
-          <div class="prop-sec__content">
-            <div class="scrubber-row">
-              <input type="range" id="inspRange" min="0" max="100" value="40" aria-label="Split percentage">
-              <span class="scrubber-pct" id="inspPct">40%</span>
-            </div>
-            <div class="action-grid">
-              <button type="button" class="act-btn" id="inspSplitBtn">Enable Split</button>
-              <button type="button" class="act-btn" data-set-split="50">50 / 50</button>
-            </div>
+        <section class="insp-sec" id="compareSec">
+          <div class="insp-sec__label">Side-by-Side Compare <span id="inspPct">42%</span></div>
+          <div class="scrubber-row">
+            <input type="range" id="inspRange" min="0" max="100" value="42" aria-label="Split percentage">
           </div>
-        </details>
-
-        <details class="prop-sec" open>
-          <summary>What Quick View Does</summary>
-          <div class="prop-sec__content">
-            <p class="prop-note" id="propNote"></p>
-            <div class="tag-list" id="propTags"></div>
+          <div class="action-grid">
+            <button type="button" class="act-btn act-btn--accent" id="inspSplitBtn">Split Compare</button>
+            <button type="button" class="act-btn" data-set-split="50">Center 50 / 50</button>
           </div>
-        </details>
+        </section>
 
-        <details class="prop-sec" open>
-          <summary>Explore Inside Site</summary>
-          <div class="prop-sec__content">
-            <div class="action-grid">
-              <button type="button" class="act-btn act-btn--primary" id="inspSpace">Toggle Space</button>
-              <button type="button" class="act-btn" id="copyHashBtn">Copy Link</button>
-              <button type="button" class="act-btn" data-view="formats">All Formats</button>
-              <button type="button" class="act-btn" data-view="install">Install Guide</button>
-            </div>
+        <section class="insp-sec">
+          <div class="insp-sec__label">Quick Actions</div>
+          <div class="action-grid">
+            <button type="button" class="act-btn act-btn--full" id="inspFrameBtn">Show Full App + Sidebar</button>
+            <button type="button" class="act-btn" id="inspSpace">Hide (Space)</button>
+            <button type="button" class="act-btn" id="copyHashBtn">Copy Link</button>
+            <button type="button" class="act-btn" data-page="formats">All Formats</button>
+            <button type="button" class="act-btn act-btn--accent" data-page="install">Install</button>
           </div>
-        </details>
-      </div>
-
-      <div class="inspector__body" id="inspFiles" hidden>
-        <div class="file-tree" id="fileTree" role="list"></div>
+        </section>
       </div>
     </aside>
   </div>
 
-  <!-- BOTTOM WORKBENCH DOCK -->
-  <section class="dock" aria-label="Sample filmstrip and quick reference">
-    <div class="dock__bar">
-      <div class="dock__tabs" role="tablist">
-        <button type="button" class="dock__tab" role="tab" data-dock="filmstrip" aria-selected="true">Filmstrip · {TOTAL_SAMPLES} Samples ({TOTAL_VIEWS} Views)</button>
-        <button type="button" class="dock__tab" role="tab" data-dock="managers" aria-selected="false">File Managers · 8</button>
-        <button type="button" class="dock__tab" role="tab" data-dock="sandbox" aria-selected="false">Sandboxing</button>
-      </div>
-      <span class="dock__hint">↑ ↓ Browse · 1-7 Switch View · Space Toggle · Drag Split</span>
-    </div>
-
-    <div class="dock__panel" id="dock-filmstrip">
-      <div class="filmstrip-layout">
-        <div class="filmstrip-ctrl">
-          <div class="search-box">
-            <svg class="ico ico--sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="search" id="filter" placeholder="Filter {TOTAL_SAMPLES} files (git, sql, csv, mp4…)" aria-label="Filter files or formats">
-          </div>
-          <div class="cat-grid" role="group" aria-label="Filter by category">
-            <button type="button" class="cat-chip" data-cat="all" aria-pressed="true">All</button>
-            <button type="button" class="cat-chip" data-cat="code" aria-pressed="false">Git / Data</button>
-            <button type="button" class="cat-chip" data-cat="media" aria-pressed="false">Video / Audio</button>
-            <button type="button" class="cat-chip" data-cat="images" aria-pressed="false">Images / 3D</button>
-            <button type="button" class="cat-chip" data-cat="folders" aria-pressed="false">Folders</button>
-            <button type="button" class="cat-chip" data-cat="documents" aria-pressed="false">Docs / Cards</button>
-          </div>
-          <div class="filmstrip-meta">
-            <span>Visible captures</span>
-            <strong id="count">{TOTAL_SAMPLES} / {TOTAL_SAMPLES}</strong>
-          </div>
-        </div>
-        <div class="filmstrip-track-wrap">
-          <div class="ruler" aria-hidden="true">
-            <span class="ruler__mark"><span class="ruler__dot"></span>SAMPLES</span>
-            <span>01</span><span>08</span><span>16</span><span>24</span><span>32</span><span>{TOTAL_SAMPLES}</span>
-            <span>{TOTAL_VIEWS} REAL OFFSCREEN QT VIEWS · MULTI-TAB &amp; SPLIT COMPARE</span>
-          </div>
-          <div class="filmstrip-track" id="filmstripTrack" role="listbox" aria-label="Sample files"></div>
-        </div>
-      </div>
-    </div>
-
-    <div class="dock__panel" id="dock-managers" hidden>
-      <div class="drawer-scroll"><div class="fm-grid">{fm_cards}</div></div>
-    </div>
-
-    <div class="dock__panel" id="dock-sandbox" hidden>
-      <div class="drawer-scroll"><div class="pipe-grid">{pipe_cards}</div></div>
-    </div>
-  </section>
-
   <footer class="statusbar">
     <div class="statusbar__left">
-      <span><span class="status-dot" aria-hidden="true"></span>Quick View for Linux · {TOTAL_VIEWS} live views · Bubblewrap isolated</span>
-      <span id="statusFile">TrailKit (Git Repo)</span>
+      <span><span class="status-dot" aria-hidden="true"></span>Quick View for Linux · {TOTAL_SAMPLES} samples · {TOTAL_VIEWS} real views · Bubblewrap isolated</span>
+      <span id="statusFile">TrailKit (Git Repo) — Overview</span>
     </div>
     <div class="statusbar__right">
-      <a href="demo.html">Editorial View</a>
-      <button type="button" class="status-btn" data-view="formats">All Formats</button>
-      <button type="button" class="status-btn" data-view="features">Shortcuts</button>
-      <button type="button" class="status-btn" data-view="sandbox">Sandboxing</button>
-      <button type="button" class="status-btn" data-view="changelog">Changelog · GPL-3.0</button>
+      <button type="button" class="status-btn" data-page="formats">Formats</button>
+      <button type="button" class="status-btn" data-page="features">Shortcuts</button>
+      <button type="button" class="status-btn" data-page="sandbox">Sandboxing</button>
+      <button type="button" class="status-btn" data-page="install">Install</button>
+      <button type="button" class="status-btn" data-page="changelog">GPL-3.0</button>
     </div>
   </footer>
 </div>
@@ -1420,36 +1405,31 @@ const SAMPLE_DATA = {data_json};
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 
+const workspace = $('#workspace');
 const pane = $('#pane');
 const paneRange = $('#paneRange');
 const inspRange = $('#inspRange');
 const grip = $('#grip');
 const search = $('#filter');
-const filmstripTrack = $('#filmstripTrack');
-const fileTree = $('#fileTree');
-const gridBoard = $('#view-grid');
+const fileList = $('#fileList');
+const gridBoard = $('#gridBoard');
 const viewTabs = $('#viewTabs');
-const inspViewPills = $('#inspViewPills');
+const inspViews = $('#inspViews');
 const splitToggle = $('#splitToggle');
+const splitBar = $('#splitBar');
+const compareWithSelect = $('#compareWithSelect');
 
 const files = SAMPLE_DATA.map((d, index) => {{
   const num = String(index + 1).padStart(2, '0');
   const vCount = d.views.length;
-  const badge = vCount > 1 ? `<span class="thumb__count">${{vCount}} views</span>` : '';
-  const thumb = document.createElement('button');
-  thumb.type = 'button';
-  thumb.className = 'thumb';
-  thumb.setAttribute('role', 'option');
-  thumb.innerHTML = `<div class="thumb__img"><img loading="lazy" src="${{d.views[0].body}}" alt="${{d.name}}">${{badge}}</div>
-    <div class="thumb__bar"><span class="thumb__name">${{d.name}}</span><span class="thumb__idx">${{num}}</span></div>`;
-  filmstripTrack.append(thumb);
 
-  const treeBtn = document.createElement('button');
-  treeBtn.type = 'button';
-  treeBtn.className = 'tree-item';
-  treeBtn.innerHTML = `<span class="tree-item__left"><img src="${{d.icon}}" alt=""><span class="tree-item__name">${{d.name}}</span></span>
-    <span class="tree-item__ext">${{vCount > 1 ? vCount + ' views' : d.views[0].label}}</span>`;
-  fileTree.append(treeBtn);
+  const row = document.createElement('button');
+  row.type = 'button';
+  row.className = 'file-row';
+  row.setAttribute('role', 'option');
+  row.innerHTML = `<span class="file-row__left"><img src="${{d.icon}}" alt=""><span class="file-row__name">${{d.name}}</span></span>
+    <span class="file-row__badge">${{vCount > 1 ? vCount + ' views' : d.views[0].label}}</span>`;
+  fileList.append(row);
 
   const gridTile = document.createElement('button');
   gridTile.type = 'button';
@@ -1458,11 +1438,12 @@ const files = SAMPLE_DATA.map((d, index) => {{
     <div class="grid-tile__foot"><span class="grid-tile__name">${{d.name}}</span><span class="grid-tile__tag">${{vCount > 1 ? vCount + ' views' : d.views[0].label}}</span></div>`;
   gridBoard.append(gridTile);
 
-  return {{ ...d, index, num, thumb, treeBtn, gridTile }};
+  return {{ ...d, index, num, row, gridTile }};
 }});
 
 let selected = 0;
 let activeViewIdx = 0;
+let compareLeftIdx = 1;
 let splitEnabled = false;
 let activeCat = 'all';
 let visible = files;
@@ -1477,11 +1458,11 @@ function makeImg(src, alt) {{
   return img;
 }}
 
-function comparePairIndices(f) {{
-  if (f.views.length < 2) return [0, 0];
-  const rightIdx = activeViewIdx;
-  const leftIdx = activeViewIdx === 0 ? 1 : 0;
-  return [rightIdx, leftIdx];
+function ensureValidCompareIdx(f) {{
+  if (f.views.length < 2) {{ compareLeftIdx = 0; return; }}
+  if (compareLeftIdx >= f.views.length || compareLeftIdx === activeViewIdx) {{
+    compareLeftIdx = activeViewIdx === 0 ? 1 : 0;
+  }}
 }}
 
 function setSplit(val) {{
@@ -1492,47 +1473,65 @@ function setSplit(val) {{
   $('#inspPct').textContent = pct + '%';
   const f = files[selected];
   if (splitEnabled && f.views.length >= 2) {{
-    const [rIdx, lIdx] = comparePairIndices(f);
-    $('#stageSplit').textContent = `${{f.views[lIdx].label}} ${{pct}}% · ${{f.views[rIdx].label}}`;
-    paneRange.setAttribute('aria-valuetext', `${{pct}}% ${{f.views[lIdx].label}}, ${{100 - pct}}% ${{f.views[rIdx].label}}`);
-  }} else {{
-    $('#stageSplit').textContent = f.views.length > 1 ? `${{f.views.length}} views` : 'Single view';
+    const l = f.views[compareLeftIdx].label;
+    const r = f.views[activeViewIdx].label;
+    $('#splitReadout').textContent = `Drag divider · ${{pct}}% ${{l}} / ${{100 - pct}}% ${{r}}`;
+    paneRange.setAttribute('aria-valuetext', `${{pct}}% ${{l}}, ${{100 - pct}}% ${{r}}`);
   }}
+}}
+
+function syncCompareSelect(f) {{
+  if (f.views.length < 2) return;
+  compareWithSelect.replaceChildren(...f.views.map((v, i) => {{
+    const opt = document.createElement('option');
+    opt.value = i;
+    opt.textContent = v.label;
+    opt.disabled = i === activeViewIdx;
+    opt.selected = i === compareLeftIdx;
+    return opt;
+  }}));
 }}
 
 function renderPhotos() {{
   const f = files[selected];
   const hasMulti = f.views.length >= 2;
+  ensureValidCompareIdx(f);
   const useSplit = splitEnabled && hasMulti;
-  const [rIdx, lIdx] = comparePairIndices(f);
-  const vRight = f.views[rIdx];
-  const vLeft = f.views[lIdx];
+  const vRight = f.views[activeViewIdx];
+  const vLeft = f.views[compareLeftIdx];
   const rightSrc = framing === 'body' ? vRight.body : vRight.full;
   const leftSrc = framing === 'body' ? vLeft.body : vLeft.full;
 
   const els = useSplit ? [makeImg(rightSrc, vRight.label), makeImg(leftSrc, vLeft.label)] : [makeImg(rightSrc, vRight.label)];
   $('#photos').replaceChildren(...els);
+
+  pane.classList.toggle('has-split-bar', useSplit);
   paneRange.hidden = grip.hidden = !useSplit;
+  splitBar.hidden = !useSplit;
   splitToggle.hidden = !hasMulti;
   splitToggle.setAttribute('aria-pressed', String(useSplit));
   $('#compareSec').hidden = !hasMulti;
   $('#inspSplitBtn').textContent = useSplit ? 'Exit Split' : 'Split Compare';
+  $('#inspFrameBtn').textContent = framing === 'body' ? 'Show Full App + Sidebar' : 'Show Preview Only';
 
-  const modeTitle = useSplit ? `${{vLeft.label}} / ${{vRight.label}}` : vRight.label;
-  $('#topFileMode').textContent = modeTitle;
-  $('#propViews').textContent = modeTitle;
+  if (useSplit) {{
+    syncCompareSelect(f);
+    $('#splitRightLabel').textContent = vRight.label;
+  }}
+
+  const modeTitle = useSplit ? `${{vLeft.label}} vs ${{vRight.label}}` : vRight.label;
   $('#statusFile').textContent = `${{f.name}} — ${{modeTitle}}`;
   setSplit(paneRange.value);
 }}
 
 function renderViewButtons() {{
   const f = files[selected];
-  $('#propViewCount').textContent = f.views.length;
-  const makeBtns = (cls) => f.views.map((v, i) => {{
+  $('#inspViewCount').textContent = f.views.length;
+  viewTabs.replaceChildren(...f.views.map((v, i) => {{
     const b = document.createElement('button');
     b.type = 'button';
-    if (cls) b.className = cls;
-    b.textContent = v.label;
+    b.className = 'view-tab';
+    b.innerHTML = `<span class="view-tab__num">${{i + 1}}</span><span>${{v.label}}</span>`;
     b.setAttribute('aria-pressed', String(i === activeViewIdx));
     b.addEventListener('click', () => {{
       activeViewIdx = i;
@@ -1540,9 +1539,21 @@ function renderViewButtons() {{
       renderPhotos();
     }});
     return b;
-  }});
-  viewTabs.replaceChildren(...makeBtns(''));
-  inspViewPills.replaceChildren(...makeBtns('view-pill'));
+  }}));
+
+  inspViews.replaceChildren(...f.views.map((v, i) => {{
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'insp-view-btn';
+    b.innerHTML = `<span>${{v.label}}</span><kbd>${{i + 1}}</kbd>`;
+    b.setAttribute('aria-pressed', String(i === activeViewIdx));
+    b.addEventListener('click', () => {{
+      activeViewIdx = i;
+      renderViewButtons();
+      renderPhotos();
+    }});
+    return b;
+  }}));
 }}
 
 function setFraming(mode) {{
@@ -1551,34 +1562,23 @@ function setFraming(mode) {{
   renderPhotos();
 }}
 
-function setPage(view) {{
-  activePage = view;
-  const isPreview = view === 'preview';
+function setPage(page) {{
+  activePage = page;
+  const isPreview = page === 'preview';
+  workspace.classList.toggle('is-doc-mode', !isPreview);
   $('#stageToolbar').hidden = !isPreview;
+  splitBar.hidden = !isPreview || !splitEnabled || files[selected].views.length < 2;
   $('#artboardArea').hidden = !isPreview;
   ['grid', 'formats', 'features', 'sandbox', 'install', 'changelog'].forEach(id => {{
-    $('#view-' + id).hidden = id !== view;
+    $('#page-' + id).hidden = id !== page;
   }});
-  $$('[data-view]').forEach(b => {{
-    if (b.classList.contains('tb-btn') || b.classList.contains('rail-btn')) {{
-      const on = b.dataset.view === view;
+  $$('.topbar [data-page]').forEach(b => {{
+    if (b.classList.contains('nav-btn')) {{
+      const on = b.dataset.page === page;
       b.setAttribute('aria-pressed', String(on));
       b.classList.toggle('is-active', on);
     }}
   }});
-}}
-
-function setDock(tab) {{
-  $$('.dock__tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.dock === tab)));
-  ['filmstrip', 'managers', 'sandbox'].forEach(id => {{
-    $('#dock-' + id).hidden = id !== tab;
-  }});
-}}
-
-function setInspectorTab(tab) {{
-  $$('.panel-tab').forEach(b => b.setAttribute('aria-selected', String(b.dataset.inspTab === tab)));
-  $('#inspProps').hidden = tab !== 'props';
-  $('#inspFiles').hidden = tab !== 'files';
 }}
 
 function openPreview(open) {{
@@ -1587,45 +1587,55 @@ function openPreview(open) {{
   pane.hidden = !open;
   $('#closed').hidden = open;
   $('#topSpace').setAttribute('aria-expanded', String(open));
+  $('#topSpace').textContent = open ? 'Press Space' : 'Reopen (Space)';
+  $('#inspSpace').textContent = open ? 'Hide (Space)' : 'Show (Space)';
 }}
 
 function select(index, updateHash = true) {{
   selected = index;
   activeViewIdx = 0;
   const f = files[index];
+  compareLeftIdx = f.views.length >= 2 ? 1 : 0;
   splitEnabled = Boolean(f.defaultSplit && f.views.length >= 2);
   if (updateHash && location.hash !== '#' + f.key) {{
     history.replaceState(null, '', '#' + f.key);
   }}
   files.forEach(item => {{
     const active = item.index === index;
-    item.thumb.setAttribute('aria-pressed', String(active));
-    item.treeBtn.setAttribute('aria-pressed', String(active));
+    item.row.setAttribute('aria-pressed', String(active));
     item.gridTile.setAttribute('aria-pressed', String(active));
   }});
-  const tr = f.thumb.getBoundingClientRect();
-  const trackRect = filmstripTrack.getBoundingClientRect();
-  if (tr.left < trackRect.left || tr.right > trackRect.right) {{
-    filmstripTrack.scrollLeft += tr.left - trackRect.left - 12;
+
+  // Keep selected file visible inside explorer without scrolling the outer window
+  const rRect = f.row.getBoundingClientRect();
+  const lRect = fileList.getBoundingClientRect();
+  if (window.innerWidth > 1080) {{
+    if (rRect.top < lRect.top || rRect.bottom > lRect.bottom) {{
+      fileList.scrollTop += rRect.top - lRect.top - 10;
+    }}
+  }} else {{
+    if (rRect.left < lRect.left || rRect.right > lRect.right) {{
+      fileList.scrollLeft += rRect.left - lRect.left - 10;
+    }}
   }}
 
-  $('#topFileName').textContent = f.name;
-  $('#stageCat').textContent = f.catLabel;
-  $('#stageIndex').textContent = `${{f.num}} / ${{files.length}}`;
-  $('#propName').textContent = f.name;
-  $('#propCat').textContent = f.catLabel;
-  $('#propNote').textContent = f.note;
+  $('#stageIcon').src = f.icon;
+  $('#stageName').textContent = f.name;
+  $('#inspPos').textContent = `${{f.num}} / ${{files.length}}`;
+  $('#inspName').textContent = f.name;
+  $('#inspCat').textContent = f.catLabel;
+  $('#inspNote').textContent = f.note;
   $('#closedName').textContent = f.name;
 
-  $('#propTags').replaceChildren(...(f.types ? f.types.split(' ').map(t => {{
+  $('#inspTags').replaceChildren(...(f.types ? f.types.split(' ').map(t => {{
     const s = document.createElement('span');
     s.className = 'tag';
     s.textContent = t;
     return s;
   }}) : []));
 
-  paneRange.value = 40;
-  inspRange.value = 40;
+  paneRange.value = 42;
+  inspRange.value = 42;
   renderViewButtons();
   renderPhotos();
 }}
@@ -1636,17 +1646,16 @@ function filter() {{
     const viewLabels = f.views.map(v => v.label).join(' ');
     const ok = (activeCat === 'all' || f.cat === activeCat)
       && (!q || [f.name, f.types, f.note, f.catLabel, viewLabels].join(' ').toLowerCase().includes(q));
-    f.thumb.hidden = f.treeBtn.hidden = f.gridTile.hidden = !ok;
+    f.row.hidden = f.gridTile.hidden = !ok;
     return ok;
   }});
   $('#count').textContent = `${{visible.length}} / ${{files.length}}`;
-  $('#inspFileCount').textContent = visible.length;
+  $('#emptyMsg').hidden = visible.length > 0;
   if (visible.length && !visible.includes(files[selected])) select(visible[0].index, false);
 }}
 
 files.forEach(f => {{
-  f.thumb.addEventListener('click', () => {{ select(f.index, true); setPage('preview'); openPreview(true); }});
-  f.treeBtn.addEventListener('click', () => {{ select(f.index, true); setPage('preview'); openPreview(true); }});
+  f.row.addEventListener('click', () => {{ select(f.index, true); setPage('preview'); openPreview(true); }});
   f.gridTile.addEventListener('click', () => {{ select(f.index, true); setPage('preview'); openPreview(true); }});
 }});
 
@@ -1655,8 +1664,13 @@ inspRange.addEventListener('input', e => {{
   if (!splitEnabled && files[selected].views.length >= 2) {{ splitEnabled = true; renderPhotos(); }}
   setSplit(e.target.value);
 }});
+compareWithSelect.addEventListener('change', e => {{
+  compareLeftIdx = Number(e.target.value);
+  renderPhotos();
+}});
 splitToggle.addEventListener('click', () => {{ splitEnabled = !splitEnabled; renderPhotos(); }});
 $('#inspSplitBtn').addEventListener('click', () => {{ splitEnabled = !splitEnabled; renderPhotos(); }});
+$('#inspFrameBtn').addEventListener('click', () => setFraming(framing === 'body' ? 'full' : 'body'));
 $$('[data-set-split]').forEach(b => b.addEventListener('click', () => {{
   if (files[selected].views.length < 2) return;
   splitEnabled = true;
@@ -1664,9 +1678,7 @@ $$('[data-set-split]').forEach(b => b.addEventListener('click', () => {{
   setSplit(b.dataset.setSplit);
 }}));
 $$('#frameSeg button').forEach(b => b.addEventListener('click', () => setFraming(b.dataset.framing)));
-$$('[data-view]').forEach(b => b.addEventListener('click', () => setPage(b.dataset.view)));
-$$('.dock__tab').forEach(b => b.addEventListener('click', () => setDock(b.dataset.dock)));
-$$('.panel-tab').forEach(b => b.addEventListener('click', () => setInspectorTab(b.dataset.inspTab)));
+$$('[data-page]').forEach(b => b.addEventListener('click', () => setPage(b.dataset.page)));
 $$('.cat-chip').forEach(b => b.addEventListener('click', () => {{
   activeCat = b.dataset.cat;
   $$('.cat-chip').forEach(c => c.setAttribute('aria-pressed', String(c === b)));
@@ -1703,7 +1715,7 @@ function step(delta) {{
 }}
 
 document.addEventListener('keydown', e => {{
-  if (['INPUT', 'TEXTAREA'].includes(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === ' ' || e.key === 'Escape') {{
     if (activePage !== 'preview') {{ if (e.key === 'Escape') setPage('preview'); return; }}
     e.preventDefault();
@@ -1737,7 +1749,7 @@ $$('[data-copy]').forEach(btn => btn.addEventListener('click', async () => {{
 $('#copyHashBtn').addEventListener('click', async () => {{
   try {{
     await navigator.clipboard.writeText(location.href);
-    $('#copyHashBtn').textContent = 'Copied';
+    $('#copyHashBtn').textContent = 'Copied!';
     setTimeout(() => {{ $('#copyHashBtn').textContent = 'Copy Link'; }}, 1500);
   }} catch {{}}
 }});
@@ -1762,1069 +1774,13 @@ fromHash();
 </body>
 </html>
 """
-    (DOCS / "demo-linjal.html").write_text(page)
-    print("Wrote docs/demo-linjal.html", len(page))
-
-
-def build_editorial():
-    data_json = samples_json("../resources/")
-    formats_html = build_format_cards_html("editorial")
-    changelog_html = build_changelog_html()
-    shortcuts_html = build_shortcuts_html()
-    fm_rows = "\n".join(
-        f'<div class="fm-row" role="row">'
-        f'<span class="fm-row__name" role="cell">{esc(n)}</span>'
-        f'<span class="fm-row__key" role="cell">{esc(k)}</span>'
-        f'<span class="fm-row__menu" role="cell">{esc(d)}</span>'
-        f'</div>'
-        for n, k, d in FILE_MANAGERS
-    )
-    steps_html = "\n".join(
-        f'<li><span class="steps__num">{esc(num)}</span><div><strong>{esc(t)}</strong><p>{esc(d)}</p></div></li>'
-        for num, t, d in SANDBOX_STEPS
-    )
-
-    page = f"""<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Quick View — Instant Sandboxed File Previews for Linux</title>
-<meta name="theme-color" content="#f4f4ed">
-<meta name="description" content="Press Space in your Linux file manager to preview {TOTAL_SAMPLES} samples across {TOTAL_VIEWS} real views — Git repos & blame, SQLite relationships, CSV charts, logs, video storyboards, audio cue points & loudness, SVG layers, photo histograms & EXIF, 3D meshes and more.">
-<link rel="icon" href="../resources/icons/quickview.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Mona+Sans:ital,wght@0,200..900;1,200..900&display=swap" rel="stylesheet">
-<style>
-:root {{
-  --color-bg-canvas: #f4f4ed;
-  --color-cream: #efefe5;
-  --color-grey-1: #ebeee0;
-  --color-grey-2: #c8cbbd;
-  --color-text-primary: #b9bbad;
-  --color-text-secondary: #282c20;
-  --color-text-muted: #535450;
-  --color-text-inverse: #dde1d2;
-  --color-accent: #d2ff00;
-  --color-yellow-mid: #b2c73a;
-  --color-bg-surface: #3b3c38;
-  --color-dark-green: #282c20;
-  --color-gray-deep: #111112;
-  --color-gray-mid: #b4b8a5;
-  --color-gray-deep-2: #000000;
-  --font-display: "Mona Sans Variable", "Mona Sans", system-ui, -apple-system, Arial, sans-serif;
-  --font-body: "Mona Sans Variable", "Mona Sans", system-ui, -apple-system, Arial, sans-serif;
-  --font-editorial: "Instrument Serif", Georgia, "Times New Roman", serif;
-  --font-mono: ui-monospace, "JetBrains Mono", "Fira Code", Menlo, Consolas, monospace;
-  --radius-md: 7px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
-  --radius-full: 9999px;
-  --container-wide: 1340px;
-  --container-mid: 1080px;
-  --shadow-sm: 0 2px 12px rgba(0, 0, 0, 0.25);
-  --shadow-xl: 0 18px 48px rgba(0, 0, 0, 0.45);
-  --duration-instant: 100ms;
-  --duration-base: 300ms;
-  --duration-moderate: 600ms;
-  --duration-slow: 750ms;
-  --ease-default: cubic-bezier(0.65, 0.05, 0, 1);
-}}
-*, *::before, *::after {{ box-sizing: border-box; }}
-html {{
-  scroll-behavior: smooth;
-  background: var(--color-bg-canvas); color: var(--color-text-secondary);
-  font-family: var(--font-body); font-size: 16px; line-height: 1.38;
-  -webkit-font-smoothing: antialiased;
-}}
-body {{ margin: 0; background: var(--color-bg-canvas); color: var(--color-text-secondary); overflow-x: clip; }}
-section[id], div[id] {{ scroll-margin-top: 86px; }}
-img {{ max-width: 100%; display: block; }}
-a {{ color: inherit; text-decoration: none; }}
-button {{ font: inherit; color: inherit; cursor: pointer; }}
-kbd {{
-  font-family: var(--font-mono); font-size: 12px; padding: 2px 6px;
-  border-radius: 4px; background: var(--color-dark-green); color: var(--color-accent);
-}}
-[hidden] {{ display: none !important; }}
-.skip-link {{
-  position: fixed; top: -100px; left: 16px; z-index: 9999;
-  background: var(--color-accent); color: var(--color-dark-green);
-  padding: 12px 18px; border-radius: var(--radius-md); font-weight: 700;
-}}
-.skip-link:focus {{ top: 16px; outline: 3px solid var(--color-dark-green); outline-offset: 2px; }}
-:focus-visible {{ outline: 2px solid var(--color-accent); outline-offset: 3px; }}
-.band--light :focus-visible, .site-nav:not(.is-dark) :focus-visible {{ outline: 2px solid var(--color-dark-green); outline-offset: 3px; }}
-.panel--dark :focus-visible {{ outline: 2px solid var(--color-accent); outline-offset: 3px; }}
-
-.container {{ width: 100%; max-width: var(--container-wide); margin-inline: auto; padding-inline: clamp(16px, 3vw, 32px); }}
-.container--mid {{ max-width: var(--container-mid); }}
-
-.btn {{
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  min-height: 44px; padding: 0 18px; border-radius: var(--radius-md);
-  font-size: 14px; font-weight: 700; letter-spacing: -0.01em;
-  border: 1px solid transparent; white-space: nowrap;
-  transition: background-color var(--duration-base) var(--ease-default), color var(--duration-base) var(--ease-default), border-color var(--duration-base) var(--ease-default);
-}}
-.btn--primary {{ background: var(--color-accent); color: var(--color-dark-green); border-color: var(--color-accent); }}
-.btn--primary:hover {{ background: var(--color-dark-green); color: var(--color-accent); border-color: var(--color-dark-green); }}
-.band--dark .btn--primary:hover, .band--olive .btn--primary:hover, .panel--dark .btn--primary:hover {{
-  background: var(--color-bg-canvas); color: var(--color-gray-deep); border-color: var(--color-bg-canvas);
-}}
-.btn--outline {{ background: transparent; color: var(--color-dark-green); border-color: var(--color-grey-2); }}
-.btn--outline:hover {{ background: var(--color-dark-green); color: var(--color-bg-canvas); border-color: var(--color-dark-green); }}
-.band--dark .btn--outline, .band--olive .btn--outline, .panel--dark .btn--outline {{
-  color: var(--color-bg-canvas); border-color: rgba(221, 225, 210, 0.35);
-}}
-.band--dark .btn--outline:hover, .band--olive .btn--outline:hover, .panel--dark .btn--outline:hover {{
-  background: var(--color-accent); color: var(--color-dark-green); border-color: var(--color-accent);
-}}
-.btn--pill {{ border-radius: var(--radius-full); }}
-
-/* Top Nav */
-.site-nav {{
-  position: fixed; top: 0; left: 0; right: 0; z-index: 120; height: 74px;
-  display: flex; align-items: center;
-  background: rgba(244, 244, 237, 0.9); backdrop-filter: blur(14px);
-  border-bottom: 1px solid rgba(40, 44, 32, 0.1); color: var(--color-dark-green);
-  transition: background-color var(--duration-moderate) var(--ease-default), color var(--duration-moderate) var(--ease-default);
-}}
-.site-nav.is-dark {{
-  background: rgba(17, 17, 18, 0.88); border-bottom-color: rgba(221, 225, 210, 0.12); color: var(--color-bg-canvas);
-}}
-.site-nav__inner {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; }}
-.brand {{ display: inline-flex; align-items: center; gap: 10px; font-weight: 800; line-height: 0.96; min-height: 44px; }}
-.brand img {{ width: 32px; height: 32px; object-fit: contain; }}
-.brand__stack {{ display: flex; flex-direction: column; text-transform: uppercase; font-size: 13px; letter-spacing: 0.02em; }}
-.brand__stack span:last-child {{ font-weight: 500; opacity: 0.72; }}
-.site-nav__links {{ display: flex; align-items: center; gap: 4px; }}
-.nav-link {{
-  display: inline-flex; align-items: center; min-height: 38px; padding: 0 12px;
-  border-radius: var(--radius-full); font-size: 14px; font-weight: 600;
-  transition: background-color var(--duration-base) var(--ease-default), color var(--duration-base) var(--ease-default);
-}}
-.nav-link:hover {{ background: var(--color-accent); color: var(--color-dark-green); }}
-.site-nav__actions {{ display: flex; align-items: center; gap: 8px; }}
-
-/* Hero Band */
-.hero {{ padding: 104px 0 clamp(48px, 7vw, 90px); background: var(--color-bg-canvas); color: var(--color-dark-green); }}
-.hero__top {{
-  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(280px, 0.75fr);
-  gap: clamp(24px, 4vw, 56px); align-items: end; margin-bottom: clamp(24px, 3.5vw, 44px);
-}}
-.hero__display {{
-  margin: 0; font-family: var(--font-display); font-size: clamp(2.9rem, 7.6vw, 7.2rem);
-  font-weight: 800; line-height: 0.9; letter-spacing: -0.045em; text-transform: uppercase;
-}}
-.hero__display .serif-shift {{
-  font-family: var(--font-editorial); font-weight: 400; font-style: italic;
-  text-transform: none; letter-spacing: -0.01em; color: var(--color-text-muted);
-}}
-.hero__aside {{ display: flex; flex-direction: column; gap: 18px; padding-bottom: 6px; }}
-.hero__lead {{ margin: 0; font-size: clamp(16px, 1.35vw, 18px); line-height: 1.45; color: var(--color-text-muted); max-width: 42ch; }}
-.hero__ctas {{ display: flex; flex-wrap: wrap; gap: 10px; }}
-
-/* Hero Preview Triptych (clean direct body previews, zero fake chrome) */
-.hero__media {{
-  display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.75fr); gap: 14px; align-items: stretch;
-}}
-.hero__frame {{
-  display: flex; flex-direction: column; border-radius: var(--radius-lg); overflow: hidden;
-  background: #1c1c1c; border: 1px solid rgba(40, 44, 32, 0.16); box-shadow: var(--shadow-xl);
-  transition: transform var(--duration-base) var(--ease-default), border-color var(--duration-base) var(--ease-default);
-}}
-.hero__frame:hover {{ border-color: var(--color-accent); transform: translateY(-2px); }}
-.hero__frame img {{ width: 100%; flex: 1 1 auto; object-fit: contain; object-position: center; background: #1c1c1c; }}
-.hero__frame-caption {{
-  display: flex; align-items: center; justify-content: space-between;
-  background: #141513; color: var(--color-bg-canvas);
-  padding: 10px 14px; font-size: 13px; font-weight: 700;
-  border-top: 1px solid rgba(221, 225, 210, 0.1);
-}}
-.hero__frame:hover .hero__frame-caption {{ background: var(--color-accent); color: var(--color-dark-green); }}
-.hero__stack-col {{ display: grid; grid-template-rows: 1fr 1fr; gap: 14px; }}
-
-.hero__facts {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 22px; }}
-.fact {{ background: var(--color-cream); border: 1px solid var(--color-grey-2); border-radius: var(--radius-lg); padding: 16px 18px; }}
-.fact__value {{ font-size: clamp(22px, 2.2vw, 28px); font-weight: 800; letter-spacing: -0.03em; line-height: 1; }}
-.fact__label {{ margin-top: 6px; font-size: 13px; color: var(--color-text-muted); }}
-
-/* Band 2: Manifesto */
-.manifesto {{
-  background: var(--color-dark-green); color: var(--color-bg-canvas);
-  padding-block: clamp(68px, 10vw, 136px); text-align: center;
-}}
-.manifesto__mark {{ display: inline-flex; flex-direction: column; align-items: center; gap: 10px; margin-bottom: 28px; }}
-.manifesto__mark img {{ width: 48px; height: 48px; }}
-.manifesto__caption {{ font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: var(--color-text-primary); }}
-.manifesto__statement {{
-  margin: 0 auto; max-width: 19ch; font-size: clamp(2.1rem, 5.2vw, 4.5rem);
-  font-weight: 800; line-height: 0.96; letter-spacing: -0.03em; text-transform: uppercase;
-}}
-.manifesto__statement .accent-serif {{ font-family: var(--font-editorial); font-weight: 400; color: var(--color-accent); }}
-.manifesto__sub {{ margin: 28px auto 0; max-width: 58ch; font-size: clamp(15px, 1.3vw, 18px); line-height: 1.5; color: var(--color-text-inverse); }}
-
-/* Band 3: Dark Interactive Studio + Hall of Previews */
-.studio {{ background: var(--color-gray-deep); color: var(--color-bg-canvas); padding-block: clamp(64px, 8vw, 108px); }}
-.section-head {{
-  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.72fr);
-  gap: 24px; align-items: end; margin-bottom: clamp(24px, 3.5vw, 44px);
-}}
-.section-head__title {{ margin: 0; font-size: clamp(2.3rem, 5.2vw, 4.3rem); font-weight: 800; line-height: 0.92; letter-spacing: -0.04em; }}
-.section-head__title .serif-sub {{ display: block; font-family: var(--font-editorial); font-weight: 400; font-size: 0.92em; color: var(--color-accent); }}
-.section-head__desc {{ margin: 0; font-size: 16px; line-height: 1.5; color: var(--color-text-inverse); max-width: 46ch; justify-self: end; }}
-
-.filter-strip {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }}
-.cat-pills {{ display: flex; flex-wrap: wrap; gap: 8px; }}
-.cat-pill {{
-  min-height: 36px; padding: 0 14px; border-radius: var(--radius-full);
-  background: var(--color-bg-surface); color: var(--color-text-inverse);
-  border: 1px solid rgba(221, 225, 210, 0.14); font-size: 13px; font-weight: 600;
-}}
-.cat-pill:hover {{ border-color: var(--color-accent); color: var(--color-bg-canvas); }}
-.cat-pill[aria-pressed="true"] {{ background: var(--color-accent); color: var(--color-dark-green); border-color: var(--color-accent); }}
-
-.studio__right-tools {{ display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }}
-.frame-toggle {{
-  display: inline-flex; padding: 2px; border-radius: var(--radius-full);
-  background: #1b1c1a; border: 1px solid rgba(221, 225, 210, 0.16);
-}}
-.frame-toggle button {{
-  min-height: 30px; padding: 0 12px; border: 0; border-radius: var(--radius-full);
-  background: transparent; color: var(--color-text-primary); font-size: 12px; font-weight: 700;
-}}
-.frame-toggle button[aria-pressed="true"] {{ background: var(--color-accent); color: var(--color-dark-green); }}
-
-.desk {{
-  display: grid; grid-template-columns: clamp(256px, 24%, 310px) minmax(0, 1fr);
-  gap: 20px; align-items: start;
-}}
-.desk__sidebar {{
-  display: flex; flex-direction: column; background: #181917;
-  border: 1px solid rgba(221, 225, 210, 0.12); border-radius: var(--radius-lg); padding: 12px; min-width: 0;
-}}
-.desk__sidebar-head {{
-  display: flex; align-items: center; justify-content: space-between;
-  margin: 2px 4px 10px; font-size: 12px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-primary);
-}}
-#count {{ background: var(--color-dark-green); color: var(--color-accent); padding: 2px 9px; border-radius: var(--radius-full); font-size: 12px; }}
-#filter {{
-  width: 100%; min-height: 40px; border: 1px solid rgba(221, 225, 210, 0.18);
-  border-radius: var(--radius-md); background: #121311; color: var(--color-bg-canvas);
-  padding: 8px 12px; font: inherit; font-size: 14px; margin-bottom: 10px;
-}}
-#filter::placeholder {{ color: var(--color-text-primary); }}
-.sample-list {{
-  display: flex; flex-direction: column; gap: 3px;
-  max-height: clamp(340px, 54vh, 560px); overflow-y: auto; padding: 2px;
-  scrollbar-color: var(--color-yellow-mid) #181917;
-}}
-.sample-btn {{
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 38px;
-  padding: 7px 10px; border-radius: var(--radius-md); background: transparent;
-  border: 1px solid transparent; color: var(--color-text-inverse); font-size: 13px; font-weight: 500; text-align: left;
-}}
-.sample-btn__left {{ display: flex; align-items: center; gap: 9px; min-width: 0; }}
-.sample-btn__left img {{ width: 20px; height: 20px; object-fit: contain; flex: none; }}
-.sample-btn__name {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-.sample-btn__views {{
-  font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; border-radius: var(--radius-full);
-  background: rgba(221, 225, 210, 0.08); color: var(--color-text-primary); flex: none;
-}}
-.sample-btn:hover {{ background: var(--color-bg-surface); color: var(--color-bg-canvas); }}
-.sample-btn[aria-pressed="true"] {{ background: var(--color-accent); color: var(--color-dark-green); font-weight: 700; }}
-.sample-btn[aria-pressed="true"] .sample-btn__views {{ background: rgba(40, 44, 32, 0.16); color: var(--color-dark-green); }}
-.desk__controls {{
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(221, 225, 210, 0.12);
-  font-size: 12px; color: var(--color-text-primary);
-}}
-#space {{
-  min-height: 38px; padding: 0 16px; border-radius: var(--radius-md);
-  background: var(--color-accent); color: var(--color-dark-green); border: 0;
-  font-size: 13px; font-weight: 800; box-shadow: 0 3px 0 var(--color-yellow-mid);
-}}
-#space:active {{ transform: translateY(2px); box-shadow: none; }}
-
-.desk__stage {{ margin: 0; min-width: 0; }}
-.view-bar {{
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
-  margin-bottom: 12px;
-}}
-.view-tabs {{ display: flex; flex-wrap: wrap; gap: 6px; }}
-.view-tab {{
-  min-height: 32px; padding: 0 13px; border-radius: var(--radius-full);
-  background: #1b1c1a; border: 1px solid rgba(221, 225, 210, 0.18);
-  color: var(--color-text-inverse); font-size: 12px; font-weight: 700;
-}}
-.view-tab:hover {{ border-color: var(--color-accent); color: var(--color-bg-canvas); }}
-.view-tab[aria-pressed="true"] {{ background: var(--color-accent); color: var(--color-dark-green); border-color: var(--color-accent); }}
-.split-pill {{
-  min-height: 32px; padding: 0 13px; border-radius: var(--radius-full);
-  background: transparent; border: 1px solid rgba(210, 255, 0, 0.45);
-  color: var(--color-accent); font-size: 12px; font-weight: 700;
-}}
-.split-pill:hover {{ background: rgba(210, 255, 0, 0.12); }}
-.split-pill[aria-pressed="true"] {{ background: var(--color-accent); color: var(--color-dark-green); }}
-
-.labels {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 12px; font-weight: 700; }}
-#left {{ color: var(--color-text-inverse); }}
-#right {{ color: var(--color-accent); }}
-.pane {{
-  position: relative; isolation: isolate; border-radius: var(--radius-lg);
-  border: 1px solid rgba(221, 225, 210, 0.16); background: #1c1c1c; overflow: hidden;
-}}
-.pane img {{ display: block; width: 100%; pointer-events: none; user-select: none; }}
-.pane img + img {{ position: absolute; inset: 0; height: 100%; clip-path: inset(0 calc(100% - var(--split)) 0 0); }}
-.pane input[type="range"] {{ appearance: none; position: absolute; inset: 0; margin: 0; width: 100%; height: 100%; background: transparent; cursor: ew-resize; touch-action: pan-y; }}
-.pane input::-webkit-slider-thumb {{ appearance: none; width: 2px; height: 44px; background: transparent; }}
-.pane input::-moz-range-thumb {{ width: 2px; height: 44px; background: transparent; border: 0; }}
-.pane input::-moz-range-track {{ background: transparent; }}
-.grip {{
-  position: absolute; top: 0; bottom: 0; left: var(--split); width: 2px;
-  background: var(--color-accent); pointer-events: none; transform: translateX(-50%);
-}}
-.grip::after {{
-  content: '‹ ›'; position: absolute; white-space: pre; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: 42px; height: 42px; line-height: 42px; background: var(--color-accent); color: var(--color-dark-green);
-  font-size: 19px; font-weight: 800; text-align: center; border-radius: 50%; box-shadow: var(--shadow-sm);
-}}
-.desk__meta {{ display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; margin-top: 14px; }}
-.desk__stage figcaption {{ margin: 0; color: var(--color-text-inverse); font-size: 15px; line-height: 1.45; max-width: 64ch; }}
-#types {{ margin: 0; font-size: 12px; font-weight: 700; color: var(--color-accent); background: var(--color-dark-green); padding: 6px 12px; border-radius: var(--radius-full); }}
-#types:empty {{ display: none; }}
-#closed {{
-  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
-  min-height: 400px; padding: 40px 24px; border: 1px dashed rgba(210, 255, 0, 0.35); border-radius: var(--radius-lg); background: #141513;
-}}
-#closed img {{ width: 72px; margin-bottom: 14px; }}
-#closed strong {{ font-size: 20px; color: var(--color-accent); }}
-
-/* Hall of Previews */
-.hall {{ margin-top: clamp(56px, 7vw, 92px); padding-top: clamp(44px, 6vw, 72px); border-top: 1px solid rgba(221, 225, 210, 0.14); }}
-.hall__grid {{ display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; }}
-.hall-card {{
-  display: flex; flex-direction: column; background: #141513; border: 1px solid rgba(221, 225, 210, 0.12);
-  border-radius: var(--radius-lg); overflow: hidden; text-align: left; padding: 0;
-  transition: border-color var(--duration-base) var(--ease-default), transform var(--duration-base) var(--ease-default);
-}}
-.hall-card:hover {{ border-color: var(--color-accent); transform: translateY(-3px); }}
-.hall-card__media {{ aspect-ratio: 16 / 10; overflow: hidden; background: #181818; }}
-.hall-card__media img {{ width: 100%; height: 100%; object-fit: cover; object-position: top left; }}
-.hall-card__body {{
-  display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  padding: 10px 12px; background: #141513; color: var(--color-bg-canvas);
-}}
-.hall-card:hover .hall-card__body {{ background: var(--color-accent); color: var(--color-dark-green); }}
-.hall-card__name {{ font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-.hall-card__tag {{ font-size: 11px; font-weight: 700; text-transform: uppercase; opacity: 0.8; flex: none; }}
-
-/* Band 4: Searchable In-Site Format Guide & Features (#f4f4ed light canvas) */
-.docs-band {{ background: var(--color-bg-canvas); color: var(--color-dark-green); padding-block: clamp(64px, 8vw, 112px); }}
-.docs-band .section-head__title .serif-sub {{ color: var(--color-text-muted); }}
-.docs-band .section-head__desc {{ color: var(--color-text-muted); }}
-
-.fmt-toolbar {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }}
-.fmt-search {{
-  min-width: min(100%, 380px); min-height: 44px; padding: 0 16px;
-  border-radius: var(--radius-full); border: 1px solid var(--color-grey-2);
-  background: var(--color-cream); color: var(--color-dark-green); font: inherit; font-size: 14px;
-}}
-.fmt-group {{ margin-bottom: 28px; }}
-.fmt-group h3 {{
-  margin: 0 0 10px; font-size: 13px; font-weight: 800; letter-spacing: 0.08em;
-  text-transform: uppercase; color: var(--color-text-muted);
-}}
-.fmt-table {{ border-top: 1px solid var(--color-grey-2); }}
-.fmt-row {{
-  display: grid; grid-template-columns: minmax(180px, 1fr) minmax(170px, 0.9fr) minmax(0, 1.8fr);
-  gap: 16px; padding: 14px 12px; border-bottom: 1px solid var(--color-grey-2);
-  transition: background-color var(--duration-base) var(--ease-default);
-}}
-.fmt-row:hover {{ background: var(--color-accent); color: var(--color-gray-deep); }}
-.fmt-row__ext {{ font-family: var(--font-mono); font-size: 13px; font-weight: 700; }}
-.fmt-row__views {{ font-size: 13px; font-weight: 700; color: var(--color-dark-green); }}
-.fmt-row__desc {{ font-size: 14px; color: var(--color-text-muted); line-height: 1.45; }}
-.fmt-row:hover .fmt-row__desc {{ color: var(--color-dark-green); }}
-
-/* Features & Shortcuts cards */
-.feat-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-bottom: 36px; }}
-.feat-card {{ background: var(--color-cream); border: 1px solid var(--color-grey-2); border-radius: var(--radius-lg); padding: 22px 24px; }}
-.feat-card h3 {{ margin: 0 0 8px; font-size: 20px; font-weight: 800; letter-spacing: -0.02em; }}
-.feat-card p {{ margin: 0; font-size: 14px; line-height: 1.5; color: var(--color-text-muted); }}
-
-.shortcut-table {{ width: 100%; border-collapse: collapse; background: var(--color-cream); border: 1px solid var(--color-grey-2); border-radius: var(--radius-lg); overflow: hidden; }}
-.shortcut-table th, .shortcut-table td {{ padding: 11px 16px; border-bottom: 1px solid var(--color-grey-2); text-align: left; font-size: 14px; }}
-.shortcut-table th {{ font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--color-text-muted); }}
-.shortcut-table tr:last-child td {{ border-bottom: 0; }}
-
-/* Band 5: File Managers, Sandbox, Install, Changelog & License */
-.fm-list {{ border-top: 1px solid var(--color-grey-2); margin-bottom: clamp(48px, 6vw, 80px); }}
-.fm-row {{
-  display: grid; grid-template-columns: minmax(170px, 1.1fr) minmax(160px, 1fr) minmax(0, 1.4fr);
-  gap: 16px; align-items: center; padding: 14px 12px; border-bottom: 1px solid var(--color-grey-2);
-  transition: background-color var(--duration-base) var(--ease-default);
-}}
-.fm-row--head {{ font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-text-muted); }}
-.fm-row:not(.fm-row--head):hover {{ background: var(--color-accent); color: var(--color-gray-deep); }}
-.fm-row__name {{ font-size: 16px; font-weight: 800; }}
-.fm-row__key {{ font-family: var(--font-mono); font-size: 13px; font-weight: 700; }}
-.fm-row__menu {{ font-size: 14px; color: var(--color-text-muted); }}
-.fm-row:not(.fm-row--head):hover .fm-row__menu {{ color: var(--color-dark-green); }}
-
-.split-grid {{ display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: clamp(20px, 3.5vw, 40px); align-items: start; margin-bottom: 40px; }}
-.panel {{ border-radius: var(--radius-xl); padding: clamp(24px, 3vw, 34px); }}
-.panel--cream {{ background: var(--color-cream); border: 1px solid var(--color-grey-2); }}
-.panel--dark {{ background: var(--color-dark-green); color: var(--color-bg-canvas); }}
-.panel h3 {{ margin: 0 0 10px; font-size: clamp(24px, 2.5vw, 32px); font-weight: 800; line-height: 1.05; letter-spacing: -0.03em; }}
-.panel__intro {{ margin: 0 0 20px; font-size: 15px; line-height: 1.5; color: var(--color-text-muted); }}
-.panel--dark .panel__intro {{ color: var(--color-text-inverse); }}
-.steps {{ list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }}
-.steps li {{ display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 14px; align-items: start; padding-top: 14px; border-top: 1px solid var(--color-grey-2); }}
-.steps li:first-child {{ padding-top: 0; border-top: 0; }}
-.steps__num {{ width: 36px; height: 36px; display: grid; place-items: center; border-radius: var(--radius-full); background: var(--color-dark-green); color: var(--color-accent); font-size: 13px; font-weight: 800; }}
-.steps strong {{ display: block; font-size: 15px; font-weight: 800; margin-bottom: 3px; }}
-.steps p {{ margin: 0; font-size: 14px; line-height: 1.45; color: var(--color-text-muted); }}
-
-.code-block {{ position: relative; background: var(--color-gray-deep); border: 1px solid rgba(221, 225, 210, 0.16); border-radius: var(--radius-lg); padding: 16px 18px; margin-bottom: 16px; }}
-.code-block pre {{ margin: 0; overflow-x: auto; font-family: var(--font-mono); font-size: 13px; line-height: 1.65; color: var(--color-bg-canvas); }}
-.code-block .cmd-prompt {{ color: var(--color-accent); user-select: none; }}
-.copy-btn {{
-  position: absolute; top: 10px; right: 10px; min-height: 34px; padding: 0 12px;
-  border-radius: var(--radius-md); background: var(--color-accent); color: var(--color-dark-green);
-  border: 0; font-size: 12px; font-weight: 800;
-}}
-.copy-btn:hover {{ background: var(--color-bg-canvas); }}
-.pkg-badges {{ display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 20px; }}
-.pkg-badge {{ padding: 6px 12px; border-radius: var(--radius-full); background: var(--color-bg-surface); color: var(--color-bg-canvas); font-size: 12px; font-weight: 700; }}
-
-/* Changelog & License inside page */
-.cl-grid {{ display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin-bottom: 24px; }}
-.cl-card {{ background: var(--color-cream); border: 1px solid var(--color-grey-2); border-radius: var(--radius-lg); padding: 20px; }}
-.cl-card h4 {{ margin: 0 0 10px; font-size: 16px; font-weight: 800; }}
-.cl-card ul {{ margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--color-text-muted); }}
-.license-box {{ background: var(--color-cream); border: 1px solid var(--color-grey-2); border-radius: var(--radius-lg); padding: 22px 24px; }}
-.license-box h3 {{ margin: 0 0 8px; font-size: 18px; font-weight: 800; }}
-.license-box p {{ margin: 0; font-size: 14px; line-height: 1.55; color: var(--color-text-muted); }}
-
-/* Footer */
-.site-footer {{ background: var(--color-gray-deep); color: var(--color-bg-canvas); padding-block: clamp(56px, 8vw, 92px) 36px; }}
-.footer__hero {{ display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 24px; padding-bottom: 40px; border-bottom: 1px solid rgba(221, 225, 210, 0.14); }}
-.footer__display {{ margin: 0; font-size: clamp(2.8rem, 8.5vw, 7rem); font-weight: 800; line-height: 0.88; letter-spacing: -0.045em; text-transform: uppercase; }}
-.footer__display span {{ color: var(--color-accent); }}
-.footer__bottom {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-top: 24px; font-size: 14px; color: var(--color-text-primary); }}
-.footer__links {{ display: flex; flex-wrap: wrap; gap: 18px; }}
-.footer__links a {{ color: var(--color-text-inverse); font-weight: 600; }}
-.footer__links a:hover {{ color: var(--color-accent); }}
-
-@media (max-width: 991px) {{
-  .hero__top, .section-head, .split-grid, .feat-grid, .cl-grid {{ grid-template-columns: minmax(0, 1fr); align-items: start; }}
-  .section-head__desc {{ justify-self: start; }}
-  .hero__media {{ grid-template-columns: minmax(0, 1fr); }}
-  .hero__stack-col {{ grid-template-columns: 1fr 1fr; grid-template-rows: auto; }}
-  .hero__facts {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-  .hall__grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
-  .desk {{ grid-template-columns: minmax(0, 1fr); }}
-  .sample-list {{ flex-direction: row; max-height: none; overflow-x: auto; overflow-y: hidden; padding-bottom: 6px; }}
-  .sample-btn {{ width: auto; flex: none; white-space: nowrap; }}
-}}
-@media (max-width: 767px) {{
-  .site-nav__links {{ display: none; }}
-  .fm-row, .fmt-row {{ grid-template-columns: minmax(0, 1fr); gap: 4px; }}
-  .fm-row--head {{ display: none; }}
-  .hero__stack-col {{ grid-template-columns: minmax(0, 1fr); }}
-  #filter {{ font-size: 16px; }}
-}}
-@media (max-width: 497px) {{
-  .hero__facts, .hall__grid {{ grid-template-columns: minmax(0, 1fr); }}
-  .site-nav .btn--outline {{ display: none; }}
-}}
-@media (prefers-reduced-motion: reduce) {{
-  html {{ scroll-behavior: auto; }}
-  *, *::before, *::after {{ animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }}
-}}
-</style>
-</head>
-<body>
-<a class="skip-link" href="#studio">Skip to interactive studio</a>
-
-<header class="site-nav" id="topNav">
-  <div class="container site-nav__inner">
-    <a class="brand" href="#top" aria-label="Quick View home">
-      <img src="../resources/icons/quickview.png" alt="">
-      <span class="brand__stack"><span>Quick View</span><span>for Linux</span></span>
-    </a>
-    <nav class="site-nav__links" aria-label="Primary navigation">
-      <a class="nav-link" href="#studio">Live Studio</a>
-      <a class="nav-link" href="#formats">Formats</a>
-      <a class="nav-link" href="#features">Features</a>
-      <a class="nav-link" href="#install">Install</a>
-      <a class="nav-link" href="#changelog">Changelog</a>
-    </nav>
-    <div class="site-nav__actions">
-      <a class="btn btn--outline btn--pill" href="demo-linjal.html">Workbench</a>
-      <a class="btn btn--outline btn--pill" href="https://github.com/deathrashed/QuickView" target="_blank" rel="noopener">GitHub</a>
-      <a class="btn btn--primary" href="#install">Install on Linux</a>
-    </div>
-  </div>
-</header>
-
-<main id="top">
-  <!-- BAND 1: LIGHT HERO -->
-  <section class="hero band--light">
-    <div class="container">
-      <div class="hero__top">
-        <h1 class="hero__display">
-          Quick View<br>
-          <span class="serif-shift">Press Space.</span>
-        </h1>
-        <div class="hero__aside">
-          <p class="hero__lead">
-            Instant, sandboxed file previews for KDE Plasma and Linux file managers. Explore Git diffs &amp; blame, SQLite relationships, CSV charts, log filters, video storyboards, audio spectrograms, SVG layers, EXIF histograms and 3D meshes without leaving your files.
-          </p>
-          <div class="hero__ctas">
-            <a class="btn btn--primary" href="#studio">Explore {TOTAL_VIEWS} Live Views</a>
-            <a class="btn btn--outline" href="#formats">Browse All Formats</a>
-          </div>
-        </div>
-      </div>
-
-      <div class="hero__media">
-        <a class="hero__frame" href="#video" data-jump="video">
-          <img src="../resources/documentation/screenshots/body/demo-video-storyboard.png" alt="Quick View 3x3 video storyboard preview">
-          <span class="hero__frame-caption"><span>TrailReel.mp4 · Play, Streams &amp; 3×3 Storyboard</span><span>3 Views →</span></span>
-        </a>
-        <div class="hero__stack-col">
-          <a class="hero__frame" href="#csv" data-jump="csv">
-            <img src="../resources/documentation/screenshots/body/demo-csv-chart.png" alt="Quick View CSV table with column histograms and bar chart">
-            <span class="hero__frame-caption"><span>Metrics.csv · Histograms &amp; Live Charts</span><span>4 Views →</span></span>
-          </a>
-          <a class="hero__frame" href="#git-repo" data-jump="git-repo">
-            <img src="../resources/documentation/screenshots/body/demo-git-repo-changes.png" alt="Quick View Git repository inline diff and working tree status">
-            <span class="hero__frame-caption"><span>TrailKit · Git Repo, Diffs &amp; History</span><span>4 Views →</span></span>
-          </a>
-        </div>
-      </div>
-
-      <div class="hero__facts">
-        <div class="fact"><div class="fact__value">{TOTAL_VIEWS} Views</div><div class="fact__label">Real offscreen Qt captures across {TOTAL_SAMPLES} interactive samples</div></div>
-        <div class="fact"><div class="fact__value">&lt; 1 ms IPC</div><div class="fact__label">Rust client hands file paths to the warm user daemon</div></div>
-        <div class="fact"><div class="fact__value">Bubblewrap</div><div class="fact__label">Network-isolated worker processes decode untrusted files</div></div>
-        <div class="fact"><div class="fact__value">8 File Managers</div><div class="fact__label">Dolphin, Nautilus, Nemo, Thunar, PCManFM, Caja, COSMIC, Pantheon</div></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- BAND 2: DEEP OLIVE MANIFESTO -->
-  <section class="manifesto band--olive" data-nav-dark="true">
-    <div class="container container--mid">
-      <div class="manifesto__mark">
-        <img src="../resources/icons/quickview.png" alt="">
-        <span class="manifesto__caption">Linux Quick Look · Wayland &amp; X11</span>
-      </div>
-      <h2 class="manifesto__statement">
-        <span class="accent-serif">Every file</span> has more
-        than one <span class="accent-serif">view</span>.
-        Switch from <span class="accent-serif">tables</span> to charts,
-        blame, layers, loudness and storyboards in a click.
-      </h2>
-      <p class="manifesto__sub">
-        Select a file, tap Space, flip between real view tabs, compare two views side-by-side, edit inline or step through a folder with your arrow keys. Every parser runs off the UI thread and untrusted decoders stay inside bubblewrap.
-      </p>
-    </div>
-  </section>
-
-  <!-- BAND 3: DARK INTERACTIVE STUDIO + HALL OF PREVIEWS -->
-  <section class="studio band--dark" id="studio" data-nav-dark="true">
-    <div class="container">
-      <div class="section-head">
-        <h2 class="section-head__title">Live Preview<span class="serif-sub">Multi-View Studio</span></h2>
-        <p class="section-head__desc">
-          Pick any of the {TOTAL_SAMPLES} real captures, click through its real view tabs (or press <strong>1–7</strong>), toggle <strong>Split Compare</strong>, or switch between direct <strong>Preview Content</strong> and <strong>With Sidebar</strong>.
-        </p>
-      </div>
-
-      <div class="filter-strip">
-        <div class="cat-pills" role="group" aria-label="Filter samples by category">
-          <button type="button" class="cat-pill" data-cat="all" aria-pressed="true">All {TOTAL_SAMPLES}</button>
-          <button type="button" class="cat-pill" data-cat="code" aria-pressed="false">Git, Data &amp; Logs</button>
-          <button type="button" class="cat-pill" data-cat="media" aria-pressed="false">Video &amp; Audio</button>
-          <button type="button" class="cat-pill" data-cat="images" aria-pressed="false">Images, SVG &amp; 3D</button>
-          <button type="button" class="cat-pill" data-cat="folders" aria-pressed="false">Folders &amp; Maps</button>
-          <button type="button" class="cat-pill" data-cat="documents" aria-pressed="false">Docs &amp; Cards</button>
-        </div>
-        <div class="studio__right-tools">
-          <div class="frame-toggle" role="group" aria-label="Capture framing" id="frameSeg">
-            <button type="button" data-framing="body" aria-pressed="true">Preview Content</button>
-            <button type="button" data-framing="full" aria-pressed="false">With Sidebar</button>
-          </div>
-        </div>
-      </div>
-
-      <div class="desk">
-        <aside class="desk__sidebar">
-          <div class="desk__sidebar-head"><span>Sample Files</span><span id="count" aria-live="polite">{TOTAL_SAMPLES}</span></div>
-          <input type="search" id="filter" placeholder="Find a file or view (git, blame, csv, mp4…)" aria-label="Find a file or view">
-          <p id="empty" hidden style="font-size:13px;color:var(--color-text-primary);margin:6px 4px">No matches. Clear search or pick All {TOTAL_SAMPLES}.</p>
-          <nav class="sample-list" id="sampleNav" aria-label="Sample files"></nav>
-          <div class="desk__controls">
-            <span>↑ ↓ Files · 1–7 Views</span>
-            <button type="button" id="space" aria-controls="preview" aria-expanded="true" aria-keyshortcuts="Space">Space</button>
-          </div>
-        </aside>
-
-        <figure class="desk__stage" id="preview">
-          <div class="view-bar">
-            <div class="view-tabs" id="viewTabs" role="group" aria-label="Sample views"></div>
-            <button type="button" class="split-pill" id="splitToggle" aria-pressed="false">Split Compare</button>
-          </div>
-          <div class="labels" id="splitLabels" hidden><span id="left"></span><strong id="right"></strong></div>
-          <div class="pane">
-            <div id="photos"></div>
-            <input type="range" min="0" max="100" value="38" aria-label="Compare views">
-            <span class="grip" aria-hidden="true"></span>
-          </div>
-          <div class="desk__meta">
-            <figcaption aria-live="polite"></figcaption>
-            <p id="types"></p>
-          </div>
-        </figure>
-
-        <div id="closed" hidden>
-          <img src="../resources/icons/quickview.png" alt="">
-          <strong></strong>
-          <p>Press Space to reopen the preview for this file.</p>
-        </div>
-      </div>
-
-      <div class="hall" id="gallery">
-        <div class="section-head">
-          <h2 class="section-head__title">Views<span class="serif-sub">Hall of Interactions</span></h2>
-          <p class="section-head__desc">Click any view below to jump straight into that exact tab in the live multi-view studio above.</p>
-        </div>
-        <div class="hall__grid" id="hallGrid"></div>
-      </div>
-    </div>
-  </section>
-
-  <!-- BAND 4: IN-SITE SEARCHABLE FORMAT GUIDE & FEATURES -->
-  <section class="docs-band band--light" id="formats">
-    <div class="container">
-      <div class="section-head">
-        <h2 class="section-head__title">All Formats<span class="serif-sub">Format Reference</span></h2>
-        <p class="section-head__desc">Search any extension, view or capability right here — Git repositories, code blame, SQLite relationships, CSV charts, logs, video storyboards, audio cue points &amp; tags, SVG layers, photo histograms, 3D meshes and binaries.</p>
-      </div>
-      <div class="fmt-toolbar">
-        <input type="search" class="fmt-search" id="fmtSearch" placeholder="Search extensions or views (git, blame, sqlite, storyboard, spectrogram, layers…)" aria-label="Search supported formats">
-        <a class="btn btn--outline btn--pill" href="#studio">Back to Live Studio</a>
-      </div>
-      <div id="fmtContainer">{formats_html}</div>
-
-      <div id="features" style="margin-top:clamp(56px,7vw,92px)">
-        <div class="section-head">
-          <h2 class="section-head__title">Built for Flow<span class="serif-sub">Views, Actions &amp; Shortcuts</span></h2>
-          <p class="section-head__desc">Quick View goes far beyond static thumbnails: inspect live charts, blame annotations, foreign keys, loudness, cue points, SVG layers and edit code inline.</p>
-        </div>
-        <div class="feat-grid">
-          <div class="feat-card">
-            <h3>Git, Code Structure &amp; Log Filters</h3>
-            <p>Inspect Git repositories (Overview, Changes + inline diff, Commit History, Worktrees, Dependencies) and file-level Changes / Blame / History. Run Bash scripts directly, browse symbol Structure trees, and filter Logs with a 32-bin Log Density bar and Errors/Warnings pills.</p>
-          </div>
-          <div class="feat-card">
-            <h3>Databases, CSV Charts &amp; .env Secrets</h3>
-            <p>Browse paginated SQLite rows, Index Coverage, DDL Schema and visual Foreign Key Relationships graphs. Turn CSV tables into Bar, Line, Area, Heatmap, Histogram or Box Plot charts, and keep .env secrets masked until revealed one key at a time.</p>
-          </div>
-          <div class="feat-card">
-            <h3>Video Storyboards, Audio Cues &amp; Edit Tags</h3>
-            <p>Step video frames, inspect Streams with LUFS Loudness &amp; Scene Cuts, or browse 3×3 Storyboards. Drop temporary Cue Points on Audio waveforms, clip segments, inspect log-scale Spectrograms or open the Edit Tags dialog to save updated metadata to a copy.</p>
-          </div>
-          <div class="feat-card">
-            <h3>SVG Layers, Photo EXIF, Comparisons &amp; Inline Edit</h3>
-            <p>Inspect SVG Layers trees, Photo RGB+Luma Histograms, EXIF, Channels, Print Size and HEX/RGB/HSL Palettes. Compare two selections (Split / Slider / Overlay / Difference), edit code inline with Ctrl+S, or open the shared Plasma 6 Scratchpad with Ctrl+N.</p>
-          </div>
-        </div>
-        <table class="shortcut-table" aria-label="Keyboard shortcuts">
-          <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
-          <tbody>{shortcuts_html}</tbody>
-        </table>
-      </div>
-    </div>
-  </section>
-
-  <!-- BAND 5: FILE MANAGERS, SANDBOX, INSTALL, CHANGELOG & LICENSE -->
-  <section class="docs-band band--light" id="integrations" style="padding-top:0">
-    <div class="container">
-      <div class="section-head">
-        <h2 class="section-head__title">File Managers<span class="serif-sub">&amp; Shortcuts</span></h2>
-        <p class="section-head__desc">Pick Space, Ctrl+Shift+Space or context menus in setup. Follow Dolphin keeps your highlighted file and preview moving together across Icons and Details layouts.</p>
-      </div>
-      <div class="fm-list" role="table" aria-label="Supported Linux file managers">
-        <div class="fm-row fm-row--head" role="row">
-          <span role="columnheader">File Manager</span>
-          <span role="columnheader">Shortcut</span>
-          <span role="columnheader">Menu Action</span>
-        </div>
-        {fm_rows}
-      </div>
-
-      <div class="split-grid" id="install">
-        <div class="panel panel--cream" id="sandbox">
-          <h3>Sandboxed by design</h3>
-          <p class="panel__intro">Untrusted image, document and archive decoders stay out of the main window process and off the network.</p>
-          <ol class="steps">{steps_html}</ol>
-        </div>
-
-        <div class="panel panel--dark">
-          <h3>Install on Linux</h3>
-          <p class="panel__intro">Runs on Wayland &amp; X11 with Python 3.10+, Git and bubblewrap. Automatically rebuilds <code>.venv</code> if a system cleaner removes it.</p>
-          <div class="code-block">
-            <button type="button" class="copy-btn" data-copy="install">Copy</button>
-            <pre><span class="cmd-prompt">$ </span>git clone https://github.com/deathrashed/QuickView.git
-<span class="cmd-prompt">$ </span>cd QuickView
-<span class="cmd-prompt">$ </span>./install.sh
-<span class="cmd-prompt">$ </span>./bin/quickview docs/guides/plugins.md</pre>
-          </div>
-          <p class="panel__intro" style="margin-bottom:8px">Optional KDE Plasma 6 panel widget:</p>
-          <div class="code-block">
-            <button type="button" class="copy-btn" data-copy="plasma">Copy</button>
-            <pre><span class="cmd-prompt">$ </span>kpackagetool6 -t Plasma/Applet -i "$PWD/resources/plasma"</pre>
-          </div>
-          <div class="pkg-badges">
-            <span class="pkg-badge">Fedora .rpm</span>
-            <span class="pkg-badge">Debian / Ubuntu .deb</span>
-            <span class="pkg-badge">Arch .pkg.tar.zst</span>
-            <span class="pkg-badge">AppImage</span>
-            <span class="pkg-badge">Flatpak</span>
-          </div>
-          <div style="display:flex;flex-wrap:wrap;gap:10px">
-            <a class="btn btn--primary" href="#changelog">Read Changelog</a>
-            <a class="btn btn--outline" href="demo-linjal.html">Open Workbench View</a>
-          </div>
-        </div>
-      </div>
-
-      <div id="changelog" style="margin-top:clamp(44px,6vw,76px)">
-        <div class="section-head">
-          <h2 class="section-head__title">What’s New<span class="serif-sub">Release v0.1.0 Changelog</span></h2>
-          <p class="section-head__desc">Highlights from the latest multi-view inspectors, UI review passes, sidebar visuals and Linux packaging work.</p>
-        </div>
-        <div class="cl-grid">{changelog_html}</div>
-        <div class="license-box" id="license">
-          <h3>GNU General Public License v3.0 (GPL-3.0)</h3>
-          <p>Quick View is free, open-source software licensed under the GNU GPL-3.0. You are free to run, inspect, share and modify it; redistributed copies and binaries must keep the same license and offer matching source code. Portable AppImage and Flatpak bundles also ship PyMuPDF under the AGPL.</p>
-        </div>
-      </div>
-    </div>
-  </section>
-</main>
-
-<footer class="site-footer band--dark" data-nav-dark="true">
-  <div class="container">
-    <div class="footer__hero">
-      <p class="footer__display">Press <span>Space.</span></p>
-      <a class="btn btn--primary" href="#studio">Try {TOTAL_VIEWS} Views</a>
-    </div>
-    <div class="footer__bottom">
-      <span>Quick View for Linux · {TOTAL_SAMPLES} samples · {TOTAL_VIEWS} real views · GNU GPL-3.0</span>
-      <nav class="footer__links" aria-label="Footer navigation">
-        <a href="#formats">All Formats</a>
-        <a href="#features">Features &amp; Shortcuts</a>
-        <a href="#sandbox">Sandboxing</a>
-        <a href="#install">Install</a>
-        <a href="#changelog">Changelog</a>
-        <a href="#license">License</a>
-        <a href="demo-linjal.html">Workbench View</a>
-      </nav>
-    </div>
-  </div>
-</footer>
-
-<script>
-const SAMPLE_DATA = {data_json};
-const find = s => document.querySelector(s);
-const findAll = s => Array.from(document.querySelectorAll(s));
-const range = find('.pane input[type="range"]');
-const search = find('#filter');
-const preview = find('#preview');
-const space = find('#space');
-const sampleNav = find('#sampleNav');
-const hallGrid = find('#hallGrid');
-const viewTabs = find('#viewTabs');
-const splitToggle = find('#splitToggle');
-const splitLabels = find('#splitLabels');
-
-const files = SAMPLE_DATA.map((d, index) => {{
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'sample-btn';
-  const countBadge = d.views.length > 1 ? `<span class="sample-btn__views">${{d.views.length}}</span>` : '';
-  button.innerHTML = `<span class="sample-btn__left"><img src="${{d.icon}}" alt=""><span class="sample-btn__name">${{d.name}}</span></span>${{countBadge}}`;
-  sampleNav.append(button);
-  return {{ ...d, index, button }};
-}});
-
-// Showcase 16 standout multi-view interactions directly in the Hall of Interactions
-const hallPicks = [
-  ['git-repo', 1, 'Git Changes & Diff'],
-  ['script', 3, 'Git Blame'],
-  ['db', 2, 'SQLite Foreign Keys'],
-  ['csv', 1, 'CSV Bar Chart'],
-  ['log', 1, 'Log Errors Filter'],
-  ['video', 2, 'Video 3×3 Storyboard'],
-  ['audio', 2, 'Audio Spectrogram'],
-  ['audio', 3, 'Edit Tags Dialog'],
-  ['photo', 1, 'Photo RGB Histogram'],
-  ['photo', 3, 'Photo RGBA Channels'],
-  ['svg', 1, 'SVG Layers Tree'],
-  ['compare', 3, 'Image Difference'],
-  ['md', 1, 'Markdown Outline'],
-  ['env', 1, '.env Reveal Secret'],
-  ['binsample', 1, 'Binary Hex & Bytes'],
-  ['folder', 0, 'Folder Sunburst'],
-];
-hallPicks.forEach(([key, viewIdx, label]) => {{
-  const f = files.find(i => i.key === key);
-  if (!f || !f.views[viewIdx]) return;
-  const v = f.views[viewIdx];
-  const card = document.createElement('button');
-  card.type = 'button';
-  card.className = 'hall-card';
-  card.innerHTML = `<div class="hall-card__media"><img loading="lazy" src="${{v.body}}" alt="${{label}}"></div>
-    <div class="hall-card__body"><span class="hall-card__name">${{label}}</span><span class="hall-card__tag">${{f.views.length}} views</span></div>`;
-  card.addEventListener('click', () => {{
-    setCategory('all');
-    search.value = '';
-    filter();
-    select(f.index, true, viewIdx);
-    openPreview(true);
-    find('#studio').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
-  }});
-  hallGrid.append(card);
-}});
-
-let selected = 0;
-let activeViewIdx = 0;
-let splitEnabled = false;
-let activeCat = 'all';
-let framing = 'body';
-let visible = files;
-
-function makeImg(src, alt) {{
-  const img = document.createElement('img');
-  img.src = src;
-  img.alt = alt;
-  return img;
-}}
-
-function comparePairIndices(f) {{
-  if (f.views.length < 2) return [0, 0];
-  const rIdx = activeViewIdx;
-  const lIdx = activeViewIdx === 0 ? 1 : 0;
-  return [rIdx, lIdx];
-}}
-
-function split() {{
-  const f = files[selected];
-  if (!splitEnabled || f.views.length < 2) return;
-  const [rIdx, lIdx] = comparePairIndices(f);
-  find('.pane').style.setProperty('--split', range.value + '%');
-  range.setAttribute('aria-valuetext', `${{range.value}}% ${{f.views[lIdx].label}}, ${{100 - range.value}}% ${{f.views[rIdx].label}}`);
-}}
-
-function renderViewTabs() {{
-  const f = files[selected];
-  viewTabs.replaceChildren(...f.views.map((v, i) => {{
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'view-tab';
-    b.textContent = v.label;
-    b.setAttribute('aria-pressed', String(i === activeViewIdx));
-    b.addEventListener('click', () => {{
-      activeViewIdx = i;
-      renderViewTabs();
-      renderPhotos();
-    }});
-    return b;
-  }}));
-}}
-
-function renderPhotos() {{
-  const f = files[selected];
-  const hasMulti = f.views.length >= 2;
-  const useSplit = splitEnabled && hasMulti;
-  const [rIdx, lIdx] = comparePairIndices(f);
-  const vRight = f.views[rIdx];
-  const vLeft = f.views[lIdx];
-  const rightSrc = framing === 'body' ? vRight.body : vRight.full;
-  const leftSrc = framing === 'body' ? vLeft.body : vLeft.full;
-
-  find('#photos').replaceChildren(...(useSplit ? [makeImg(rightSrc, vRight.label), makeImg(leftSrc, vLeft.label)] : [makeImg(rightSrc, vRight.label)]));
-  splitToggle.hidden = !hasMulti;
-  splitToggle.setAttribute('aria-pressed', String(useSplit));
-  splitLabels.hidden = !useSplit;
-  range.hidden = find('.grip').hidden = !useSplit;
-  if (useSplit) {{
-    find('#left').textContent = '◀ ' + vLeft.label;
-    find('#right').textContent = vRight.label + ' ▶';
-    range.setAttribute('aria-label', `${{f.name}}: ${{vLeft.label}} vs ${{vRight.label}}`);
-    split();
-  }}
-}}
-
-function select(index, updateHash = true, viewIdx = 0) {{
-  selected = index;
-  const f = files[index];
-  activeViewIdx = Math.min(viewIdx, f.views.length - 1);
-  splitEnabled = Boolean(f.defaultSplit && f.views.length >= 2 && viewIdx === 0);
-  find('#types').textContent = f.types ? f.types.split(' ').join(' · ') : '';
-  if (updateHash && location.hash !== '#' + f.key) history.replaceState(null, '', '#' + f.key);
-  const box = f.button.getBoundingClientRect();
-  const bounds = sampleNav.getBoundingClientRect();
-  if (box.top < bounds.top || box.bottom > bounds.bottom) sampleNav.scrollTop += box.top - bounds.top - 6;
-  if (box.left < bounds.left || box.right > bounds.right) sampleNav.scrollLeft += box.left - bounds.left - 6;
-  files.forEach(item => item.button.setAttribute('aria-pressed', String(item.index === index)));
-  find('#closed strong').textContent = f.name;
-  find('.desk__stage figcaption').textContent = `${{f.name}} — ${{f.note}}`;
-  range.value = 38;
-  renderViewTabs();
-  renderPhotos();
-}}
-
-function openPreview(open) {{
-  if (!open && document.activeElement === range) files[selected].button.focus();
-  preview.hidden = !open;
-  find('#closed').hidden = open;
-  space.setAttribute('aria-expanded', String(open));
-}}
-
-function setCategory(cat) {{
-  activeCat = cat;
-  findAll('.cat-pill').forEach(btn => btn.setAttribute('aria-pressed', String(btn.dataset.cat === cat)));
-}}
-
-function filter() {{
-  const query = search.value.trim().toLowerCase().replace(/^\\./, '');
-  visible = files.filter(f => {{
-    const viewLabels = f.views.map(v => v.label).join(' ');
-    const ok = (activeCat === 'all' || f.cat === activeCat)
-      && (!query || [f.name, f.types, f.note, viewLabels].join(' ').toLowerCase().includes(query));
-    f.button.hidden = !ok;
-    return ok;
-  }});
-  find('#count').textContent = visible.length;
-  find('#empty').hidden = !!visible.length;
-  space.disabled = !visible.length;
-  if (visible.length && !visible.includes(files[selected])) select(visible[0].index, false);
-  openPreview(!!visible.length);
-  find('#closed').hidden = true;
-}}
-
-files.forEach(f => f.button.addEventListener('click', () => {{ select(f.index, true); openPreview(true); }}));
-findAll('.cat-pill').forEach(b => b.addEventListener('click', () => {{ setCategory(b.dataset.cat); filter(); }}));
-findAll('#frameSeg button').forEach(b => b.addEventListener('click', () => {{
-  framing = b.dataset.framing;
-  findAll('#frameSeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-  renderPhotos();
-}}));
-splitToggle.addEventListener('click', () => {{ splitEnabled = !splitEnabled; renderPhotos(); }});
-findAll('[data-jump]').forEach(link => link.addEventListener('click', e => {{
-  const target = files.find(i => i.key === link.dataset.jump);
-  if (!target) return;
-  e.preventDefault();
-  setCategory('all');
-  search.value = '';
-  filter();
-  select(target.index, true);
-  openPreview(true);
-  find('#studio').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
-}}));
-range.addEventListener('input', split);
-space.addEventListener('click', () => openPreview(preview.hidden));
-search.addEventListener('input', filter);
-
-find('#fmtSearch').addEventListener('input', e => {{
-  const q = e.target.value.trim().toLowerCase().replace(/^\\./, '');
-  findAll('#fmtContainer .fmt-group').forEach(group => {{
-    let shown = 0;
-    group.querySelectorAll('.fmt-row').forEach(row => {{
-      const ok = !q || row.dataset.search.includes(q);
-      row.hidden = !ok;
-      if (ok) shown++;
-    }});
-    group.hidden = shown === 0;
-  }});
-}});
-
-document.addEventListener('keydown', e => {{
-  if (['INPUT', 'TEXTAREA'].includes(e.target.tagName) || !visible.length || e.altKey || e.ctrlKey || e.metaKey) return;
-  const r = find('#studio').getBoundingClientRect();
-  const near = r.top < window.innerHeight * 0.85 && r.bottom > 100;
-  if (!near) return;
-  if (e.key === ' ' || e.key === 'Escape') {{
-    e.preventDefault();
-    if (!e.repeat) openPreview(e.key === ' ' && preview.hidden);
-  }} else if (e.key >= '1' && e.key <= '9') {{
-    const idx = Number(e.key) - 1;
-    if (idx < files[selected].views.length) {{
-      activeViewIdx = idx;
-      renderViewTabs();
-      renderPhotos();
-    }}
-  }} else if (e.target !== range && ['ArrowDown', 'ArrowUp'].includes(e.key)) {{
-    e.preventDefault();
-    const next = visible.indexOf(files[selected]) + (e.key === 'ArrowDown' ? 1 : -1);
-    const target = visible[(next + visible.length) % visible.length];
-    select(target.index, true);
-    target.button.focus();
-  }}
-}});
-
-const COPY_MAP = {{
-  install: 'git clone https://github.com/deathrashed/QuickView.git\\ncd QuickView\\n./install.sh\\n./bin/quickview docs/guides/plugins.md',
-  plasma: 'kpackagetool6 -t Plasma/Applet -i "$PWD/resources/plasma"'
-}};
-findAll('[data-copy]').forEach(btn => btn.addEventListener('click', async () => {{
-  try {{
-    await navigator.clipboard.writeText(COPY_MAP[btn.dataset.copy] || '');
-    btn.textContent = 'Copied';
-    setTimeout(() => {{ btn.textContent = 'Copy'; }}, 1600);
-  }} catch {{}}
-}}));
-
-const topNav = find('#topNav');
-const darkSections = findAll('[data-nav-dark="true"]');
-function syncNav() {{
-  const overDark = darkSections.some(s => {{ const r = s.getBoundingClientRect(); return r.top <= 42 && r.bottom >= 42; }});
-  topNav.classList.toggle('is-dark', overDark);
-}}
-window.addEventListener('scroll', syncNav, {{ passive: true }});
-window.addEventListener('resize', syncNav, {{ passive: true }});
-syncNav();
-
-function fromLink(shouldScroll = false) {{
-  const hash = location.hash.slice(1);
-  setCategory('all');
-  search.value = '';
-  filter();
-  const idx = files.findIndex(f => f.key === hash);
-  select(idx >= 0 ? idx : 0, false);
-  if (idx >= 0 && shouldScroll) {{
-    requestAnimationFrame(() => find('#studio').scrollIntoView({{ behavior: 'auto', block: 'start' }}));
-  }}
-}}
-window.addEventListener('hashchange', () => fromLink(true));
-fromLink(Boolean(location.hash && files.some(f => f.key === location.hash.slice(1))));
-</script>
-</body>
-</html>
-"""
     (DOCS / "demo.html").write_text(page)
+    old_linjal = DOCS / "demo-linjal.html"
+    if old_linjal.exists():
+        old_linjal.unlink()
     print("Wrote docs/demo.html", len(page))
+    print(f"Summary: {TOTAL_SAMPLES} samples, {TOTAL_VIEWS} total views (Quick View Amber Workbench)")
 
 
 if __name__ == "__main__":
-    build_linjal()
-    build_editorial()
-    print(f"Summary: {TOTAL_SAMPLES} samples, {TOTAL_VIEWS} total views, {MULTI_VIEW_COUNT} multi-view samples")
+    build_workbench()
