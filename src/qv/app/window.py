@@ -1980,6 +1980,9 @@ class QuickView(QWidget):
             return
         proc = self._dolphin = QProcess(self)
         self._pending_arrows = []
+        if origin and settings["dolphin_navigation"] == "dolphin":
+            self._dolphin_active = True
+            self._blur_timer.stop()
         self._sync_vertical_keys()
 
         def replay():
@@ -1997,8 +2000,10 @@ class QuickView(QWidget):
                 if mode == ["unreadable"]:
                     self.notify("Not following mouse selection in this Dolphin window. "
                                 "Arrow keys still work.", "followup")
-                if self._dolphin_active and not active:
-                    self._blur_timer.start()
+                if active:
+                    self._blur_timer.stop()
+                elif self._dolphin_active:
+                    self._blur_timer.start(450)
                 self._dolphin_active = active
                 if not proc.canReadLine():
                     self._follow_selection(name)
@@ -2033,6 +2038,38 @@ class QuickView(QWidget):
                 proc.kill()
 
         QTimer.singleShot(1800, proc, timeout)
+
+    def handle_ipc_paths(self, new_paths):
+        """Toggle an open preview closed on Space re-trigger, otherwise preview."""
+        if not new_paths:
+            return
+        real_new = [p if ipc.is_remote_url(p) else os.path.realpath(p) for p in new_paths]
+        real_cur = (
+            [p if ipc.is_remote_url(p) else os.path.realpath(p) for p in self.selection]
+            if self.selection else
+            ([self.current_path if ipc.is_remote_url(self.current_path)
+              else os.path.realpath(self.current_path)] if self.current_path else [])
+        )
+        same_target = bool(real_cur) and (
+            real_new == real_cur
+            or (len(real_new) == 1 and self.current_path
+                and real_new[0] == (self.current_path if ipc.is_remote_url(self.current_path)
+                                    else os.path.realpath(self.current_path)))
+        )
+        # While QuickView is visible, unpinned, and actively following Dolphin,
+        # selection changes in Dolphin already update the preview automatically —
+        # so pressing Space again in Dolphin always means "close QuickView",
+        # even if the cursor moved just before the latest poll arrived.
+        following_toggle = (
+            self.isVisible()
+            and not self._editor
+            and not self._pinned
+            and (self._dolphin is not None or self._dolphin_active)
+        )
+        if self.isVisible() and not self._editor and (same_target or following_toggle):
+            self.dismiss("same path sent again" if same_target else "dolphin toggle")
+        else:
+            self.preview_request(new_paths)
 
     def _stop_follow(self):
         if self._dolphin is not None:
@@ -6669,17 +6706,7 @@ def main():
             new_paths = resolve_remote_urls(ipc.decode_request(bytes(buf)))
             if not new_paths:
                 return
-            if (
-                len(new_paths) == 1
-                and viewer.isVisible()
-                and viewer.current_path
-                # realpath, so re-triggering through a symlink still toggles
-                and os.path.realpath(new_paths[0])
-                == os.path.realpath(viewer.current_path)
-            ):
-                viewer.dismiss("same path sent again")
-            else:
-                viewer.preview_request(new_paths)
+            viewer.handle_ipc_paths(new_paths)
 
         conn.readyRead.connect(on_ready)
         conn.disconnected.connect(on_done)

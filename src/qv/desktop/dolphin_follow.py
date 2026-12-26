@@ -57,7 +57,15 @@ def selection(view):
 
 def matches_folder(view, folder):
     uri = view.get_description().rpartition("file://")[2]
-    return uri.startswith("/") and os.path.normpath(unquote(uri)) == folder
+    if not uri.startswith("/"):
+        return False
+    seen = os.path.normpath(unquote(uri))
+    if seen == folder:
+        return True
+    try:
+        return os.path.realpath(seen) == os.path.realpath(folder)
+    except OSError:
+        return False
 
 
 def find_view(atspi, folder, filename, origin=()):
@@ -94,7 +102,11 @@ def find_view(atspi, folder, filename, origin=()):
                         return frame, view
                     candidates.append((frame, view))
     matches = candidates or moved
-    return matches[0] if len(matches) == 1 else None
+    if len(matches) == 1:
+        return matches[0]
+    if origin and matches:
+        return matches[0]
+    return None
 
 
 def describe(atspi):
@@ -158,22 +170,84 @@ def reveal(frame, path, *, origin=None):
         return False
 
 
+def _dbus_active(window):
+    """Query Dolphin's own D-Bus window state — reliable on Wayland when AT-SPI flickers."""
+    if not window:
+        return False
+    try:
+        from gi.repository import Gio
+
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+        active, = bus.call_sync(*window, INTERFACE, "isActiveWindow", None, None,
+                                Gio.DBusCallFlags.NO_AUTO_START, 150, None)
+        return bool(active)
+    except Exception:
+        return False
+
+
+def _visual_target(atspi, view, index, direction, count):
+    """Find the true visual neighbor in Details, Compact, or Icons Grid views."""
+    try:
+        cur = view.get_child_at_index(index).get_extents(atspi.CoordType.WINDOW)
+    except Exception:
+        cur = None
+    if cur and cur.width > 0 and cur.height > 0:
+        # Inspect nearby items with real on-screen extents.
+        lo = max(0, index - 40)
+        hi = min(count, index + 41)
+        boxes = {}
+        for i in range(lo, hi):
+            try:
+                e = view.get_child_at_index(i).get_extents(atspi.CoordType.WINDOW)
+                if e.width > 0 and e.height > 0:
+                    boxes[i] = e
+            except Exception:
+                continue
+        row_tol = max(4, cur.height // 2)
+        col_tol = max(4, cur.width // 2)
+        same_row = [i for i, e in boxes.items() if abs(e.y - cur.y) <= row_tol]
+        same_col = [i for i, e in boxes.items() if abs(e.x - cur.x) <= col_tol]
+        # Icons grid: multiple items on the same horizontal row, advancing in x.
+        if len(same_row) > 1 and (index + 1 in same_row or index - 1 in same_row):
+            columns = len(same_row)
+            return adjacent(index, direction, columns, count, False)
+        # Details list or Compact vertical columns: consecutive items share x, advancing in y.
+        if len(same_col) > 1 and (index + 1 in same_col or index - 1 in same_col):
+            if direction in ("up", "down"):
+                return adjacent(index, direction, 1, count, True)
+            # Compact multi-column: jump to nearest item in adjacent x column if present.
+            other_cols = (
+                [i for i, e in boxes.items() if e.x < cur.x - col_tol]
+                if direction == "left"
+                else [i for i, e in boxes.items() if e.x > cur.x + col_tol]
+            )
+            if other_cols:
+                nearest_x = max(boxes[i].x for i in other_cols) if direction == "left" else min(boxes[i].x for i in other_cols)
+                col_items = [i for i in other_cols if abs(boxes[i].x - nearest_x) <= col_tol]
+                return min(col_items, key=lambda i: abs(boxes[i].y - cur.y))
+            return adjacent(index, direction, 1, count, True)
+    # Fallback when extents are unavailable (e.g. offscreen or mock tests).
+    first = view.get_child_at_index(0).get_extents(atspi.CoordType.WINDOW)
+    second = view.get_child_at_index(1).get_extents(atspi.CoordType.WINDOW)
+    return adjacent(index, direction, max(1, view.get_n_columns()), count, first.x == second.x)
+
+
 def move(atspi, frame, view, item, direction, folder):
     index = item.get_index_in_parent()
     count = view.get_child_count()
     if not 0 <= index < count or count < 2:
         return
-    # Compact mode fills columns vertically. AT-SPI reports those as rows.
-    first = view.get_child_at_index(0).get_extents(atspi.CoordType.WINDOW)
-    second = view.get_child_at_index(1).get_extents(atspi.CoordType.WINDOW)
-    target = adjacent(index, direction, max(1, view.get_n_columns()), count, first.x == second.x)
+    target = _visual_target(atspi, view, index, direction, count)
     if target == index:
         return
     name = view.get_child_at_index(target).get_name()
     if not name or name in (".", "..") or "/" in name:
         return
     path = os.path.join(folder, name)
-    if not os.path.exists(path) or reveal(frame, path):
+    if not os.path.exists(path):
+        return
+    # Avoid D-Bus openFiles on directories so Dolphin highlights the folder instead of entering it.
+    if not os.path.isdir(path) and reveal(frame, path):
         return
     if view.select_child(target) and view.is_child_selected(index):
         view.deselect_child(index)
@@ -212,6 +286,88 @@ def keep_above(focus_pid=0):
                     call(path, "Script", "stop")
     except (OSError, GLib.Error):
         pass  # Selection following also works without KWin scripting.
+
+
+_NUM_RE = re.compile(r"(\d+)")
+
+
+def _natural_key(name):
+    return tuple(int(part) if part.isdigit() else part.casefold() for part in _NUM_RE.split(name))
+
+
+def _dolphin_sort_prefs(folder):
+    """Read Dolphin's sort settings (defaults: folders first, hidden last, natural name)."""
+    import configparser
+
+    prefs = {"folders_first": True, "hidden_last": True, "role": "text", "descending": False}
+    cfg_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    for candidate in (cfg_home / "dolphinrc", Path(folder) / ".directory"):
+        if not candidate.is_file():
+            continue
+        parser = configparser.ConfigParser(interpolation=None)
+        try:
+            parser.read(candidate, encoding="utf-8")
+        except (OSError, configparser.Error):
+            continue
+        if parser.has_section("General"):
+            sec = parser["General"]
+            if "SortFoldersFirst" in sec:
+                prefs["folders_first"] = sec.get("SortFoldersFirst", "true").lower() == "true"
+            if "SortHiddenLast" in sec:
+                prefs["hidden_last"] = sec.get("SortHiddenLast", "true").lower() == "true"
+        if parser.has_section("Dolphin"):
+            sec = parser["Dolphin"]
+            if "SortRole" in sec:
+                prefs["role"] = sec.get("SortRole", "text").strip().lower()
+            if "SortOrder" in sec:
+                prefs["descending"] = sec.get("SortOrder", "0").strip() == "1"
+            if "SortFoldersFirst" in sec:
+                prefs["folders_first"] = sec.get("SortFoldersFirst", "true").lower() == "true"
+            if "SortHiddenLast" in sec:
+                prefs["hidden_last"] = sec.get("SortHiddenLast", "true").lower() == "true"
+    return prefs
+
+
+def dolphin_siblings(path, hidden):
+    """Match Dolphin's visual sort order (folders first, hidden last, natural name/date/size)."""
+    folder, current = os.path.split(path)
+    try:
+        with os.scandir(folder or ".") as scan:
+            raw = [e for e in scan if hidden or e.name == current or not e.name.startswith(".")]
+    except OSError:
+        return [], None
+    prefs = _dolphin_sort_prefs(folder or ".")
+
+    def key(entry):
+        is_dir = False
+        mtime = 0.0
+        size = 0
+        try:
+            is_dir = entry.is_dir()
+            if prefs["role"] in ("modificationtime", "size"):
+                st = entry.stat()
+                mtime, size = st.st_mtime, st.st_size
+        except OSError:
+            pass
+        hidden_rank = (1 if entry.name.startswith(".") else 0) if prefs["hidden_last"] else 0
+        folder_rank = (0 if is_dir else 1) if prefs["folders_first"] else 0
+        if prefs["role"] == "modificationtime":
+            primary = (-mtime if prefs["descending"] else mtime, _natural_key(entry.name))
+        elif prefs["role"] == "size":
+            primary = (-size if prefs["descending"] else size, _natural_key(entry.name))
+        else:
+            primary = _natural_key(entry.name)
+        return (hidden_rank, folder_rank, primary)
+
+    entries = sorted(raw, key=key)
+    if prefs["descending"] and prefs["role"] not in ("modificationtime", "size"):
+        # Preserve hidden_last and folders_first grouping while reversing names within each group.
+        grouped = {}
+        for e in entries:
+            k = key(e)[:2]
+            grouped.setdefault(k, []).append(e)
+        entries = [e for k in sorted(grouped) for e in reversed(grouped[k])]
+    return entries, next((i for i, e in enumerate(entries) if e.name == current), None)
 
 
 def siblings(path, hidden):
@@ -257,7 +413,7 @@ def follow_local(origin, path, hidden):
             if target and reveal(None, target, origin=origin):
                 path = target
             continue
-        entries, index = siblings(path, hidden)
+        entries, index = dolphin_siblings(path, hidden)
         if index is None:
             return
         step = -1 if command in ("left", "up") else 1
@@ -303,6 +459,7 @@ def main(path, mode="preview", show_hidden="off", *origin):
                 return
         return
     frame, view = source
+    window_ref = origin or window_target(frame)
     transfer_focus = mode == "dolphin" and bool(os.environ.get("WAYLAND_DISPLAY"))
     if os.environ.get("WAYLAND_DISPLAY") and not transfer_focus:
         keep_above()
@@ -312,13 +469,13 @@ def main(path, mode="preview", show_hidden="off", *origin):
         view.clear_cache()
         if not view.get_state_set().contains(A.StateType.SHOWING) or not matches_folder(view, folder):
             return
-        active = frame.get_state_set().contains(A.StateType.ACTIVE)
+        active = frame.get_state_set().contains(A.StateType.ACTIVE) or _dbus_active(window_ref)
         item = selection(view)
         name = item.get_name() if item else None
         if (active, name) != last:
             print(json.dumps([active, name]), flush=True)
             last = active, name
-        if select.select([sys.stdin], [], [], 0.12)[0]:
+        if select.select([sys.stdin], [], [], 0.04)[0]:
             # Buffered readline can strand repeated arrows until another key arrives.
             command = sys.stdin.buffer.raw.readline().decode("ascii")
             if not command:

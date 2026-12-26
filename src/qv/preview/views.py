@@ -159,8 +159,11 @@ class Toast(QLabel):
         self.resize(width, self.heightForWidth(width) if wrap else self.sizeHint().height())
         top = 0
         shell = getattr(self.window(), "_shell", None)
+        titlebar = getattr(self.window(), "titlebar", None)
         if shell and shell.isVisibleTo(panel) and shell.bar.isVisibleTo(panel):
             top = shell.bar.mapTo(panel, shell.bar.rect().bottomLeft()).y()
+        elif titlebar and titlebar.isVisibleTo(panel):
+            top = titlebar.mapTo(panel, titlebar.rect().bottomLeft()).y()
         self.move((panel.width() - self.width()) // 2, top + 10)
 
     def eventFilter(self, obj, event):
@@ -289,16 +292,16 @@ STYLE = Template(POPUPS + STEPPERS + palette.BUTTON_VARIANTS + palette.PRIMITIVE
     #previewTools QPushButton[compact="true"] { padding: 0; text-align: center; }
     #previewTools QComboBox {
         background: $surface; color: $text; border: 1px solid $line;
-        border-radius: $radius_btn; padding: 1px 20px 1px 8px; font-size: 12px;
-        min-height: 20px; max-height: 26px;
+        border-radius: $radius_btn; padding: 2px 22px 2px 9px; font-size: 12px;
+        min-height: 22px; max-height: 28px;
     }
     #previewTools QComboBox:hover { background: $tint; border-color: $tint_line; color: $text_bright; }
     #previewTools QComboBox::drop-down { width: 20px; border: none; }
     #previewTools QComboBox::down-arrow { image: url("@chevron@"); width: 13px; height: 13px; }
     #previewTools QLineEdit {
         background: $btn; color: $text; border: 1px solid $input_border;
-        border-radius: $radius_btn; padding: 1px 8px; font-size: 12px;
-        min-height: 20px; max-height: 26px;
+        border-radius: $radius_btn; padding: 2px 9px; font-size: 12px;
+        min-height: 22px; max-height: 28px;
     }
     #previewTools QLineEdit:focus { border-color: $ring; }
     #typeChip { background: transparent; color: $text; border: 1px solid $line; border-radius: $radius_btn;
@@ -764,7 +767,7 @@ class PreviewTools(QWidget):
 
     Placed by hand: what does not fit moves into the panel below, which the buttons share."""
 
-    GAP, PAD, HIGH = 4, 3, 32
+    GAP, PAD, HIGH = 6, 0, 30
 
     def __init__(self, theme, labels="icons", host=None, duration=0):
         super().__init__(host)
@@ -777,7 +780,7 @@ class PreviewTools(QWidget):
         self.stash.hide()
         self.more = QPushButton(self.pill, objectName="barBtn")
         self.more.setIcon(control_icon("ellipsis", theme["text"]))
-        self.more.setFixedSize(30, 26)
+        self.more.setFixedSize(30, 28)
         self.more.setToolTip("More Buttons")
         self.more.setAccessibleName("More Buttons")
         self.more.clicked.connect(self.show_panel)
@@ -788,7 +791,7 @@ class PreviewTools(QWidget):
         self.presenting = False
         self._arranging = False
         set_theme_style(self.pill, Template(
-            "#previewTools { border: 1px solid $line; background: $muted; border-radius: $radius_btn; }"), theme)
+            "#previewTools { border: none; background: transparent; }"), theme)
         self.more.installEventFilter(self)
         self.hide()
 
@@ -860,9 +863,9 @@ class PreviewTools(QWidget):
             else:
                 width = widget.fontMetrics().horizontalAdvance(text) + 26
                 width += (0 if icon.isNull() else widget.iconSize().width() + 6) + (14 if widget.menu() else 0)
-            height = 26
+            height = 28
         else:
-            height = min(height, 26)
+            height = 28
         return width, height
 
     def _shown(self):
@@ -1023,7 +1026,7 @@ class PreviewTools(QWidget):
             widget.setGeometry(x, (self.HIGH - height) // 2, width, height)
             x += width + self.GAP
         self.more.setVisible(len(placed) < len(shown))
-        self.more.move(x, (self.HIGH - 26) // 2)
+        self.more.move(x, (self.HIGH - 28) // 2)
         self.pill.setGeometry(0, 0, self.width(), self.HIGH)
 
     def resizeEvent(self, event):

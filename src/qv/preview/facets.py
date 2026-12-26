@@ -161,8 +161,8 @@ def attach(window, shell, kind, table, rows):
     search.setClearButtonEnabled(True)
     views.set_theme_style(search, """
         QLineEdit { background: $btn; color: $text; placeholder-text-color: $text_faint;
-                    border: 1px solid $input_border; border-radius: $radius_btn; padding: 1px 8px;
-                    min-height: 20px; max-height: 26px; font-size: 12px; }
+                    border: 1px solid $input_border; border-radius: $radius_btn; padding: 2px 9px;
+                    min-height: 22px; max-height: 28px; font-size: 12px; }
         QLineEdit:focus { border-color: $ring; }
     """, shell.theme)
     search.setMinimumWidth(150)

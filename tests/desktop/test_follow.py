@@ -381,6 +381,69 @@ class DolphinScrolling(unittest.TestCase):
             dolphin_follow.main("/tmp/sample.txt")
             query.assert_not_called()
 
+    def test_visual_target_measures_grid_columns_from_item_extents(self):
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        from qv.desktop.dolphin_follow import _visual_target
+
+        # 9 items in a 3-column icons grid, while AT-SPI get_n_columns() wrongly reports 1.
+        boxes = [SimpleNamespace(x=(i % 3) * 100, y=(i // 3) * 80, width=90, height=70) for i in range(9)]
+        view = MagicMock()
+        view.get_n_columns.return_value = 1
+        view.get_child_at_index.side_effect = lambda i: SimpleNamespace(get_extents=lambda _c: boxes[i])
+        atspi = SimpleNamespace(CoordType=SimpleNamespace(WINDOW=0))
+        self.assertEqual(_visual_target(atspi, view, 1, "down", 9), 4)
+        self.assertEqual(_visual_target(atspi, view, 4, "up", 9), 1)
+        self.assertEqual(_visual_target(atspi, view, 4, "right", 9), 5)
+        self.assertEqual(_visual_target(atspi, view, 4, "left", 9), 3)
+
+    def test_dolphin_siblings_matches_folders_first_hidden_last_natural_order(self):
+        from qv.desktop.dolphin_follow import dolphin_siblings
+
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("zeta_dir", "alpha_dir"):
+                Path(folder, name).mkdir()
+            for name in ("file10.txt", "file2.txt", "README.md", ".hidden"):
+                Path(folder, name).write_text("x")
+            with patch.dict("os.environ", {"XDG_CONFIG_HOME": folder}):
+                entries, idx = dolphin_siblings(str(Path(folder, "file2.txt")), True)
+            names = [e.name for e in entries]
+            self.assertEqual(names, ["alpha_dir", "zeta_dir", "file2.txt", "file10.txt", "README.md", ".hidden"])
+            self.assertEqual(idx, 2)
+
+    def test_handle_ipc_paths_closes_reliably_on_space_toggle(self):
+        from unittest.mock import MagicMock
+
+        with tempfile.TemporaryDirectory() as folder:
+            a, b, c = (Path(folder, n) for n in ("a.txt", "b.txt", "c.txt"))
+            for f in (a, b, c):
+                f.write_text("x")
+            w = q.QuickView()
+            self.addCleanup(w.deleteLater)
+            self.addCleanup(w.dismiss)
+            with patch.object(q, "SandboxJob", Job):
+                # 1. While actively following Dolphin, Space closes even if Dolphin moved to b before poll.
+                w.show_files([str(a)])
+                w._dolphin = MagicMock()
+                w._dolphin_active = True
+                self.assertTrue(w.isVisible())
+                w.handle_ipc_paths([str(b)])
+                self.assertFalse(w.isVisible())
+
+                # 2. Multi-file compare selection toggles closed when Space sends the same 2 files.
+                w.show_files([str(a), str(b)])
+                self.assertTrue(w.isVisible())
+                w.handle_ipc_paths([str(a), str(b)])
+                self.assertFalse(w.isVisible())
+
+                # 3. When pinned and not matching, Space previews the new file instead of closing.
+                w.show_files([str(a)])
+                w.set_pinned(True)
+                w._dolphin = MagicMock()
+                w.handle_ipc_paths([str(c)])
+                self.assertTrue(w.isVisible())
+                self.assertEqual(w.current_path, str(c))
+
 
 if __name__ == "__main__":
     unittest.main()

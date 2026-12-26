@@ -122,7 +122,7 @@ QLabel[qvRole="badge"][tone="ok"], QFrame[qvRole="alert"][tone="success"] {
 }
 QLabel[qvRole="messageTitle"] { background: transparent; color: $text_bright; font-weight: 600; }
 QLabel[qvRole="messageDetail"] { background: transparent; color: $muted_fg; font-size: 12px; }
-QFrame[qvRole="emptyState"] QLabel[qvRole="messageTitle"] { font-size: 14px; }
+QFrame[qvRole="emptyState"] QLabel[qvRole="messageTitle"] { font-size: 13.5px; font-weight: 500; }
 """
 
 DESTRUCTIVE = BUTTON_VARIANTS + PRIMITIVES
