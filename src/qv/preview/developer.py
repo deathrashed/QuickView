@@ -130,7 +130,7 @@ def log_controls(window, shell, edit, path, page):
         pill = action_ui.FramedButton(text, objectName="logLevel", checkable=True, checked=current == level)
         if level in ("Errors", "Warnings") and count:
             ink = theme.BLAZE if level == "Errors" else theme.GOLD
-            pill.setStyleSheet(f"#logLevel {{color: {ink};}}")
+            pill.setStyleSheet(f"#logLevel {{color: {theme.readable(ink, insp.theme)};}}")
         pill.setAccessibleName(level)
         pill.setAccessibleDescription(hint)
         pill.setToolTip(hint)
@@ -654,7 +654,11 @@ def remember_position(window):
 
 def syntax_style(settings, dark):
     style = settings.get("code_dark" if dark else "code_light", "auto")
-    return settings["code_style"] if style == "auto" else style
+    if style != "auto":
+        return style
+    if not dark and settings["code_style"] == "one-dark":
+        return "xcode"  # the default style is drawn for dark panels; one the user picked is kept
+    return settings["code_style"]
 
 
 def profiles(raw):

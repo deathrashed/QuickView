@@ -120,13 +120,13 @@ class Panel(unittest.TestCase):
         shell = self.preview(
             "app.env", "DB_HOST=secret-one\nDB_PORT=5432\nAWS_KEY=secret-two\nDB_HOST=again\n"
         )
-        search = shell.bar.findChild(QLineEdit, "facetSearch")
+        search = shell.findChild(QLineEdit, "facetSearch")
         search.setText("aws")
         self.assertEqual(self.visible(shell), ["AWS_KEY"])
         search.setText("secret")
         self.assertEqual(self.visible(shell), [])
         search.setText("")
-        group = shell.bar.findChild(QComboBox, "facetGroup")
+        group = shell.findChild(QComboBox, "facetGroup")
         group.setCurrentText("DB")
         self.assertEqual(self.visible(shell), ["DB_HOST", "DB_PORT", "DB_HOST"])
         labels = [x.text() for x in shell.inspector.findChildren(QLabel)]
@@ -137,7 +137,7 @@ class Panel(unittest.TestCase):
 
     def test_large_group_list_shows_its_limit_and_keeps_every_group_selectable(self):
         shell = self.preview("app.env", "".join(f"GROUP{i}_KEY=example\n" for i in range(53)))
-        group = shell.bar.findChild(QComboBox, "facetGroup")
+        group = shell.findChild(QComboBox, "facetGroup")
         self.assertEqual(group.count(), 54)
         group.setCurrentText("GROUP52")
         self.assertEqual(self.visible(shell), ["GROUP52_KEY"])
@@ -149,14 +149,14 @@ class Panel(unittest.TestCase):
             'msgid ""\nmsgstr "Language: fr\\n"\n\nmsgid "One"\nmsgstr "Un"\n\n'
             'msgid "Save"\nmsgstr ""\n',
         )
-        shell.bar.findChild(QComboBox, "facetGroup").setCurrentText("Missing")
+        shell.findChild(QComboBox, "facetGroup").setCurrentText("Missing")
         self.assertEqual(self.visible(shell), ["Save"])
 
     def test_reveal_tracks_only_visible_keys(self):
         shell = self.preview("app.env", "DB_HOST=placeholder\nAWS_KEY=sample\n")
         table = shell.findChild(QTableWidget)
-        search = shell.bar.findChild(QLineEdit, "facetSearch")
-        reveal = next(b for b in shell.bar.findChildren(QPushButton) if b.text() == "Reveal Value")
+        search = shell.findChild(QLineEdit, "facetSearch")
+        reveal = next(b for b in shell.findChildren(QPushButton) if b.text() == "Reveal Value")
         search.setText("absent")
         self.assertFalse(reveal.isEnabled())
         search.setText("aws")
@@ -172,7 +172,7 @@ class Panel(unittest.TestCase):
         shell = self.preview("go.sum", "zeta v2 h1:one\nalpha v1 h1:two\n")
         table = shell.findChild(QTableWidget)
         table.sortItems(0, q.Qt.AscendingOrder)
-        shell.bar.findChild(QLineEdit, "facetSearch").setText("zeta")
+        shell.findChild(QLineEdit, "facetSearch").setText("zeta")
         self.assertEqual(self.visible(shell), ["zeta"])
         table.sortItems(0, q.Qt.DescendingOrder)
         self.assertEqual(self.visible(shell), ["zeta"])
@@ -182,9 +182,9 @@ class Panel(unittest.TestCase):
         shell.setFixedSize(950, 580)
         app.processEvents()
         self.assertLessEqual(shell.bar.minimumSizeHint().width(), shell.bar.width())
-        search = shell.bar.findChild(QLineEdit, "facetSearch")
+        search = shell.findChild(QLineEdit, "facetSearch")
         self.assertEqual(search.palette().base().color(), q.QColor(shell.theme["btn"]))
-        for button in shell.bar.findChildren(QPushButton):
+        for button in shell.findChildren(QPushButton):
             if button.text().startswith("Reveal"):
                 self.assertTrue(shell.bar.rect().contains(button.geometry()))
 

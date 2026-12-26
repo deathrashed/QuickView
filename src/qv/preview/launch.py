@@ -8,7 +8,7 @@ import shutil
 import stat
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QMimeDatabase, Qt
 from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
@@ -33,27 +33,27 @@ def _identity(window, path):
 
 
 def _action(window, shell, path, label, argv, confirm=False):
-    original = _identity(window, path)
+    real = os.path.realpath(path)  # a link to a script or program runs as that link
+    original = _identity(window, real)
     if not original:
         return
     button = shell.bar.add_button(label, label)
-    button.setIcon(views.control_icon(action_ui.symbol(label), shell.theme["accent_text"]))
-    button.setFixedWidth(button.fontMetrics().horizontalAdvance(label) + 46)
-    button.setStyleSheet(
-        f"QPushButton#barBtn {{background:{shell.theme['accent']}; color:{shell.theme['accent_text']}; font-weight:600;}}"
-    )
+    button.setIcon(views.control_icon(action_ui.symbol(label), shell.theme["text"]))
     if not argv:
         button.setDisabled(True)
         button.setToolTip("No compatible desktop application found.")
         return
+
+    interpreter = argv[-2] if not argv[-2].startswith("-") else ""
+    how = f" with {html.escape(interpreter)}" if interpreter else ""
 
     def start():
         if (
             confirm
             and QMessageBox.question(
                 window,
-                "Run Script",
-                f"<p>Run <b>{html.escape(path)}</b> with {html.escape(argv[-2])} in your default terminal?</p>"
+                label,
+                f"<p>Run <b>{html.escape(path)}</b>{how} in a terminal?</p>"
                 "<p>This runs outside the preview sandbox with your account’s permissions. Only run scripts you trust.</p>",
                 QMessageBox.Yes | QMessageBox.No,
                 QMessageBox.No,
@@ -61,7 +61,7 @@ def _action(window, shell, path, label, argv, confirm=False):
             != QMessageBox.Yes
         ):
             return
-        if window._shell is not shell or original != _identity(window, path):
+        if window._shell is not shell or original != _identity(window, os.path.realpath(path)):
             window.notify("File changed. Reopen the preview first.", "failure")
             return
         window._launch(argv, path, dismiss=False)
@@ -80,43 +80,79 @@ def script(window, shell, path, text):
         ".pl": "perl",
     }
     default = interpreters.get(Path(path).suffix.lower())
-    if not default:
+    shebang = text.startswith("#!")
+    if not default and not shebang:
         return
-    if text.startswith("#!"):
-        words = text[2:256].split("\n", 1)[0].split()
-        if words and words[0] == "/usr/bin/env":
-            words = words[1:]
-        if len(words) != 1 or os.path.basename(words[0]) not in interpreters.values():
+    if shebang and os.access(path, os.X_OK):
+        command = ["%f"]  # the kernel reads the shebang, whatever it names
+    else:
+        if shebang:
+            words = text[2:256].split("\n", 1)[0].split()
+            if words and words[0] == "/usr/bin/env":
+                words = words[1:]
+            if len(words) != 1 or os.path.basename(words[0]) not in interpreters.values():
+                return
+            default = os.path.basename(words[0])
+        interpreter = next(
+            (
+                p
+                for p in ("/bin/" + default, "/usr/bin/" + default)
+                if os.access(p, os.X_OK)
+            ),
+            None,
+        )
+        if not interpreter:
             return
-        default = os.path.basename(words[0])
-    interpreter = next(
-        (
-            p
-            for p in ("/bin/" + default, "/usr/bin/" + default)
-            if os.access(p, os.X_OK)
-        ),
-        None,
-    )
-    if not interpreter:
-        return
+        command = [interpreter, "%f"]
     terminal = _terminal()
     _action(
         window,
         shell,
         path,
         "Run Script",
-        terminal and [*terminal, interpreter, "%f"],
+        terminal and [*terminal, *command],
         True,
     )
 
 
+def program(window, shell, path, data):
+    """A compiled program the user is allowed to execute can be run from here."""
+    if data.startswith(b"\x7fELF") and os.access(path, os.X_OK):
+        terminal = _terminal()
+        _action(window, shell, path, "Run Program", terminal and [*terminal, "%f"], True)
+
+
+def binary_page(shell, icon, path, mime, data, *, damaged=False):
+    """What can be told about a file whose bytes are not text."""
+    from qv.app.window import friendly_time
+
+    st = os.stat(path)
+    fields = {
+        "Permissions": stat.filemode(st.st_mode),
+        "Modified": friendly_time(st.st_mtime),
+    }
+    category = "UNREADABLE FILE" if damaged else "BINARY FILE"
+    if data.startswith(b"\x7fELF") and len(data) >= 20:
+        order = "big" if data[5] == 2 else "little"
+        kind = int.from_bytes(data[16:18], order)
+        machine = int.from_bytes(data[18:20], order)
+        category = {1: "OBJECT FILE", 2: "PROGRAM", 3: "PROGRAM OR SHARED LIBRARY", 4: "CRASH DUMP"}.get(kind, category)
+        fields["Format"] = f"ELF, {'64' if data[4] == 2 else '32'}-bit"
+        fields["Architecture"] = {3: "x86", 40: "ARM", 62: "x86-64", 183: "AArch64", 243: "RISC-V"}.get(
+            machine, f"machine {machine}")
+    else:
+        fields["Starts with"] = data[:8].hex(" ")
+    return overview(shell, icon, category, os.path.basename(path), fields, QMimeDatabase().mimeTypeForName(mime).comment())
+
+
 def _terminal():
+    # Konsole first: xdg-terminal-exec may pick a terminal that ignores the command (Wave does).
     return next(
         (
             args
             for args in (
-                ["xdg-terminal-exec", "--hold", "--"],
                 ["konsole", "--hold", "-e"],
+                ["xdg-terminal-exec", "--hold", "--"],
                 ["x-terminal-emulator", "-e"],
             )
             if shutil.which(args[0])
@@ -162,6 +198,88 @@ def overview(shell, icon, category, name, fields, summary=None):
     scroll.setWidgetResizable(True)
     scroll.setWidget(page)
     return scroll
+
+
+def appimage(window, shell, path, doc):
+    from base64 import b64decode
+    from PySide6.QtCore import QCoreApplication, QObject, QThreadPool, Signal
+    from PySide6.QtGui import QIcon, QPixmap
+    from qv.preview import file_tools
+
+    name = doc.get("app_name")
+    if not isinstance(name, str) or not name.strip():
+        name = re.sub(r"[-_.]v?\d.*$", "", Path(path).stem, flags=re.IGNORECASE) or Path(path).stem
+    name = re.sub(r'[^\w .+-]', ' ', name[:120]).strip(" .-")
+    name = " ".join(name.split()) or "Application"
+    icon = window._file_icon(path)
+    encoded = doc.get("app_icon")
+    if isinstance(encoded, str) and len(encoded) <= 128 << 10:
+        pix = QPixmap()
+        try:
+            if pix.loadFromData(b64decode(encoded, validate=True), "PNG") and max(pix.width(), pix.height()) <= 128:
+                icon = QIcon(pix)
+                shell.bar._icon.setPixmap(icon.pixmap(22))
+        except ValueError:
+            pass
+    fields = {"Contents": f"{len(doc['rows']):,} listed paths"} if doc["rows"] else {}
+    page = overview(shell, icon, "AppImage", name, fields)
+    original = _identity(window, path)
+    if not original:
+        return page
+
+    class CopyTask(QObject):
+        done = Signal(str, str)
+
+        def __init__(self, destination):
+            super().__init__(QCoreApplication.instance())
+            self.destination = destination
+            self.done.connect(complete, Qt.QueuedConnection)
+            self.done.connect(self.deleteLater, Qt.QueuedConnection)
+
+        def run(self):
+            try:
+                with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as source:
+                    info = os.fstat(source.fileno())
+                    if (info.st_dev, info.st_ino, info.st_size, info.st_ctime_ns) != original:
+                        raise ValueError("The AppImage changed. Reopen it before saving.")
+                    def verify():
+                        current = os.fstat(source.fileno())
+                        if (current.st_size, current.st_ctime_ns) != original[2:]:
+                            raise ValueError("The AppImage changed while saving.")
+
+                    file_tools.publish_copy(self.destination, source,
+                                            executable=bool(info.st_mode & 0o100), verify=verify)
+            except (OSError, ValueError) as error:
+                self.done.emit(str(error), "failure")
+            else:
+                self.done.emit("AppImage saved", "success")
+
+    button = shell.inspector.file_actions([("Save AppImage…", lambda: save())])["Save AppImage…"]
+    top = shell.bar.add_button("Save AppImage…", "Save AppImage…")
+    top.setFixedWidth(top.fontMetrics().horizontalAdvance(top.text()) + 24)
+    top.clicked.connect(lambda: save())
+    def complete(message, kind):
+        from shiboken6 import isValid
+
+        if isValid(window) and window._shell is shell:
+            button.setEnabled(True)
+            top.setEnabled(True)
+            window.notify(message, kind)
+
+    def save():
+        applications = Path.home() / "Applications"
+        folder = applications if applications.is_dir() else Path(path).parent
+        filename, _ = file_tools.QFileDialog.getSaveFileName(
+            window, "Save AppImage", str(folder / f"{name}.AppImage"), "AppImages (*.AppImage)",
+            options=file_tools.QFileDialog.DontConfirmOverwrite,
+        )
+        if filename and window._shell is shell:
+            destination = filename if filename.lower().endswith(".appimage") else filename + ".AppImage"
+            button.setEnabled(False)
+            top.setEnabled(False)
+            QThreadPool.globalInstance().start(CopyTask(destination).run)
+
+    return page
 
 
 def package(window, shell, path, doc):

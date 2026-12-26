@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, Qt
+from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QImageWriter
 from PySide6.QtWidgets import (
     QApplication,
@@ -79,6 +79,7 @@ class ActionSearch(QDialog):
         layout.addWidget(self.search)
         self.results = QListWidget()
         self.results.setObjectName("actionResults")
+        self.results.setIconSize(QSize(16, 16))
         self.results.setAccessibleName("Available Actions")
         layout.addWidget(self.results, 1)
         self.empty = QLabel("No Results")

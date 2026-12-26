@@ -5,6 +5,8 @@ from itertools import islice
 import os
 from pathlib import Path
 
+from qv.preview import gauges
+from qv.preview.image_views import ImageView
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QObject, QLineF, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QBrush, QColor, QIcon, QImage, QImageWriter, QPainter, QPen, QPixmap, QTransform,
@@ -70,6 +72,10 @@ def export(source, job):
     if action in VECTOR_EXPORTS:
         from PySide6.QtGui import QImageReader
 
+        if "layers" in job:
+            from qv.images.vector import selected_svg
+
+            source = selected_svg(source, job["layers"], job.get("digest"))
         reader = QImageReader(source)
         if bytes(reader.format()) not in (b"svg", b"svgz"):
             raise ValueError("Choose a readable SVG.")
@@ -110,29 +116,37 @@ def export(source, job):
     return bytes(buf.data())
 
 
-def _save(window, path, action, edits=None):
+def _save(window, path, action, edits=None, *, width=None, layers=None, digest=None, copy=False):
     from qv.preview import file_tools
     from qv.app.window import SandboxJob
 
     shell = window._shell
     job = {"op": "image_export", "action": action}
+    if layers is not None:
+        job.update(layers=layers, digest=digest)
     fmt = "SVG" if action == "Optimise" else VECTOR_EXPORTS.get(action, "PNG")
     if action == "Edit":
         job["edits"] = edits
-    elif action == "Resize" or action in VECTOR_EXPORTS:
+    elif action == "Resize" or (action in VECTOR_EXPORTS and not copy):
         tools = getattr(window._shell, "image_tools", None)
         width = int(tools.view.sceneRect().width()) if tools else 1024
         job["width"], ok = QInputDialog.getInt(
-            window, action, "Width in pixels (keep proportions)", min(width, 16384), 1, 16384)
+            window, "Export Layers" if layers is not None else action,
+            "Width in pixels (keep proportions)", min(width, 16384), 1, 16384)
         if not ok:
             return
-    elif action == "Convert":
+    elif action in ("Convert", "Export As…"):
         formats = {bytes(f).decode().upper() for f in QImageWriter.supportedImageFormats()}
         choices = [f for f in ("PNG", "JPEG", "WEBP", "TIFF", "BMP") if f in formats]
         fmt, ok = QInputDialog.getItem(window, action, "Format", choices, 0, False)
         if not ok:
             return
         job["format"] = fmt
+        if action == "Export As…":
+            job["width"], ok = QInputDialog.getInt(
+                window, action, "Width in pixels (keeps proportions)", min(width, 16384), 1, 16384)
+            if not ok:
+                return
     elif action == "Rotate":
         angles = {"90° Right": 90, "90° Left": -90, "180°": 180}
         choice, ok = QInputDialog.getItem(window, action, "Rotation", list(angles), 0, False)
@@ -155,8 +169,18 @@ def _save(window, path, action, edits=None):
         if not ok or not data:
             window.notify(error[:300] or "Could not create a copy.", "failure")
             return
+        if copy:
+            from PySide6.QtGui import QGuiApplication
+
+            image = QImage.fromData(bytes(data))
+            if not image.isNull():
+                QGuiApplication.clipboard().setImage(image)
+                window.notify("Layer artwork copied")
+            return
         suffix = {"Edit": "edited", "Rotate": "rotated", "Flip": "flipped", "Resize": "resized",
                   "Optimise": "optimised", "Remove Metadata": "clean"}.get(action, "copy")
+        if layers is not None:
+            suffix = "layers"
         file_tools.save_copy(window, path, f"{Path(path).stem}-{suffix}.{fmt.lower()}", data)
 
     if window._action_job:
@@ -214,9 +238,22 @@ def _neighbours(path):
 
 def attach(window, shell, view, path):
     from qv.app.window import SETTINGS
+    from qv.desktop import config
+    from qv.preview.views import control_icon
 
     tools = shell.image_tools = _ImageTools(window, shell, view, path)
     tools.set_background(SETTINGS["image_background"])
+    if isinstance(view, ImageView) and view.item.pixmap().hasAlphaChannel():
+        grid = shell.bar.add_button("", "Checkerboard", checkable=True)
+        grid.setIcon(control_icon("blocks", window.theme["text"]))
+        grid.setChecked(SETTINGS["image_background"] in ("panel", "checker"))
+
+        def show_grid(on):
+            SETTINGS["image_background"] = "panel" if on else "plain"
+            config.save({"image_background": SETTINGS["image_background"]}, config.CONFIG_FILE)
+            tools.set_background(SETTINGS["image_background"])
+
+        grid.toggled.connect(show_grid)
     if window.current_kind == "svg":
         from PySide6.QtWidgets import QMenu
 
@@ -246,7 +283,7 @@ def attach(window, shell, view, path):
             view.hide()
             editor = Editor(window, view.item.pixmap().toImage())
             shell._body.addWidget(editor.canvas, 1)
-            shell.set_side(editor)
+            shell.set_side(editor, beside=True)
 
             def finish(save=False):
                 editor.canvas.hide()
@@ -599,6 +636,7 @@ def raw_mode(window, shell, stack, path, mode):
 
 def _exif_table():
     table = QTableWidget(0, 2)
+    table.setTabKeyNavigation(False)
     table.setEditTriggers(QTableWidget.NoEditTriggers)
     table.setHorizontalHeaderLabels(["Property", "Value"])
     table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -648,6 +686,7 @@ def clear(shell):
 def print_size(window, insp, width, height):
     if not all(type(n) is int and n > 0 for n in (width, height)):
         return
+    path = window.current_path
 
     def dimensions(preset):
         ppi = int(preset.split()[0])
@@ -656,11 +695,10 @@ def print_size(window, insp, width, height):
         imperial = f"{w:.4g} × {h:.4g} in"
         insp.kv("Metric", metric)
         insp.kv("Imperial", imperial)
-        text = f"{metric} · {imperial} · {preset}"
-        insp.file_actions([("Copy Print Size", lambda: window._copy_text(text, "Print size copied"))])
 
     insp.section("Print Size", hint="Physical dimensions at the selected pixels per inch, without resampling")
     insp.breakdown("Print Resolution", ("300 PPI", "240 PPI", "150 PPI"), dimensions)
+    insp.file_actions([("Export As…", lambda: _save(window, path, "Export As…", width=width))])
 
 
 def palette(insp, shell):
@@ -674,7 +712,7 @@ def palette(insp, shell):
         return
     insp.section("Palette", hint="Copy a swatch or pick a colour from the image")
     sample = FramedButton(objectName="colourSample", tint=False)
-    sample.setFixedHeight(32)
+    sample.setFixedHeight(24)
     sample.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
     sample.setCursor(Qt.PointingHandCursor)
     sample.clicked.connect(lambda: tools.copy_colour(tools.selected_colour))
@@ -699,31 +737,26 @@ def palette(insp, shell):
 
     insp.switch("Copy Colour As", ("HEX", "RGB", "HSL"), switch, tools.colour_format)
     sample.setStyleSheet(f"#colourSample {{ background: {insp.theme['surface']}; color: {insp.theme['text']};"
-                         "border-radius: 6px; border: 1px solid transparent; font-size: 13px; padding: 0; }")
+                         "border-radius: 5px; border: 1px solid transparent; font-size: 12px; padding: 0; }")
     row = QWidget()
     layout = QHBoxLayout(row)
     layout.setContentsMargins(0, 0, 0, 0)
     layout.setSpacing(3)
-    for colour in colours:
+    for colour, share in tools.shares:  # as wide as its part of the picture
         button = FramedButton(radius=6, tint=False, checkable=True)
-        button.setFixedHeight(35)
+        button.setFixedHeight(24)
+        button.setMinimumWidth(24)
         button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         buttons.append(button)
         button.setStyleSheet(f"QPushButton {{ background: {colour}; border-radius: 6px; border: 2px solid {insp.theme['bg_alt']}; }}")
         button.clicked.connect(partial(tools.copy_colour, colour))
-        layout.addWidget(button, 1)
+        layout.addWidget(button, max(1, round(share * 100)))
     pick = FramedButton("Pick", radius=4)
     pick.setStyleSheet(f"QPushButton {{min-width:0; padding:3px 7px; background:{insp.theme['btn']}; "
                        f"color:{insp.theme['text']}; border:1px solid transparent; border-radius:4px}}")
     pick.setAccessibleName("Pick Colour")
     pick.setToolTip("Magnify a preview pixel and copy its colour")
     pick.clicked.connect(tools.pick)
-    insp._add(row)
-    insp._row(sample, pick)
-
-    tools.colour_changed.connect(refresh)
-    refresh()
-
     def copy_palette():
         lines = ["# Image Palette", "", "## Source", Path(tools.path).name, "", "## Colours"]
         for value in colours:
@@ -731,11 +764,16 @@ def palette(insp, shell):
             lines.append(f"- {value} · RGB({colour.red()}, {colour.green()}, {colour.blue()})")
         tools.window._copy_text("\n".join(lines), "Palette copied")
 
-    copy = insp.file_actions([("Copy Palette", copy_palette)])["Copy Palette"]
-    copy.setProperty("emphasis", True)
+    layout.addWidget(insp._copy_button("Copy Palette", copy_palette, path=True))
+    insp._add(row)
+    insp._row(sample, pick)
+    tools.colour_changed.connect(refresh)
+    sample.destroyed.connect(lambda: tools.colour_changed.disconnect(refresh))
+    refresh()
 
 
-def _colours(pix):
+def _shares(pix):
+    """The picture's main colours, each with the fraction of it they cover."""
     sample = pix.scaled(48, 48, Qt.KeepAspectRatio).toImage()
     counts = Counter()
     for y in range(sample.height()):
@@ -743,16 +781,25 @@ def _colours(pix):
             colour = sample.pixelColor(x, y)
             if colour.alpha() >= 128:
                 counts[colour.rgb()] += 1
-    colours = []
-    seen = set()
-    for rgb, _ in counts.most_common():
-        band = rgb & 0xE0E0E0
-        if band not in seen:
-            colours.append(QColor.fromRgb(rgb).name().upper())
-            seen.add(band)
-            if len(colours) == 6:
-                break
-    return colours
+    bands = {}  # near-identical shades count as one, named after the most common
+    for rgb, count in counts.most_common():
+        name, total = bands.get(rgb & 0xE0E0E0, (QColor.fromRgb(rgb).name().upper(), 0))
+        bands[rgb & 0xE0E0E0] = (name, total + count)
+    top = sorted(bands.values(), key=lambda band: -band[1])[:6]
+    covered = sum(count for _, count in top) or 1
+    return [(colour, count / covered) for colour, count in top]
+
+
+def shape(insp, width, height, size):
+    """The picture's proportions as a frame, and how big it is for its pixels."""
+    insp._add(gauges.Frame(width, height, insp.theme))
+    pixels = width * height
+    meters = [("Megapixels", f"{pixels / 1_000_000:.1f} MP", pixels / 33_200_000)]  # full at 8K
+    if size:
+        meters.append(("Bytes per pixel", f"{size / pixels:.2f}", size / pixels / 4))
+    for label, shown, fraction in meters:
+        row, _ = insp.meter_row(label, shown, min(fraction, 1), colour=insp.theme["active"])
+        insp._add(row)
 
 
 class PixelLoupe(QWidget):
@@ -824,7 +871,8 @@ class _ImageTools(QObject):
     def __init__(self, window, shell, view, path):
         super().__init__(shell)
         self.window, self.shell, self.view, self.path = window, shell, view, path
-        self.colours = _colours(view.item.pixmap())
+        self.shares = _shares(view.item.pixmap())
+        self.colours = [colour for colour, _ in self.shares]
         self.colour_format = 0
         self.selected_colour = self.colours[0] if self.colours else None
         self.strip = self.strip_job = self.compare_job = self.overlay = None
@@ -875,20 +923,24 @@ class _ImageTools(QObject):
         self._show_image()
 
     def set_background(self, key):
+        from qv.app.window import SETTINGS
+        side = SETTINGS["checker_size"]
+        a, b = {"neutral": ("#cccccc", "#ffffff"), "dark": ("#232323", "#404040"),
+                "light": ("#ececec", "#ffffff")}[SETTINGS["checker_theme"]]
+        tile = QPixmap(2 * side, 2 * side)
+        tile.fill(QColor(a))
+        painter = QPainter(tile)
+        painter.fillRect(0, 0, side, side, QColor(b))
+        painter.fillRect(side, side, side, side, QColor(b))
+        painter.end()
+        # "panel" keeps the plain surround, with squares only where the picture is see-through.
+        if isinstance(self.view, ImageView):
+            self.view.checker = QBrush(tile) if key == "panel" else None
         if key.startswith("checker"):
-            from qv.app.window import SETTINGS
-            side = SETTINGS["checker_size"]
-            a, b = {"neutral": ("#cccccc", "#ffffff"), "dark": ("#232323", "#404040"),
-                    "light": ("#ececec", "#ffffff")}[SETTINGS["checker_theme"]]
-            tile = QPixmap(2 * side, 2 * side)
-            tile.fill(QColor(a))
-            painter = QPainter(tile)
-            painter.fillRect(0, 0, side, side, QColor(b))
-            painter.fillRect(side, side, side, side, QColor(b))
-            painter.end()
             self.view.setBackgroundBrush(QBrush(tile))
         else:
-            self.view.setBackgroundBrush(QColor(self.window.theme["bg"] if key == "panel" else key))
+            self.view.setBackgroundBrush(QColor(self.window.theme["bg"] if key in ("panel", "plain") else key))
+        self.view.viewport().update()
 
     def pick(self):
         self._show_image()

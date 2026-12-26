@@ -207,9 +207,16 @@ class Formats(unittest.TestCase):
     @unittest.skipUnless(shutil.which("mksquashfs") and shutil.which("unsquashfs"), "squashfs-tools")
     def test_appimage_reads_embedded_squashfs(self):
         (self.folder / "AppRun").write_text("No commands run")
+        (self.folder / "demo.desktop").write_text(
+            "[Desktop Entry]\nName=Demo Studio\nIcon=demo\nExec=must-not-run\n")
+        from PySide6.QtGui import QImage
+        icon = QImage(48, 48, QImage.Format_RGB32)
+        icon.fill(0xffd65716)
+        icon.save(str(self.folder / "demo.png"))
         payload = self.folder / "payload"
         subprocess.run(
-            ["mksquashfs", str(self.folder / "AppRun"), str(payload), "-noappend", "-processors", "1"],
+            ["mksquashfs", str(self.folder / "AppRun"), str(self.folder / "demo.desktop"),
+             str(self.folder / "demo.png"), str(payload), "-noappend", "-processors", "1"],
             capture_output=True,
             check=True,
         )
@@ -217,6 +224,27 @@ class Formats(unittest.TestCase):
             "test.AppImage", b"\x7fELF\x02\x01\x01\x00AI\x02" + bytes(64) + payload.read_bytes()
         )
         self.assertIn("AppRun", str(doc["rows"]))
+        self.assertEqual(doc["app_name"], "Demo Studio")
+        self.assertTrue(doc["app_icon"])
+        self.assertNotIn("must-not-run", str(doc))
+
+    def test_appimage_metadata_member_read_is_time_bounded(self):
+        import time
+
+        from qv.documents.extra_readers import _appimage_metadata
+
+        source = self.folder / "sample.AppImage"
+        source.touch()
+        command = [
+            sys.executable, "-c",
+            "import sys,time; sys.stdout.write('[Desktop Entry]\\nName=Demo\\n'); "
+            "sys.stdout.flush(); time.sleep(3)",
+        ]
+        with source.open("rb") as stream:
+            start = time.monotonic()
+            metadata = _appimage_metadata(command, stream.fileno(), [])
+        self.assertLess(time.monotonic() - start, 2)
+        self.assertNotIn("app_name", metadata)
 
     @unittest.skipUnless(shutil.which("openssl"), "openssl")
     def test_certificate_shows_expiry_and_issuer(self):
@@ -319,7 +347,7 @@ class Formats(unittest.TestCase):
             }
             w._render_job.frame(json.dumps(doc).encode())
             self.assertEqual(w._shell.body().item(0, 0).text(), "value")
-            w._shell.bar.findChild(QComboBox).setCurrentIndex(1)
+            w._shell.findChild(QComboBox).setCurrentIndex(1)
             self.assertEqual(w._render_job.request["table"], "Beta")
 
     def test_install_checks_preview_hash_and_never_overwrites(self):

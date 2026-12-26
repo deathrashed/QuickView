@@ -82,13 +82,13 @@ def _summary(doc, options):
         elif key in ("Rate", "Frame Rate", "Grid", "Dimensions", "Version",
                      "Compression", "Mode", "Dates") and "<" not in str(value):
             facts[key] = value
-    return facts or ({"Rows": len(rows)} if "rows" in doc else {"Format": kind})
+    return facts or ({"Rows on Page" if "has_next" in doc else "Rows": len(rows)} if "rows" in doc else {"Format": kind})
 
 
 def _present(window, path, shell, doc, options):
     from qv.documents import binary_headers, template_packages, template_tables
     from qv.documents.project_view import git_tabs
-    from qv.preview import facets
+    from qv.preview import cards, facets
     from qv.preview.extra_widgets import body
 
     def reload(**updates):
@@ -113,7 +113,12 @@ def _present(window, path, shell, doc, options):
     elif doc["kind"] in ("GPX", "KML", "KMZ", "TCX", "WKT", "GeoPackage"):
         from qv.preview.visuals import map_details
 
-        map_details(shell.inspector, doc, options.get("layer", 0))
+        if doc["kind"] == "GPX":
+            cards.route(window, shell.inspector, doc["rows"])
+            map_details(shell.inspector, {**doc, "rows": [r for r in doc["rows"] if r[0] not in ("Distance", "Points")]},
+                        options.get("layer", 0))
+        else:
+            map_details(shell.inspector, doc, options.get("layer", 0))
     elif properties:
         for key, value in doc["rows"][:8]:
             shell.inspector.kv(key, value)
@@ -132,6 +137,8 @@ def _present(window, path, shell, doc, options):
     elif not grouped:
         for key, value in _summary(doc, options).items():
             shell.inspector.kv(key, value)
+        if doc["kind"] == "Patch":
+            cards.patch(window, shell.inspector, doc.get("rows", []))
     from qv.app.window import SETTINGS
 
     repository = (
@@ -139,7 +146,15 @@ def _present(window, path, shell, doc, options):
         and "changes" in doc
         and SETTINGS["project_preview"] == SETTINGS["enhanced_previews"] == "on"
     )
-    if doc["kind"] in ("RPM", "Debian", "Flatpak") and Path(path).suffix.lower() != ".flatpakrepo":
+    if doc["kind"] == "AppImage":
+        from qv.preview.launch import appimage
+
+        tabs = git_tabs(window.theme)
+        tabs.addTab(appimage(window, shell, path, doc), "Overview")
+        if doc.get("rows"):
+            tabs.addTab(body(window, shell, doc, options, reload), "Contents")
+        shell.set_body(tabs)
+    elif doc["kind"] in ("RPM", "Debian", "Flatpak") and Path(path).suffix.lower() != ".flatpakrepo":
         from qv.preview.launch import package
         shell.set_body(package(window, shell, path, doc))
     elif doc["kind"] == "Text Clipping":
@@ -158,16 +173,18 @@ def _present(window, path, shell, doc, options):
         page = overview(shell, window._file_icon(path), doc["kind"], Path(path).name, dict(doc["rows"]))
         if binary and (data := sample(path)):
             from PySide6.QtGui import QFontDatabase
-            from PySide6.QtWidgets import QPlainTextEdit
-            tabs = git_tabs(window.theme)
-            tabs.addTab(page, "Overview")
+            from PySide6.QtWidgets import QPlainTextEdit, QStackedWidget
+            views_stack = QStackedWidget()
+            views_stack.addWidget(page)
             hex_view = QPlainTextEdit(window._hex_text(data))
             hex_view.setReadOnly(True)
             hex_view.setLineWrapMode(QPlainTextEdit.NoWrap)
             hex_view.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
-            tabs.addTab(hex_view, "Hex")
+            views_stack.addWidget(hex_view)
+            shell.mode_changed.connect(lambda mode: views_stack.setCurrentIndex(mode == "Hex"))
+            views_stack.setCurrentIndex(shell.current_mode == "Hex")
             window._byte_sample(shell, data)
-            page = tabs
+            page = views_stack
         elif doc.get("resources"):
             tabs = git_tabs(window.theme)
             tabs.addTab(page, "Overview")
@@ -205,10 +222,9 @@ def _present(window, path, shell, doc, options):
 
 
 def show(window, path, **options):
-    from qv.documents import template_packages
+    from qv.documents import binary_headers, template_packages
 
     window.clear_content()
-    shell = window._make_shell(window._file_icon(path))
     mime = window.mime_db.mimeTypeForFile(path).name()
     job = dict(
         op="extra",
@@ -218,6 +234,9 @@ def show(window, path, **options):
         **options,
     )
     kind = _kind(job["name"], mime)
+    # A binary's two views switch from the header, as they do for any other file.
+    views_of_bytes = ("Overview", "Hex") if kind in binary_headers.KINDS.values() else ()
+    shell = window._make_shell(window._file_icon(path), views_of_bytes)
     if kind in ("SQLite", "Parquet"):
         from qv.app.window import SETTINGS
 
@@ -272,7 +291,11 @@ def show(window, path, **options):
         from qv.documents import binary_headers, template_tables
 
         if not hasattr(shell, "extra_doc"):
-            if kind == "TextBundle":
+            if kind == "AppImage":
+                shell.status.set_parts([])
+                _present(window, path, shell, {"kind": kind, "rows": [],
+                         "notice": "Could not read the embedded AppImage contents."}, options)
+            elif kind == "TextBundle":
                 window.clear_content()
                 window.current_kind = "folder"
                 window.show_folder(path)

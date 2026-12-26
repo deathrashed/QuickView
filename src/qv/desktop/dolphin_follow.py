@@ -4,6 +4,7 @@ import os
 import re
 import select
 import sys
+import threading
 import time
 from pathlib import Path
 from urllib.parse import unquote
@@ -27,6 +28,20 @@ def desktop_accessibility(*, enable=False):
         return bus.call_sync(*target, "Get", GLib.Variant("(ss)", prop), *options).unpack()[0]
     except GLib.Error as exc:
         raise ValueError("The desktop accessibility service is unavailable.") from exc
+
+
+def restore_accessibility(settings, has_dolphin):
+    """The accessibility switch resets at login. Flip it back for people who opted in."""
+    if not (has_dolphin and settings["restore_accessibility"] == "on" and settings["follow_dolphin"] == "on"):
+        return
+
+    def run():
+        try:
+            desktop_accessibility(enable=True)
+        except ValueError:
+            pass  # The preview says so when it cannot follow.
+
+    threading.Thread(target=run, daemon=True).start()
 
 
 def adjacent(index, direction, columns, count, compact):
@@ -80,6 +95,34 @@ def find_view(atspi, folder, filename, origin=()):
                     candidates.append((frame, view))
     matches = candidates or moved
     return matches[0] if len(matches) == 1 else None
+
+
+def describe(atspi):
+    """What Dolphin showed when no view could be matched, for the log."""
+    found = []
+
+    def walk(node, depth=0):
+        if not node or depth > 14:
+            return
+        role = node.get_role_name()
+        if role in ("list", "table", "tree table"):
+            showing = node.get_state_set().contains(atspi.StateType.SHOWING)
+            found.append(f"{role} showing={showing} selected={node.get_n_selected_children()} "
+                         f"{node.get_description()!r}")
+            return
+        for child in node:
+            walk(child, depth + 1)
+
+    try:
+        for app in atspi.get_desktop(0):
+            if app and (app.get_name() or "").lower() == "dolphin":
+                for frame in app:
+                    if frame:
+                        found.append(f"window {window_target(frame)}")
+                        walk(frame)
+    except Exception as exc:  # A note for the log must not stop arrow navigation.
+        found.append(f"could not look: {exc}")
+    return "; ".join(found) or "no Dolphin in the accessibility tree"
 
 
 def window_target(frame):
@@ -231,17 +274,27 @@ def follow_local(origin, path, hidden):
 
 def main(path, mode="preview", show_hidden="off", *origin):
     folder, filename = os.path.split(path)
-    source = None
+    source, enabled = None, False
     try:
-        if desktop_accessibility():
+        if enabled := desktop_accessibility():
             from gi.repository import Atspi as A
             A.set_timeout(350, 700)
-            source = find_view(A, folder, filename, origin)
+            # A busy Dolphin can miss the first look. shortcut: three tries, no rebinding later.
+            for attempt in range(3 if origin else 1):
+                if attempt:
+                    time.sleep(0.25)
+                if source := find_view(A, folder, filename, origin):
+                    break
+        else:
+            print(json.dumps([False, None, "no-access"]), flush=True)
     except ValueError:
         if not origin:
             return
     if not source:
         if origin:
+            if enabled:  # Accessibility is on, yet this window never joined it.
+                print(f"follow: wanted {origin} {path!r}; saw {describe(A)}", file=sys.stderr, flush=True)
+                print(json.dumps([False, None, "unreadable"]), flush=True)
             try:
                 if os.environ.get("WAYLAND_DISPLAY"):
                     keep_above()

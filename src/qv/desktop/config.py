@@ -44,6 +44,8 @@ CONFIG_FILE = os.path.join(CONFIG_DIR, "quickview.conf")
 _SETTINGS = {
     "highlighter": ("preview", str, "pygments", "QUICKVIEW_HIGHLIGHTER", None, None),
     "shiki_theme": ("preview", str, "auto", "QUICKVIEW_SHIKI_THEME", None, None),
+    "navigation_keys": ("keyboard", str, "left-right",
+                        "QUICKVIEW_NAVIGATION_KEYS", None, None),
     "code_style": ("preview", str, "one-dark", "QUICKVIEW_CODE_STYLE",
                    None, None),
     "book_theme": ("preview", str, "paper", "QUICKVIEW_BOOK_THEME",
@@ -71,15 +73,17 @@ for _section, _entries in {
     "renderers": {"enhanced_previews": "on", "preview_cache": "on", "creative_projects": "on",
                   "craft_disabled": "none", **{kind + "_renderer": "auto" for kind in craft.TYPES}},
     "general": {"close_on_blur": "on", "follow_dolphin": "on", "dolphin_navigation": "preview", "live_reload": "on",
+                "restore_accessibility": "off",
                 "privacy_mode": "off", "preview_history": "off", "reading_position": "off", "show_in": "both"},
     "layout": {"inspector_open": "on", "remember_layout": "off", "reading_mode": "off",
                "metadata": "classic", "show_icons": "on", "format_accents": "off",
+               "button_labels": "icons", "breakdown_chart": "ring",
                "animation_ms": (140, 0, 500), "density": "comfortable", "panel_shadow": "on",
                "opacity": (100, 70, 100), "global_font": "system", "ui_scale": (100, 90, 140)},
     "accessibility": {"high_contrast": "off", "large_controls": "off", "reduced_motion": "off",
                       "colour_hints": "on"},
     "associations": {"reader_rules": "", "view_rules": ""},
-    "privacy": {"sensitive_files": "", "trusted_projects": "", "markdown_remote": "off"},
+    "privacy": {"folder_history": "on", "sensitive_files": "", "trusted_projects": "", "markdown_remote": "off"},
     "performance": {"preload": "on"},
     "limits": {"worker_memory_mb": (0, 0, 4096), "worker_timeout_s": (0, 0, 60)},
     "appearance": {"accent": "system", "icon_theme": "system", "corner_radius": (12, 0, 32),
@@ -90,6 +94,7 @@ for _section, _entries in {
     "folders": {**{"folder_view_" + view: "off" if view in ("treemap", "masonry") else "on"
                    for view in FOLDER_VIEWS},
                 "folder_mode": "grid", "folder_zoom": (100, 50, 200), "folder_sort": "name",
+                "folders_first": "on", "folder_hide": "", "folder_pin": "",
                 "show_hidden": "off", "hover_previews": "on", "folder_preview": "off", "dim_hidden": "on",
                 "folder_labels": "name", "folder_badges": "off", "folder_git": "off",
                 "folder_covers": "off", "folder_remember": "off", "slideshow_seconds": (4, 1, 60),
@@ -135,6 +140,8 @@ close_on_blur = on
 follow_dolphin = on
 # preview uses Quick View arrows. dolphin keeps the keyboard in Dolphin (requires AT-SPI).
 dolphin_navigation = preview
+# Turn desktop accessibility back on at each login, so following keeps working.
+restore_accessibility = off
 live_reload = on
 # both, dock (while open), or tray
 show_in = both
@@ -203,6 +210,11 @@ image_renderer = auto
 raw_renderer = auto
 vector_renderer = auto
 
+[keyboard]
+# Arrow keys for previous / next file: left-right or up-down.
+# With up-down, scroll using the wheel, touchpad or Page Up / Page Down.
+navigation_keys = left-right
+
 [appearance]
 # breeze follows the desktop's Qt palette, including its accent colour.
 # quicklook keeps a fixed dark panel with the close button on the left.
@@ -242,18 +254,23 @@ _CHOICES = {
        for kind, app in craft.TYPES.items()},
     **{name: ("on", "off") for name, setting in _SETTINGS.items() if setting[2] in ("on", "off")},
     "dolphin_navigation": ("preview", "dolphin"),
+    "restore_accessibility": ("on", "off"),
     "reading_position": ("off", "on", "persist"),
     "show_in": ("both", "dock", "tray"),
     "density": ("compact", "comfortable", "spacious"),
     "metadata": ("classic", "badges", "hidden"),
+    "button_labels": ("icons", "text", "both"),
+    "breakdown_chart": ("ring", "bars", "treemap"),
     "position": ("centre", "remember"),
     "open_mode": ("default", "choose"),
-    "image_background": ("panel", "checker", "white", "black"),
+    "image_background": ("panel", "checker", "plain", "white", "black"),
     "checker_theme": ("neutral", "light", "dark"),
     "subtitle_colour": ("white", "yellow", "cyan"),
     "folder_labels": ("name", "size", "modified", "none"),
     "folder_mode": (*FOLDER_VIEWS, "auto"),
     "folder_sort": ("name", "size", "modified", "kind"),
+    "folders_first": ("on", "off"),
+    "folder_history": ("on", "off"),
     "data_view": ("table", "split"),
     "data_numbers": ("original", "grouped", "scientific"),
     "data_colours": ("blue", "amber", "violet", "off"),
@@ -266,6 +283,7 @@ _CHOICES = {
     "markdown_tables": ("striped", "grid", "simple"),
     "shiki_theme": ("auto", "github-dark", "github-light", "dracula",
                     "nord", "one-dark-pro", "dark-plus", "light-plus"),
+    "navigation_keys": ("left-right", "up-down"),
     "book_theme": ("paper", "sepia", "dark", "gruvbox-dark", "gruvbox-light"),
     # The panel's own colours. Same reasoning as book_theme: a typo here
     # would otherwise leave the window with no palette at all.

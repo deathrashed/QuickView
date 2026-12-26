@@ -16,8 +16,9 @@ Usage: ./uninstall.sh [--purge]
 Removes the Quick View daemon, file manager actions, application launchers,
 command on PATH, preview cache and logs. Scratchpad notes survive even --purge.
 
-  --purge   also delete ~/.config/quickview (your settings) and the
-            project's .venv, which is the ~400 MB PySide6 install.
+  --purge   also delete ~/.config/quickview (your settings), the folder
+            history, the Shiki highlighter modules and the project's .venv,
+            which is the ~400 MB PySide6 install.
 USAGE
             exit 0 ;;
         *) echo "uninstall: unknown option $arg (try --help)" >&2; exit 2 ;;
@@ -110,7 +111,9 @@ else
     echo "  (./uninstall.sh --purge removes those too)"
 fi
 if [ "$PURGE_VENV" -eq 1 ]; then
-    rm -rf "$DIR/.venv"
+    rm -rf "$DIR/.venv" "$DIR/src/shiki/node_modules"
+    # The folder history holds file names, so a purge forgets it too.
+    rm -f -- "${XDG_STATE_HOME:-$HOME/.local/state}/quickview/folders.json"
 fi
 
 echo "Uninstalled. The checkout at $DIR was not touched."

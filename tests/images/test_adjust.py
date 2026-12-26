@@ -135,7 +135,7 @@ class Adjust(unittest.TestCase):
             )
             btn = next(
                 b
-                for b in w._shell.bar.findChildren(QPushButton)
+                for b in w._shell.findChildren(QPushButton)
                 if b.text() == "Edit Image"
             )
             btn.click()
@@ -146,7 +146,7 @@ class Adjust(unittest.TestCase):
             editor.remove.setChecked(False)
             self.assertNotIn("23%", editor.hint.text())
             self.assertTrue(w._shell.isAncestorOf(editor))
-            self.assertIs(editor.canvas.parentWidget(), w._shell)
+            self.assertTrue(w._shell.isAncestorOf(editor.canvas))
             next(
                 b for b in editor.findChildren(QPushButton) if b.text() == "Save Copy"
             ).click()

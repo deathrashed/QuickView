@@ -95,6 +95,8 @@ class Source(unittest.TestCase):
         self.assertEqual(w._shell.current_mode, "Structure")
         tree = w._shell.body().currentWidget()
         self.assertEqual(tree.currentItem().text(0), "TODO")
+        next(b for b in side.findChildren(q.QPushButton) if b.text() == "Outline").click()
+        rows = side.findChildren(q.QPushButton, "inspItem")
         fold = side.findChild(q.QWidget, "outlineFold")
         fold.click()
         search = side.findChild(q.QLineEdit, "outlineSearch")

@@ -30,6 +30,26 @@ def source(data):
 
 
 class Vector(unittest.TestCase):
+    def test_selected_layers_preserve_transforms_and_shared_resources(self):
+        from qv.images.vector import inspect_svg
+
+        svg = b'''<svg xmlns="http://www.w3.org/2000/svg" width="60" height="30">
+        <defs><linearGradient id="paint"><stop stop-color="red"/></linearGradient></defs>
+        <g transform="translate(5 1)" fill="url(#paint)">
+        <rect width="10" height="10"/>
+        <rect x="20" width="10" height="10" fill="blue"/>
+        </g>
+        <rect x="40" width="10" height="10" fill="green"/>
+        </svg>'''
+        meta = inspect_svg(source(svg))
+        job = {"action": "Export PNG", "layers": [1, 3], "digest": meta.get("digest")}
+        image = QImage.fromData(q.image_tools.export(source(svg), job))
+        self.assertEqual(image.pixelColor(8, 4).name(), "#ff0000")
+        self.assertEqual(image.pixelColor(28, 4).alpha(), 0)
+        self.assertEqual(image.pixelColor(45, 4).name(), "#008000")
+        with self.assertRaises(ValueError):
+            q.image_tools.export(source(svg), {**job, "digest": "changed"})
+
     def test_export_from_intrinsic_dimensions(self):
         for w, h, width, expected in ((3, 2, 4, (4, 3)), (200, 3, 32, (32, 1)),
                                       (200, 3, None, (200, 3))):
@@ -90,6 +110,7 @@ class Vector(unittest.TestCase):
             app.processEvents()
             self.assertIn("0 0 60 30", [v.accessibleName() for v in shell.inspector.findChildren(q.QLabel)])
             shell.activate_mode("Layers")
+            self.assertFalse(shell.image_tools.view.isHidden())
             tree = shell.findChild(q.QTreeWidget, "svgLayers")
             self.assertFalse(tree.isHidden())
             self.assertEqual(tree.topLevelItemCount(), 1)
@@ -104,7 +125,7 @@ class Vector(unittest.TestCase):
             shell.activate_mode("Image")
             self.assertTrue(tree.isHidden())
             self.assertFalse(shell.body().isHidden())
-            export = next(b for b in shell.bar.findChildren(QPushButton) if b.text() == "Export")
+            export = next(b for b in shell.findChildren(QPushButton) if b.text() == "Export")
             choices = {a.text(): a for a in export.menu().actions()}
             self.assertIn("Export PNG", choices)
             with patch("qv.images.tools.QInputDialog.getInt", return_value=(180, True)):

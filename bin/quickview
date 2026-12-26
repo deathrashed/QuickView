@@ -5,6 +5,19 @@
 DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)"
 PY="$DIR/.venv/bin/python"
 
+# System cleaners delete virtualenvs; rebuild rather than fail to start.
+if [ ! -x "$PY" ] && [ -f "$DIR/install.sh" ]; then
+    (
+        flock 9 # several previews can start at once
+        [ -x "$PY" ] && exit 0
+        notify-send -a "Quick View" "Rebuilding Quick View" \
+            "Its Python environment was removed. This can take a few minutes." >/dev/null 2>&1
+        "$DIR/install.sh" --deps-only >&2 && exit 0
+        rm -f "$PY" # so the next start tries again
+        exit 1
+    ) 9>"${XDG_RUNTIME_DIR:-$DIR}/quickview-rebuild.lock" || exit 1
+fi
+
 if [[ $# == 1 && ( $1 == --settings || $1 == --setup ) ]]; then
     exec "$PY" "$DIR/src/qv/app/settings.py" "$1"
 fi

@@ -9,6 +9,25 @@ project has no version tags yet, so entries are dated.
 
 ### Fixed
 
+- **Tab** leaves a table instead of stepping through every cell, and moves through a window from top to bottom.
+- Every button, switch, slider and swatch shows a clear outline when the keyboard reaches it.
+- Code is readable in light themes. The default style switches to a light one; a style you chose is kept.
+- Changed lines in a patch are tinted red and green and can be read in light themes, as can the log level buttons.
+- A narrow window gives its room to the preview. The sidebar button swaps the two instead of cutting both off.
+- `.ico` files show their largest picture, not the smallest.
+- Line counts no longer take the line after a comment for another comment, and text and logs are not called code.
+- Database tables say how many rows are on the page, so 100 is not taken for the total.
+- Buttons in calendars, contacts, mail and OCR follow the theme, and OCR shows no blank page before it has read one.
+- Damaged images, PDFs and other known files say so, and no longer offer edits that cannot work.
+- An empty folder says so in the main view. A missing file offers **Show Folder** in place of **Open**.
+- Chart greys, including the one for documents, show up in light themes.
+- Executable `.bin` files get the program screen with **Run Program**.
+- A window showing a wide table opens wide enough for its columns.
+- Removing Quick View from the AppImage also removes the icons it copied.
+- An empty code file no longer breaks the sidebar, and a busy Dolphin gets a second look before following gives up.
+- `uninstall.sh --purge` also removes the folder history and the Shiki modules.
+- Setup run from the AppImage points menus at the image, not its temporary mount.
+- The AppImage and Flatpak ship every library the previews import; native packages suggest them.
 - Scratchpad **Save As** requires a new filename. If a file appears while the
   picker is open, Quick View leaves it alone. The editor and Plasma widget
   also check for changes to the saved draft before writing pending edits.
@@ -16,6 +35,18 @@ project has no version tags yet, so entries are dated.
 
 ### Changed
 
+- Rendered HTML, books, and slides shown as text have the same header and sidebar as other documents, and GIFs have the header.
+- Every command in the ⋯ menu has an icon, set closer to its name. Table headings line up with their columns.
+- Notebook code sits on a shaded background, and route maps use the same greys as the rest of the window.
+- **Follow System** uses your desktop's accent for tabs, switches and **Apply** as well as selections.
+- Small buttons, tabs and swatches are at least 24 pixels high and wide.
+- Audio without a cover shows a music symbol above its title, and quiet recordings fill the waveform.
+- Dates run from yellow (today) to orange (this month). Red is kept for problems.
+- **Apply** in Settings lights up only when there is something to apply.
+- Sidebars no longer repeat the header, chart a single value, or offer two kinds of Edit.
+- Disk, folder and weekly figures are three labelled bars in place of nested rings.
+- Sizes read the same everywhere (1 kB is 1,000 bytes), and binary files switch views from the header.
+- Recent folders moved from the folder sidebar to the ⋯ menu. Run buttons look like the other header buttons.
 - Image requests now release the display callbacks as soon as the image
   appears. A complete cache entry can still finish after navigation.
 - Application code now lives in `src/`, with feature modules in `src/qv/`.
@@ -31,6 +62,66 @@ project has no version tags yet, so entries are dated.
 
 ### Added
 
+- One **Contents** section for folders with **Kind**, **Age** and **Type** tabs and a
+  single **Size**/**Count** button, in place of three sections.
+- Click an extension under **Type** to list every file of that type below the folder.
+- **Largest Files** is one section, **Warnings** come first, and narrow List and Tree
+  views, and archive listings, drop columns before file names get squeezed.
+- Source sidebars put the file summary and outline in one **Code** section with tabs.
+- Sidebars no longer repeat header figures; CSV says when every value is unique,
+  **Highlight Range** starts closed, and archives that saved nothing draw no ring.
+- Narrow image previews keep the file size in the header.
+- Buttons that act on a preview sit in the header, left of the view switch.
+- **Run Script** also appears for scripts without an extension and for links to
+  them, and **Run Program** for executable binaries. Both ask first.
+- Binary files open on an **Overview** page: icon, kind, size, permissions and,
+  for programs, the architecture. Hex and text are a tab away.
+- A **Checkerboard** button on see-through pictures swaps the squares for a plain
+  backdrop, and remembers the choice. Menus open
+  in one shared panel above the pill, and a narrow window moves the rest into a
+  **⋯** panel of labelled tiles.
+- New **Button Labels** setting: icons with tooltips (default), text, or both.
+- Every view tab shows an icon and its name.
+- Hovered and selected buttons, switches and menu rows use a tinted highlight.
+- Sidebar pictures: a code/comment/blank bar, longest line against 80 and 120;
+  column type chips and number histograms for tables; picture
+  proportions and size meters for images, with palette swatches as wide as their share; a 12-week activity grid
+  under a folder's **Age** tab.
+- **Breakdown Chart** setting and a **Ring**/**Bars**/**Treemap** switch,
+  remembered.
+- File-type pictures: **Longest Symbols** for code, **Instruction Mix** for
+  Dockerfiles, **Longest Sections** for Markdown, and a byte-value histogram for
+  unknown files.
+- One corner radius and button style across the toolbar, notices, chips and
+  sidebar; Run Script uses the soft highlight and opens Konsole when it is installed.
+- Active folder filters show as removable pills, and a **Range** slider filters
+  files by size or date.
+- **Size Over Time** for folders, with rings for disk use, the folder's share and
+  this week's changes; number columns in tables get a small trend line.
+- Notices drop in at the top, long file actions show a spinner until done, and a
+  folder being counted shows loading dots.
+- Each sidebar section header has its own accent colour.
+- See-through images sit on a checkerboard by default.
+- Hovering a sidebar breakdown row no longer moves text; the ring names it.
+- SQLite table counts read as rows, not bytes.
+- **Contents** adds a **Folder** tab, shows a percentage on every row, names the
+  largest share in the ring and uses easier-to-tell-apart colours.
+- Sidebar cards with one-click actions for calendar events, contacts, email,
+  patches, GPX routes, `.env` files and subtitles.
+- Folder names sort by their numbers, so `file2` comes before `file10`.
+- Folder actions **Copy Tree** and **Export Listing…** (CSV or Markdown).
+- **Tree Options…**: depth, hidden files, sizes, code fence, `.gitignore`, save to file.
+- Size lines and age-tinted dates in Tree view.
+- **Include Subfolders** in Browse searches below the current folder.
+- **Folders First** setting, hide and pin rules, per-folder sort order with
+  **Remember Layouts**, and **Recent Folders**.
+- Select several rows for totals, **Select by Rule…**, free space in the status
+  line, and **Warnings** and **Since Last Visit** sidebar sections.
+- Desktop accessibility you enable for Dolphin following is turned back on at
+  each login (`restore_accessibility`), and the preview says when it is off, or when
+  a Dolphin window was opened too early to be read.
+- A deleted `.venv` is rebuilt on the next launch. `install.sh --deps-only`
+  rebuilds it without touching the desktop setup.
 - Offline GPX, KML, KMZ, TCX and GeoJSON previews with waypoint labels and a
   linked elevation slider. HAR files show a request waterfall beside the JSON tree.
 - JSON Lines, NDJSON, JSON5 and JSONC trees, side-by-side unified patches,
@@ -121,6 +212,23 @@ project has no version tags yet, so entries are dated.
 - A sandbox or media job whose file could not be opened raised NameError
   in its deferred error callback (Python unbinds an `except` variable when
   the block ends) and never finished, leaving "Loading preview…" up.
+
+## 2026-12-10
+
+Merged from [MustaphaAlioglou/QuickView](https://github.com/MustaphaAlioglou/QuickView).
+
+### Added
+
+- Previews of files on network shares, through kio-fuse.
+- `[keyboard] navigation_keys = up-down` to move between files with Up and Down.
+
+### Fixed
+
+- The preview is placed correctly on monitors with different sizes and positions.
+- Breeze follows colour scheme changes without a restart.
+- YAML files are highlighted again.
+
+Its Ctrl+scroll zoom for text previews is not included; code text size is a setting.
 
 ## 2026-10-07
 

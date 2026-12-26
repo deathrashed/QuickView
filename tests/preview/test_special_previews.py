@@ -76,7 +76,7 @@ class Preview(unittest.TestCase):
         self.w._display_image(path, pix, "48×20")
         self.w._probe_job.frame(b'{"camera":"Camera X","iso":"200","tags":{"Orientation":"1"}}')
         shell = self.w._shell
-        self.assertIn("Copy Print Size", [b.text() for b in shell.inspector.findChildren(q.QPushButton)])
+        self.assertIn("Export As…", [b.text() for b in shell.inspector.findChildren(q.QPushButton)])
         shell.activate_mode("Histogram")
         self.assertTrue(shell.body().isHidden())
         self.assertEqual(shell.findChild(q.QWidget, "histogram").channels[0][255], 48 * 20)

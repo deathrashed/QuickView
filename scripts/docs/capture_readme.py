@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[2]
 ARTWORK = ROOT / "resources" / "documentation"
 HERE = ARTWORK / "screenshots"
+BODY = HERE / "body"
 sys.path.insert(0, str(ROOT / "src"))
 
 
@@ -31,6 +32,7 @@ def main(directory):
     q.QIcon.setThemeName("Papirus-Dark")
     q.apply_settings({**q.SETTINGS, "close_on_blur": "off", "media_autoplay": "off",
                       "book_theme": "dark"})
+    q.FolderScanner.MAX_SECONDS = 30  # offscreen repaints starve the scan thread
     window = q.QuickView()
     # Keep local checkout paths out of the captured sidebars.
     def copy(relative):
@@ -47,13 +49,21 @@ def main(directory):
     pdf = Path('/usr/share/doc/pigz/pigz.pdf')
     audio = Path('/usr/share/sounds/freedesktop/stereo/complete.oga')
 
+    from PySide6.QtCore import QPoint, QRect
+
     def capture(name, ready, viewer=window):
+        BODY.mkdir(parents=True, exist_ok=True)
         for _ in range(500):
             QTest.qWait(20)
             if ready():
                 QTest.qWait(300)
-                if not viewer.panel.grab().save(str(HERE / f'{name}.png')):
+                panel = viewer.panel.grab()
+                if not panel.save(str(HERE / f'{name}.png')):
                     raise OSError(name)
+                if viewer is window and window._shell and window._shell.body():
+                    b = window._shell.body()
+                    pos = b.mapTo(window.panel, QPoint(0, 0))
+                    panel.copy(QRect(pos, b.size())).save(str(BODY / f'{name}.png'))
                 return
         raise RuntimeError(f'No {name} preview')
 
@@ -65,6 +75,10 @@ def main(directory):
         capture('hero-image', lambda: window._shell and window._shell.findChild(q.views.ImageView))
         window.toggle_mode()
         capture('hero-source', lambda: window._code_view)
+        window.dismiss()
+        owl = copy('resources/icons/quickview.png')
+        window.show_files([str(owl)])
+        capture('owl', lambda: window._shell and window._shell.findChild(q.views.ImageView))
         window.dismiss()
         for path, name in ((index, 'table'), (guide, 'markdown')):
             window.show_files([str(path)])
@@ -91,6 +105,14 @@ def main(directory):
         capture('audio', lambda: window._media_controls and window._media_controls['info'])
         window._shell.activate_mode('Spectrogram')
         capture('spectrum', lambda: any(window._media_stack.currentWidget().frames))
+        window.dismiss()
+        folder = directory / 'QuickView'
+        shutil.unpack_archive(archive, folder)
+        subprocess.run(['git', 'init', '-q', str(folder)], check=True)
+        window.show_files([str(folder)])
+        for mode, name in (('Tree', 'folder-tree'), ('Sunburst', 'folder-sunburst')):
+            window._shell.activate_mode(mode)
+            capture(name, lambda: window._folder_scan_data)
         window.dismiss()
         window.open_scratchpad()
         pad = window.scratchpad

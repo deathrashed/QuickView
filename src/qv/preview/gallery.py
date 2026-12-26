@@ -60,13 +60,40 @@ def layout(path, settings, save=None):
     return default
 
 
-def controls(window, shell, settings, photos):
+def sort_memory(path, settings, save=None):
+    """The (column, order) last chosen in this folder, under the layout memory's rules."""
+    if (settings["privacy_mode"] == "on" or settings["folder_remember"] != "on"
+            or not path or config.sensitive(path, settings)):
+        return None
+    prefs = QSettings(str(Path(config.CONFIG_DIR) / "folder-sorting.ini"), QSettings.IniFormat)
+    key = hashlib.sha256(os.fsencode(path)).hexdigest()
+    if save:
+        if not prefs.contains(key) and len(keys := prefs.allKeys()) >= 128:
+            prefs.remove(keys[0])
+        prefs.setValue(key, f"{save[0]} {save[1]}")
+        return None
+    column, _, order = str(prefs.value(key, "")).partition(" ")
+    if column in ("0", "1", "2", "3") and order in ("0", "1"):
+        return int(column), int(order)
+    return None
+
+
+def controls(window, shell, settings, photos, chart_modes, chart_mode):
+    chart_labels = {"Sunburst": "Radial", "Icicle": "Linear"}
+    chart_layout = shell.chart_layout = QComboBox()
+    chart_layout.setAccessibleName("Chart Layout")
+    chart_layout.setToolTip("Chart Layout")
+    for mode in chart_modes:
+        chart_layout.addItem(chart_labels[mode], mode)
+    if chart_mode:
+        chart_layout.setCurrentText(chart_labels[chart_mode])
+    shell.bar.add_control(chart_layout)
     slider = shell.zoom.findChild(QSlider)
     sizes = QComboBox(shell.zoom)
     sizes.setObjectName("gallerySize")
     sizes.ensurePolished()
     sizes.setFixedWidth(max(46, sizes.fontMetrics().horizontalAdvance("XL") + 27))
-    sizes.setFixedHeight(max(22, sizes.fontMetrics().height() + 4))
+    sizes.setFixedHeight(max(24, sizes.fontMetrics().height() + 4))
     sizes.setAccessibleName("Thumbnail Size")
     sizes.setToolTip("Thumbnail Size")
     sizes.addItems(list(SIZES))
@@ -84,7 +111,17 @@ def controls(window, shell, settings, photos):
 
     def save():
         if window._shell is shell:
-            layout(window.current_path, settings, (shell.current_mode, slider.value()))
+            mode = chart_layout.currentData() if shell.current_mode == "Sunburst" else shell.current_mode
+            layout(window.current_path, settings, (mode, slider.value()))
+
+    def switch_chart(label):
+        if shell.current_mode == "Sunburst":
+            chart = shell.body()
+            chart.icicle = label == "Linear"
+            chart.update()
+            save()
+
+    chart_layout.currentTextChanged.connect(switch_chart)
 
     sync(slider.value())
     slider.valueChanged.connect(sync)
@@ -114,6 +151,7 @@ def controls(window, shell, settings, photos):
     tools.addWidget(selector)
 
     def modes(mode):
+        chart_layout.setVisible(mode == "Sunburst" and chart_layout.count() > 1)
         for control in regular:
             control.setVisible(mode != "Filmstrip")
         sizes.setVisible(mode in ("Grid", "Masonry"))

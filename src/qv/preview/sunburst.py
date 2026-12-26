@@ -8,7 +8,7 @@ from PySide6.QtGui import QBrush, QColor, QIcon, QPainter, QPainterPath, QPen, Q
 from PySide6.QtWidgets import QHeaderView, QTreeWidget, QTreeWidgetItem, QWidget
 
 from qv.desktop.theme import _mix, accent_ink
-from qv.preview.views import CATEGORY_COLOUR, category_of, human_size, plural
+from qv.preview.views import CATEGORY_COLOUR, category_of, human_size, mark, plural
 
 
 class Sunburst(QWidget):
@@ -76,7 +76,7 @@ class Sunburst(QWidget):
         return category_of(parts[-1], _guess_mime(parts[-1]))
 
     def colour(self, kind):
-        return QColor(CATEGORY_COLOUR["Folders" if kind == "Folder" else kind])
+        return QColor(mark(CATEGORY_COLOUR["Folders" if kind == "Folder" else kind], self.theme))
 
     def tile_colour(self, index):
         weights = (0.23, 0.10, 0.31, 0.16, 0.27)

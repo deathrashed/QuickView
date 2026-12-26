@@ -13,9 +13,11 @@ from PySide6.QtGui import (
     QPainter,
     QPixmap,
     QPolygonF,
+    QTextBlockFormat,
     QTextCharFormat,
 )
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView,
     QComboBox,
     QDoubleSpinBox,
@@ -26,6 +28,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QTableWidget,
     QTableWidgetItem,
+    QStyledItemDelegate,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -43,6 +46,15 @@ def _insert_image(cursor, width, height, data, remaining):
     cursor.insertImage(QImage(pixels, width, height, QImage.Format_RGBA8888).copy())
     cursor.insertBlock()
     return remaining - width * height
+
+
+class Tinted(QStyledItemDelegate):
+    """The style sheet's row line stops Qt from painting an item's own background."""
+
+    def paint(self, painter, option, index):
+        if brush := index.data(Qt.BackgroundRole):
+            painter.fillRect(option.rect, brush)
+        super().paint(painter, option, index)
 
 
 def notebook(cells, figures=(), executions=(), outline=None):
@@ -78,7 +90,11 @@ def notebook(cells, figures=(), executions=(), outline=None):
             count = executions[index-1] if index <= len(executions) else None
             suffix = f"  [{count}]" if type(count) is int else ""
             cursor.insertText(f"Cell {index}{suffix}\n", label)
+            shaded, plain = QTextBlockFormat(), cursor.blockFormat()
+            shaded.setBackground(QColor(128, 128, 128, 36))
+            cursor.setBlockFormat(shaded)
             cursor.insertText(source.rstrip() + "\n", mono)
+            cursor.setBlockFormat(plain)
             if output:
                 cursor.insertText("Output\n", label)
                 cursor.insertText(output.rstrip() + "\n", mono)
@@ -360,7 +376,7 @@ def body(window, shell, doc, options, reload):
             by_cat[cat] = by_cat.get(cat, 0) + size
             largest.append((size, name))
         if by_cat:
-            colours = dict(views.CATEGORIES)
+            colours = {name: views.mark(colour, shell.theme) for name, colour in views.CATEGORIES}
             shell.inspector.section("Contents")
             shell.inspector.stack(sorted(
                 [(cat, amount, views.human_size(amount), colours.get(cat, views.CHART_COLOURS[-1]))
@@ -464,12 +480,14 @@ def body(window, shell, doc, options, reload):
     from qv.preview import data_views, facets
 
     table = QTableWidget(len(rows), len(headers))
+    table.setTabKeyNavigation(False)
     table.setShowGrid(False)
     cell = data_views.NumericItem if kind in ("SQLite", "Parquet", "OFX", "QFX", "DBF") else QTableWidgetItem
     table.setHorizontalHeaderLabels(headers)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.verticalHeader().setVisible(kind in ("SQLite", "Parquet"))
+    table.findChild(QAbstractButton).setAccessibleName("Row Numbers")
     if "has_next" in doc:
         table.setVerticalHeaderLabels([str(page * doc.get("page_size", 100) + r + 1) for r in range(len(rows))])
     for r, row in enumerate(rows):
@@ -477,10 +495,12 @@ def body(window, shell, doc, options, reload):
             item = cell(str(text))
             item.setToolTip(str(text).replace("<", "&lt;"))
             if kind == "Patch" and row[1] != row[3] and row[c // 2 * 2]:
-                item.setBackground(QColor("#553338" if c < 2 else "#234c3a"))
-                item.setForeground(QColor("white"))
+                item.setBackground(QColor(245, 90, 104, 60) if c < 2 else QColor(72, 190, 129, 60))
             table.setItem(r, c, item)
+    if kind == "Patch":
+        table.setItemDelegate(Tinted(table))
     header = table.horizontalHeader()
+    header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     header.setMaximumSectionSize(320)
     table.resizeColumnsToContents()
     header.setMaximumSectionSize(10000)

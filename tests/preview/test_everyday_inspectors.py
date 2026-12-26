@@ -24,24 +24,23 @@ class EverydayInspectors(unittest.TestCase):
             if b.text() == label
         )
 
-    def test_print_size_recalculates_units_and_copies_the_current_preset(self):
+    def test_print_size_recalculates_units_and_exports(self):
         shell = self.w._make_shell(self.w._file_icon("test.png"))
+        self.w.current_path = str(self.root / "test.png")
         tools.print_size(self.w, shell.inspector, 3000, 1500)
-        with patch.object(self.w, "_copy_text") as copy:
-            self.button("Copy Print Size").click()
-            self.assertEqual(
-                copy.call_args.args[0], "254 × 127 mm · 10 × 5 in · 300 PPI"
-            )
-            self.button("150 PPI").click()
-            app.sendPostedEvents(None, QEvent.DeferredDelete)
-            self.button("Copy Print Size").click()
-            self.assertEqual(
-                copy.call_args.args[0], "508 × 254 mm · 20 × 10 in · 150 PPI"
-            )
+        self.button("150 PPI").click()
+        app.sendPostedEvents(None, QEvent.DeferredDelete)
+        self.assertIn("508 × 254 mm", [label.text() for label in shell.inspector.findChildren(QLabel)])
+        with (patch.object(tools.QInputDialog, "getItem", return_value=("JPEG", True)),
+              patch.object(tools.QInputDialog, "getInt", return_value=(600, True))):
+            self.button("Export As…").click()
+        self.assertEqual(self.w._action_job.request, {
+            "op": "image_export", "action": "Export As…", "format": "JPEG", "width": 600,
+        })
         tools.print_size(self.w, shell.inspector, 0, 800)
         self.assertEqual(
             sum(
-                b.text() == "Copy Print Size"
+                b.text() == "Export As…"
                 for b in shell.inspector.findChildren(QPushButton)
             ),
             1,
@@ -70,6 +69,13 @@ class EverydayInspectors(unittest.TestCase):
             self.button("Copy Layer").click()
             self.assertIn("Fill: #ff0000", copy.call_args.args[0])
             self.assertNotIn("Stroke:", copy.call_args.args[0])
+            group.child(1).child(0).setSelected(True)
+            self.button("Copy Artwork").click()
+            self.assertEqual(self.w._action_job.request["layers"], [1, 3])
+            with patch.object(tools.QInputDialog, "getInt", return_value=(300, True)):
+                self.button("Export Layers…").click()
+            self.assertEqual(self.w._action_job.request["layers"], [1, 3])
+            self.assertEqual(self.w._action_job.request["width"], 300)
 
     def test_audio_details_copy_selected_encoding_and_valid_chapter_starts(self):
         shell = self.w._make_shell(self.w._file_icon("test.flac"))
@@ -100,3 +106,46 @@ class EverydayInspectors(unittest.TestCase):
             "Bit Depth", [label.text() for label in panel.findChildren(QLabel)]
         )
         self.assertFalse(panel.findChildren(QPushButton, "inspAction"))
+
+    def test_appimage_save_as_suggests_the_app_name_and_keeps_the_original(self):
+        from qv.preview import file_tools
+
+        path = self.root / "Studio-1.4-linux-x64.AppImage"
+        contents = b"\x7fELF\x02\x01\x01\0AI\x02"
+        path.write_bytes(contents)
+        self.w.show_files([str(path)])
+        self.w._render_job.frame(json.dumps({
+            "kind": "AppImage", "app_name": "Studio / Editor",
+            "headers": ["Contents"], "rows": [["studio.desktop"], ["AppRun"]],
+        }).encode())
+        target = self.root / "Studio Editor.AppImage"
+        with patch.object(file_tools.QFileDialog, "getSaveFileName", return_value=(str(target), "")) as dialog:
+            save = self.button("Save AppImage…")
+            save.click()
+        self.assertEqual(dialog.call_args.args[2].split("/")[-1], target.name)
+        from PySide6.QtTest import QTest
+        for _ in range(100):
+            if target.exists() and save.isEnabled():
+                break
+            QTest.qWait(10)
+        self.assertEqual(target.read_bytes(), contents)
+        self.assertEqual(path.read_bytes(), contents)
+        self.assertFalse(target.stat().st_mode & 0o111)
+        target.write_bytes(b"existing")
+        with (patch.object(file_tools.QFileDialog, "getSaveFileName", return_value=(str(target), "")),
+              patch.object(self.w, "notify") as notify):
+            save.click()
+            for _ in range(100):
+                if notify.called:
+                    break
+                QTest.qWait(10)
+            self.assertIn("Choose a new filename", notify.call_args.args[0])
+        self.assertEqual(target.read_bytes(), b"existing")
+
+    def test_appimage_can_be_saved_when_contents_are_unavailable(self):
+        path = self.root / "Studio-1.4-linux-x64.AppImage"
+        path.write_bytes(b"\x7fELF\x02\x01\x01\0AI\x02")
+        self.w.show_files([str(path)])
+        self.w._render_job.done(False, "Install squashfs-tools to list AppImages.")
+        self.assertTrue(self.button("Save AppImage…").isEnabled())
+        self.assertEqual(self.w._shell.body().tabText(0), "Overview")

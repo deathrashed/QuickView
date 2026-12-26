@@ -289,6 +289,7 @@ QComboBox:hover, QSpinBox:hover, QLineEdit#search:hover { border-color: $scroll_
 QPushButton { background: $btn; color: $text; border: 1px solid transparent; border-radius: $radius_btn;
     min-height: 22px; padding: 2px 10px; }
 QPushButton#primary { background: $active; color: $on_active; font-weight: 600; min-width: 60px; }
+QPushButton#primary:disabled { background: $btn; color: $text_muted; }
 QPushButton[variant="outline"] { background: $bg; border-color: $input_border; }
 QPushButton#reset { background: transparent; color: $text_faint; }
 QPushButton:enabled:hover, QPushButton#reset:hover { background: $btn_hover; color: $text_bright; }

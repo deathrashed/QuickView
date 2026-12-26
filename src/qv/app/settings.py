@@ -71,6 +71,8 @@ def apply_settings(changes, staged_themes, *, shortcuts, startup, enable_access)
                 fm.atomic_write(target, json.dumps(staged_themes[theme_id]))
         if shortcuts is not None:
             fm.apply(*shortcuts, rollback=undo)
+        if enable_access:  # The login service forgets it; remember the consent.
+            changes = {**changes, "restore_accessibility": "on"}
         path = Path(config.CONFIG_FILE).resolve()
         if changes or not path.exists():
             with fm.replacing(path, undo):
@@ -183,6 +185,7 @@ class Settings(QDialog):
             self.search.setAccessibleName("Search Settings")
             self.search.setClearButtonEnabled(True)
             self.search_icon = self.search.addAction(QIcon(), QLineEdit.LeadingPosition)
+            self.search_icon.setText("Search")
             self.search_icon.triggered.connect(self.search.setFocus)
             self.results = QListWidget()
             self.results.setAccessibleName("Search Results")
@@ -305,12 +308,14 @@ class Settings(QDialog):
             self.mark_invalid(error.widget, str(error))
             self.pending.setText("Check Shortcuts" if isinstance(error.widget, QKeySequenceEdit) else "Check Settings")
             self.status.setText(str(error))
+            self.next.setEnabled(True)
             return
         count += sum((self.selection() != self.initial, self.key.currentData() != self.state["shortcut"],
                       self.startup.isChecked() != self.autostart, self.enable_access.isChecked(),
                       getattr(self, "repair_requested", False)))
         label = "1 Unsaved Change" if count == 1 else f"{count} Unsaved Changes"
         self.pending.setText(label if count else "No Changes")
+        self.next.setEnabled(bool(count))
         self.status.clear()
 
     def mark_invalid(self, widget, message):
@@ -597,9 +602,10 @@ class Settings(QDialog):
                     message = "Ready to follow Dolphin. Choose which window receives arrow keys when the preview opens."
                 else:
                     self.enable_access.show()
-                    message = ("Preview arrows select files in Dolphin by name. To use Dolphin’s own order "
-                               "and keyboard, enable desktop accessibility. This lets other local "
-                               "accessibility clients inspect application windows.")
+                    message = ("Following Dolphin’s selected item requires desktop accessibility. Without it, "
+                               "Quick View cannot track changes made in Dolphin; its arrows can still step "
+                               "through files by name. Enabling it lets other local accessibility clients "
+                               "inspect application windows.")
             except ValueError as exc:
                 message = str(exc)
         if self.enable_access.isHidden():
@@ -1039,6 +1045,7 @@ class Settings(QDialog):
         self.field(form, "folder_sort", "Sort By")
         self.field(form, "show_hidden", "Show Hidden Files")
         self.field(form, "dim_hidden", "Dim Hidden Files")
+        self.field(form, "folders_first", "Folders First")
         self.field(form, "hover_previews", "Hover Previews")
         self.field(form, "folder_preview", "Selection Preview")
         self.section(page, "Folder Views")
@@ -1121,8 +1128,7 @@ class Settings(QDialog):
                           (engine.isEnabled() or engine.currentData() == "shiki"))
         if not available:
             engine.model().item(engine.findData("shiki")).setEnabled(False)
-            page.addWidget(note("Shiki needs system Node.js 20+ and the optional Shiki package. "
-                                "Quick View will use Pygments until both are installed."))
+            page.addWidget(note("Shiki needs Node.js 20+ and the Shiki package."))
 
         hint = note("")
         page.addWidget(hint)
@@ -1135,6 +1141,9 @@ class Settings(QDialog):
 
         engine.currentIndexChanged.connect(update_theme)
         update_theme()
+        if not available:  # The note above already fills that space; keep the page unscrolled.
+            hint.hide()
+            self.fields["code_style"].setToolTip(hint.text())
         editor = self.form(page, "Editor")
         fonts = [(name, name) for name in QFontDatabase.families() if QFontDatabase.isFixedPitch(name)]
         self.field(editor, "code_font", "Font", [("Monospace", "monospace"), *fonts])
@@ -1315,7 +1324,7 @@ class Settings(QDialog):
         bar.setStyleSheet(views.STYLE.substitute(colours))
         bar.configure(values, colours)
         bar._icon.setPixmap(QIcon.fromTheme("image-x-generic", layout.format_icon("image", colours)).pixmap(18))
-        bar.set_stats([("Dimensions", "2400 × 1600"), ("Format", "JPEG"), ("Size", "1.8 MiB")])
+        bar.set_stats([("Dimensions", "2400 × 1600"), ("Format", "JPEG"), ("Size", "1.8 MB")])
 
     def preference_pages(self):
         from qv.preview import views
@@ -1332,6 +1341,9 @@ class Settings(QDialog):
         page.addWidget(note("Drag the inspector divider or the panel’s bottom right corner. Remember Sizes keeps both widths and panel height by preview type for this session."))
         form = self.pairs(page, "Toolbar")
         self.field(form, "metadata", "Metadata")
+        self.field(form, "button_labels", "Button Labels",
+                   [("Icons", "icons"), ("Text", "text"), ("Icons and Text", "both")])
+        self.field(form, "breakdown_chart", "Breakdown Chart")
         self.field(form, "format_accents", "Format Accents")
         self.field(form, "show_icons", "Format Icons")
         self.field(form, "density", "Density")
@@ -1362,7 +1374,12 @@ class Settings(QDialog):
         entry(form, "reader_rules", "Preview Reader", "*.notes=markdown, AppConfig=json")
         entry(form, "view_rules", "Default View", "*.zip=Flat List, *.json=Tree")
         page.addWidget(note("Separate rules with commas. Exact filenames win over patterns. Readers include text, markdown, json, csv, archive, image and pdf. Use a view name from the preview toolbar."))
+        form = self.form(page, "Folder Listing")
+        entry(form, "folder_hide", "Hide Names", "*.tmp, node_modules, re:~.*")
+        entry(form, "folder_pin", "Pin Names", "README*, Makefile")
+        page.addWidget(note("Wildcards, or regular expressions after re:. Separate rules with commas."))
         form = self.form(page, "Privacy")
+        self.field(form, "folder_history", "Remember Folder Visits")
         entry(form, "sensitive_files", "Protected Files", "*.key, *.secret, credentials.*")
         entry(form, "trusted_projects", "Trusted Projects", "/home/me/project, /home/me/another")
         page.addWidget(note("Protected filenames block automatic file previews. Listing project roots restricts language servers to those exact repositories. Starting one still requires confirmation."))

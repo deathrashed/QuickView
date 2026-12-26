@@ -7,7 +7,8 @@ from pathlib import Path
 from unittest.mock import patch
 import sys
 
-from PySide6.QtCore import QBuffer
+from PySide6.QtCore import QBuffer, QPointF
+from PySide6.QtGui import QMouseEvent
 from PySide6.QtTest import QTest
 
 if not __package__:
@@ -160,7 +161,9 @@ class PreviewTools(unittest.TestCase):
         with record:
             for row, op in enumerate(("pdf", "image", "av_info", "archive")):
                 pos = view.visualItemRect(view.topLevelItem(row)).center()
-                QTest.mouseMove(view.viewport(), pos)
+                app.sendEvent(view.viewport(), QMouseEvent(
+                    q.QEvent.MouseMove, QPointF(pos), QPointF(view.viewport().mapToGlobal(pos)),
+                    q.Qt.NoButton, q.Qt.NoButton, q.Qt.NoModifier))
                 QTest.qWait(600)
                 self.assertEqual(len(jobs), row + 1)
                 self.assertEqual(jobs[-1].request["op"], op)

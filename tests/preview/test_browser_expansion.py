@@ -122,7 +122,7 @@ class BrowserExpansion(unittest.TestCase):
         self.assertFalse(any(b.isVisible() for b in self.w._shell.findChildren(QPushButton, "typeChip")))
 
     def browse_button(self):
-        return next(b for b in self.w._shell.bar.findChildren(QPushButton)
+        return next(b for b in self.w._shell.findChildren(QPushButton)
                     if b.accessibleName() == "Browse")
 
     def test_browse_floats_over_folder_and_reopens_with_shortcut_and_icon(self):
@@ -202,11 +202,15 @@ class BrowserExpansion(unittest.TestCase):
         panel = self.w._shell.inspector
         self.chip("Images").click()
         for label, expected, amount in (("Count", "33%", "1 item"), ("Size", "100%", "3 bytes")):
-            next(b for b in panel.findChildren(QPushButton) if b.text() == label).click()
+            app.sendPostedEvents(None, q.QEvent.DeferredDelete)
+            measure = next(b for b in panel.findChildren(QPushButton)
+                           if b.accessibleName().startswith("Measure by"))
+            if measure.text() != label:
+                measure.click()
             app.sendPostedEvents(None, q.QEvent.DeferredDelete)
             app.processEvents()
             ring = panel.findChild(q.QLabel, "contentsRing")
-            self.assertEqual(ring.text(), expected)
+            self.assertEqual(ring.text().partition("<br>")[0], expected)
             self.assertIn(amount, ring.accessibleDescription())
             self.assertTrue(self.chip("Images").isChecked())
             self.assertEqual(panel.horizontalScrollBar().maximum(), 0)
@@ -227,9 +231,8 @@ class BrowserExpansion(unittest.TestCase):
             row = ring.buttons[0]
             self.assertLess(row.mapTo(panel, row.rect().topLeft()).y(),
                             ring.mapTo(panel, ring.rect().bottomLeft()).y())
-            breakdown = next(b for b in panel.findChildren(QPushButton, "inspHead")
-                             if b.accessibleName() == "Breakdown")
-            self.assertLess(breakdown.mapTo(panel, breakdown.rect().topLeft()).y(), 505)
+            below = panel._sections[1]  # the section after Contents stays in view
+            self.assertLess(below.mapTo(panel, below.rect().topLeft()).y(), 505)
             self.assertEqual(panel.horizontalScrollBar().maximum(), 0)
 
     def test_contents_ring_filters_files_and_tracks_combined_share(self):
@@ -273,7 +276,7 @@ class BrowserExpansion(unittest.TestCase):
         legend.setFocus()
         app.processEvents()
         self.assertIn("75.0%", legend.accessibleDescription())
-        self.assertEqual(legend.findChild(q.QLabel, "inspVal").text(), "75.0%")
+        self.assertEqual(legend.findChild(q.QLabel, "inspVal").text(), "3 bytes · 75%")
         self.assertTrue(self.chip("Images").isChecked())
         self.chip("Documents").click()
         self.assertEqual(self.w._folder_view.topLevelItemCount(), 2)
@@ -308,6 +311,20 @@ class BrowserExpansion(unittest.TestCase):
         photos.setExpanded(True)
         self.assertEqual(photos.childCount(), 1)
         self.assertEqual(photos.child(0).text(0), "a.png")
+
+    def test_archive_names_keep_room_in_a_narrow_listing(self):
+        archive = self.root / "test.zip"
+        with ZipFile(archive, "w") as z:
+            z.writestr("a-rather-long-member-name.txt", b"memo" * 100)
+        with archive.open("rb") as fd:
+            listing = renderers.list_archive(fd.fileno(), archive.name)
+        self.w.show_files([str(archive)])
+        self.w._render_job.frame(json.dumps(listing).encode())
+        tree = self.w._archive_tree
+        tree.setFixedWidth(330)
+        app.processEvents()
+        self.assertGreaterEqual(tree.columnWidth(0), 120)
+        self.assertFalse(tree.isColumnHidden(1))
 
     def test_archive_filter_and_encoding_preserve_original_id(self):
         archive = self.root / "test.zip"

@@ -191,12 +191,13 @@ class Preview(unittest.TestCase):
         shell = self.media(True, [dict(type="video", width=1920, height=1080, fps=25),
                                   dict(type="audio"), dict(type="subtitle")],
                            chapters=[dict(title="Index", start=0)], duration=3660, format="Matroska")
-        self.w.resize(680, 560)
         self.w.show()
+        self.w.resize(680, 560)
         QTest.qWait(30)
         for button in shell.segmented.findChildren(QPushButton):
             self.assertTrue(button.isVisible())
-            self.assertGreaterEqual(button.width(), button.fontMetrics().horizontalAdvance(button.text()) + 24)
+            need = button.fontMetrics().horizontalAdvance(button.text()) + 24 if button.isChecked() else 26
+            self.assertGreaterEqual(button.width(), need, button.text())
         for stat in shell.bar.findChildren(QLabel, "statVal"):
             if stat.isVisible():
                 self.assertGreaterEqual(stat.width(), stat.sizeHint().width())
@@ -218,10 +219,11 @@ class Preview(unittest.TestCase):
     def test_narrow_audio_chooser_tracks_delayed_lyrics_and_wide_buttons(self):
         (self.root / "song.lrc").write_text("[00:01.00]One")
         shell = self.media(False, [dict(type="audio")])
-        self.w.resize(340, 560)
         self.w.show()
+        self.w.resize(340, 560)
+        shell.bar.setFixedWidth(180)  # too narrow even for icon tabs
         QTest.qWait(20)
-        picker = shell.bar.findChild(QComboBox, "viewMode")
+        picker = shell.findChild(QComboBox, "viewMode")
         self.assertIsNotNone(picker)
         self.assertTrue(picker.isVisible())
         self.assertEqual(picker.findText("Lyrics"), -1)
@@ -245,9 +247,10 @@ class Preview(unittest.TestCase):
         self.assertEqual(picker.currentText(), "Lyrics")
         self.assertIs(shell.body().currentWidget(), shell.cues)
         self.w.resize(1200, 560)
+        shell.bar.setFixedWidth(1200)
         QTest.qWait(20)
         self.assertFalse(picker.isVisible())
-        button = next(b for b in shell.bar.findChildren(QPushButton) if b.text() == "Lyrics")
+        button = next(b for b in shell.findChildren(QPushButton) if b.text() == "Lyrics")
         self.assertTrue(button.isVisible() and button.isChecked())
         self.assertEqual(changes, ["Streams", "Lyrics"])
 

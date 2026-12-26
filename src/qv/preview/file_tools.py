@@ -11,7 +11,7 @@ from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFontDatabase, QGuiApplication
+from PySide6.QtGui import QCursor, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
@@ -48,15 +48,22 @@ def choose_copy(parent, title, suggested, data):
     return publish_copy(path, data)
 
 
-def publish_copy(path, data):
+def publish_copy(path, data, *, executable=False, verify=None):
     # Publish a complete copy without replacing a file created while the picker was open.
     staged = None
     try:
         with tempfile.NamedTemporaryFile(dir=Path(path).parent, prefix=".quickview-", delete=False) as output:
             staged = Path(output.name)
-            output.write(data)
+            if hasattr(data, "read"):
+                shutil.copyfileobj(data, output, 1024 * 1024)
+            else:
+                output.write(data)
+            if executable:
+                os.fchmod(output.fileno(), 0o700)
             output.flush()
             os.fsync(output.fileno())
+        if verify:
+            verify()
         try:
             os.link(staged, path)
         except OSError as exc:
@@ -167,6 +174,8 @@ LABELS = (
     "Copy Name",
     "View Characters",
     "Copy Listing",
+    "Copy Tree",
+    "Export Listing…",
     "Create Archive",
     "Find Duplicates",
     "Checksum",
@@ -331,6 +340,7 @@ def _run(window, path, action):
         if window._action_job is not task:
             return
         window._action_job = None
+        window.toast.hide()  # the spinner; what follows says how it went
         if not ok:
             window.notify(error[:500] or "The file could not be processed.", "failure")
         elif action == "Copy Text":
@@ -354,7 +364,7 @@ def _run(window, path, action):
 
     if window._action_job:
         window._action_job.cancel()
-    window.notify(action + "…", "info")
+    window.notify(action + "…", "busy")
     task = window._action_job = SandboxJob(window.pool, target, job, data.extend, done, window)
 
 
@@ -372,7 +382,7 @@ def _print(window, path):
 
 
 def actions(window, path):
-    kind = window.current_kind
+    kind = "other" if window._unreadable else window.current_kind
     ext = Path(path).suffix.lower()
     result = []
 
@@ -388,6 +398,13 @@ def actions(window, path):
                 ),
             )
         )
+        from qv.preview import listing
+        folder = window._folder_entries[0]
+        result.append(("Copy Tree", lambda: window._copy_text(
+            listing.tree(folder, window._list_folder), "Tree copied")))
+        result.append(("Select by Rule…", lambda: listing.select_menu(window).exec(QCursor.pos())))
+        result.append(("Tree Options…", lambda: listing.TreeOptions(window, folder).exec()))
+        result.append(("Export Listing…", lambda: listing.export(window, folder)))
         tools("Create Archive", "Find Duplicates")
     if kind == "archive":
         tools("Extract Selected")

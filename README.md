@@ -14,28 +14,76 @@ Quick View opens a preview without leaving your file manager. Read a document, j
 
 ## <img src="resources/icons/peek/images.png" width="32" align="middle" alt=""> Gallery
 
-**[Explore 24 sample files](https://deathrashed.github.io/QuickView/)** or open the [offline gallery](docs/demo.html) with `xdg-open docs/demo.html` from this checkout.
+**[Explore 42 sample files & 104 interactive views](https://deathrashed.github.io/QuickView/)**, or open the offline gallery with `xdg-open docs/demo.html` from this checkout.
 
-Search for a filename or extension, then use **↑ ↓** outside the search box to browse. Press **Space** to hide or show the preview. Drag the amber divider in 19 comparisons to see two views of the same file. The gallery uses screenshots captured in Quick View. Open your own files in the app to rotate models, scrub timelines or explore a tree.
+Browse samples in the left file list (or with **↑ ↓**), press **1–7** to switch between views of the active file, press **Space** to hide or show the preview, toggle **Split Compare** to scrub any two views side-by-side, or switch between **Preview Only** and **Full App + Sidebar**. Every capture comes from real offscreen Quick View renders.
+
+| [Git Repository, Diffs & History](https://deathrashed.github.io/QuickView/#git-repo) | [Bash Scripts, Structure & Blame](https://deathrashed.github.io/QuickView/#script) |
+| --- | --- |
+| [![Git repository Changes view with inline diff and working tree breakdown](resources/documentation/screenshots/demo-git-repo-changes.png)](https://deathrashed.github.io/QuickView/#git-repo)<br>Inspect Overview, Changes + live Diff, Commit History and Dependencies | [![Bash script preview with Run Script, Longest Symbols and Git Blame/History tabs](resources/documentation/screenshots/demo-script.png)](https://deathrashed.github.io/QuickView/#script)<br>Highlight scripts with Run Script, Structure, Changes, Blame and History |
+
+| [SQLite Data, Schema & Foreign Keys](https://deathrashed.github.io/QuickView/#db) | [CSV Tables, Histograms & Charts](https://deathrashed.github.io/QuickView/#csv) |
+| --- | --- |
+| [![SQLite foreign key relationships graph alongside schema and index coverage](resources/documentation/screenshots/demo-db-rels.png)](https://deathrashed.github.io/QuickView/#db)<br>Browse 100-row paginated Data, Index Coverage, Schema and Foreign Key graphs | [![CSV table with inline column histograms and interactive Bar/Line chart](resources/documentation/screenshots/demo-csv-chart.png)](https://deathrashed.github.io/QuickView/#csv)<br>Inspect column distributions and switch to live Bar, Line, Area or Box Plot charts |
+
+| [Video Play, Loudness & Storyboard](https://deathrashed.github.io/QuickView/#video) | [Audio Cue Points, Loudness & Tags](https://deathrashed.github.io/QuickView/#audio) |
+| --- | --- |
+| [![Video 3x3 timestamped storyboard grid with metadata and export actions](resources/documentation/screenshots/demo-video-storyboard.png)](https://deathrashed.github.io/QuickView/#video)<br>Step frames, measure Loudness & Scene cuts, or scrub a 3×3 Storyboard grid | [![Audio preview with cover art, waveform, temporary Cue Points and Clip controls](resources/documentation/screenshots/demo-audio-play.png)](https://deathrashed.github.io/QuickView/#audio)<br>Drop Cue Points, measure LUFS Loudness, inspect Spectrograms or Edit Tags |
+
+| [Photo Histogram, EXIF & Channels](https://deathrashed.github.io/QuickView/#photo) | [SVG Vector Layers & XML](https://deathrashed.github.io/QuickView/#svg) |
+| --- | --- |
+| [![Photo RGB and luminance histogram with EXIF camera details and Print Size](resources/documentation/screenshots/demo-photo-hist.png)](https://deathrashed.github.io/QuickView/#photo)<br>Switch between Image, Histogram, EXIF, Channels, Print Size and Palette | [![SVG interactive Layers tree with group opacity, Copy Layer and Export Layers](resources/documentation/screenshots/demo-svg-layers.png)](https://deathrashed.github.io/QuickView/#svg)<br>Inspect and copy individual SVG Layers alongside Image and highlighted XML |
+
+| [Application Logs & Level Filters](https://deathrashed.github.io/QuickView/#log) | [Compare Two Selections](https://deathrashed.github.io/QuickView/#compare) |
+| --- | --- |
+| [![Structured application log with 32-bin Log Density bar and Errors/Warnings filters](resources/documentation/screenshots/demo-log.png)](https://deathrashed.github.io/QuickView/#log)<br>Filter Errors, Warnings, Info and Debug with a colour-coded Log Density bar | [![Two images compared with Split, Slider, Overlay and Difference modes](resources/documentation/screenshots/demo-compare-slider.png)](https://deathrashed.github.io/QuickView/#compare)<br>Compare two selections with Split, Slider, Overlay and pixel Difference |
+
+<details>
+<summary><strong>32 More Previews & Interactive Views</strong> · Folder 7-way layouts, Light/Dark themes, .env reveal, Binary Byte Sample, Markdown Outline, 3D, GPX, HAR, notebooks, cards and documents</summary>
+
+| [Folder Sunburst, Treemap & Filmstrip](https://deathrashed.github.io/QuickView/#folder) | [Light & Dark Themes](https://deathrashed.github.io/QuickView/#light) |
+| --- | --- |
+| [![Folder Sunburst chart showing largest items and storage share](resources/documentation/screenshots/demo-sunburst.png)](https://deathrashed.github.io/QuickView/#folder)<br>Switch across Radial/Linear Sunburst, Treemap, Grid, Tree, List and Filmstrip | [![Unified diff rendered in Light Breeze theme with red and green row tints](resources/documentation/screenshots/demo-light.png)](https://deathrashed.github.io/QuickView/#light)<br>Compare Follow System light mode against Quick View Dark |
+
+| [Audio Spectrogram & Edit Tags](https://deathrashed.github.io/QuickView/#audio) | [Environment Secrets & Reveal](https://deathrashed.github.io/QuickView/#env) |
+| --- | --- |
+| [![Audio log-scale frequency spectrogram with harmonic bands](resources/documentation/screenshots/demo-audio-spectrogram.png)](https://deathrashed.github.io/QuickView/#audio)<br>Inspect log-scale Spectrograms, Streams Loudness and the Edit Tags dialog | [![Environment configuration file with masked secrets, Groups bars and single-key reveal](resources/documentation/screenshots/demo-env-revealed.png)](https://deathrashed.github.io/QuickView/#env)<br>Keep tokens masked by default and reveal a single selected key on demand |
+
+| [Binary Byte Sample, Hex & Text](https://deathrashed.github.io/QuickView/#binsample) | [Markdown Formatted, Source & Outline](https://deathrashed.github.io/QuickView/#md) |
+| --- | --- |
+| [![Binary overview with 0-255 Byte Sample frequency histogram, Hex and Text tabs](resources/documentation/screenshots/demo-binsample.png)](https://deathrashed.github.io/QuickView/#binsample)<br>Inspect 0–255 byte frequency histograms, Hex dumps and extracted strings | [![Markdown collapsible Outline view with Longest Sections bars](resources/documentation/screenshots/demo-md-outline.png)](https://deathrashed.github.io/QuickView/#md)<br>Flip between Formatted Markdown, highlighted Source and interactive Outline |
 
 | [Routes and Elevation](https://deathrashed.github.io/QuickView/#ridge) | [3D Models](https://deathrashed.github.io/QuickView/#orbit) |
 | --- | --- |
-| [![Route map with waypoint labels and an elevation profile](resources/documentation/screenshots/demo-ridge.png)](https://deathrashed.github.io/QuickView/#ridge)<br>Follow a hike from the trailhead to the lookout | [![Amber 3D mesh with shaded surfaces](resources/documentation/screenshots/demo-orbit.png)](https://deathrashed.github.io/QuickView/#orbit)<br>Compare the mesh with lighting on and off |
+| [![Route map with waypoint labels and an elevation profile](resources/documentation/screenshots/demo-ridge.png)](https://deathrashed.github.io/QuickView/#ridge)<br>Follow a hike from the trailhead to the lookout | [![Amber 3D mesh with shaded surfaces](resources/documentation/screenshots/demo-orbit.png)](https://deathrashed.github.io/QuickView/#orbit)<br>Compare the mesh with lighting on and wireframe |
 
-| [Network Requests](https://deathrashed.github.io/QuickView/#loading) | [Unified Patches](https://deathrashed.github.io/QuickView/#patch) |
+| [Network Requests](https://deathrashed.github.io/QuickView/#loading) | [Jupyter Notebooks](https://deathrashed.github.io/QuickView/#notebook) |
 | --- | --- |
-| [![Request durations and status codes in a HAR capture](resources/documentation/screenshots/demo-loading.png)](https://deathrashed.github.io/QuickView/#loading)<br>Find overlapping requests in a HAR waterfall | [![Side-by-side patch with red deletions and green additions](resources/documentation/screenshots/demo-patch.png)](https://deathrashed.github.io/QuickView/#patch)<br>Match removed lines to their replacements |
+| [![Request durations and status codes in a HAR capture](resources/documentation/screenshots/demo-loading.png)](https://deathrashed.github.io/QuickView/#loading)<br>Find overlapping requests in a HAR waterfall | [![Jupyter notebook with shaded code cells and saved outputs](resources/documentation/screenshots/demo-notebook.png)](https://deathrashed.github.io/QuickView/#notebook)<br>Read shaded code cells and outputs without executing code |
 
-<details>
-<summary><strong>12 More Previews</strong> · Maps, subtitles, fonts, design files, structured data, documents and storage</summary>
-
-| [GeoJSON](https://deathrashed.github.io/QuickView/#loop) | [Subtitles](https://deathrashed.github.io/QuickView/#walk) |
+| [Calendar Events](https://deathrashed.github.io/QuickView/#event) | [Contact Cards](https://deathrashed.github.io/QuickView/#contact) |
 | --- | --- |
-| [![Offline route with named points](resources/documentation/screenshots/demo-loop.png)](https://deathrashed.github.io/QuickView/#loop)<br>Compare a map with its geometry tree | [![Subtitle timeline and dialogue with start and end times](resources/documentation/screenshots/demo-walk.png)](https://deathrashed.github.io/QuickView/#walk)<br>Move between timed cues and source text |
+| [![Calendar event preview with dated sidebar hero card](resources/documentation/screenshots/demo-event.png)](https://deathrashed.github.io/QuickView/#event)<br>Inspect event dates, location and one-click sidebar actions | [![vCard contact preview with round initials hero card](resources/documentation/screenshots/demo-contact.png)](https://deathrashed.github.io/QuickView/#contact)<br>Copy email, phone or open mail directly from the sidebar card |
 
-| [Variable Fonts](https://deathrashed.github.io/QuickView/#font) | [Design Packages](https://deathrashed.github.io/QuickView/#atlas) |
+| [Email Messages](https://deathrashed.github.io/QuickView/#mail) | [Sandboxed HTML](https://deathrashed.github.io/QuickView/#html) |
 | --- | --- |
-| [![Cantarell specimen with a weight control](resources/documentation/screenshots/demo-font.png)](https://deathrashed.github.io/QuickView/#font)<br>Compare two weights of Cantarell | [![Sketch thumbnail of the Quick View owl](resources/documentation/screenshots/demo-atlas.png)](https://deathrashed.github.io/QuickView/#atlas)<br>Look inside a Sketch project |
+| [![Email message preview with sender card and Headers tab](resources/documentation/screenshots/demo-mail.png)](https://deathrashed.github.io/QuickView/#mail)<br>Switch between Message, Headers and Attachments | [![Sandboxed local HTML rendered with shared header, tabs and sidebar](resources/documentation/screenshots/demo-html.png)](https://deathrashed.github.io/QuickView/#html)<br>Render local pages with JavaScript off and network blocked |
+
+| [Executable ELF Binaries](https://deathrashed.github.io/QuickView/#binary) | [Unified Patches](https://deathrashed.github.io/QuickView/#patch) |
+| --- | --- |
+| [![Executable binary Overview with Run Program button and Hex tab](resources/documentation/screenshots/demo-binary.png)](https://deathrashed.github.io/QuickView/#binary)<br>Check permissions, ELF architecture, Run Program and Hex | [![Side-by-side patch with red deletions and green additions](resources/documentation/screenshots/demo-patch.png)](https://deathrashed.github.io/QuickView/#patch)<br>Match removed lines to their replacements |
+
+| [.gitignore Rules & Changes](https://deathrashed.github.io/QuickView/#gitignore) | [GeoJSON Maps](https://deathrashed.github.io/QuickView/#loop) |
+| --- | --- |
+| [![Git ignore rules breakdown with searchable Patterns outline](resources/documentation/screenshots/demo-gitignore.png)](https://deathrashed.github.io/QuickView/#gitignore)<br>Inspect ignore patterns, exceptions and file Git history | [![Offline route with named points](resources/documentation/screenshots/demo-loop.png)](https://deathrashed.github.io/QuickView/#loop)<br>Compare a map with its geometry tree |
+
+| [Subtitles](https://deathrashed.github.io/QuickView/#walk) | [Variable Fonts](https://deathrashed.github.io/QuickView/#font) |
+| --- | --- |
+| [![Subtitle timeline and dialogue with start and end times](resources/documentation/screenshots/demo-walk.png)](https://deathrashed.github.io/QuickView/#walk)<br>Move between timed cues and source text | [![Cantarell specimen with a weight control](resources/documentation/screenshots/demo-font.png)](https://deathrashed.github.io/QuickView/#font)<br>Compare two weights of Cantarell |
+
+| [Design Packages](https://deathrashed.github.io/QuickView/#atlas) | [Archive Warnings](https://deathrashed.github.io/QuickView/#zip) |
+| --- | --- |
+| [![Sketch thumbnail of the Quick View owl](resources/documentation/screenshots/demo-atlas.png)](https://deathrashed.github.io/QuickView/#atlas)<br>Look inside a Sketch project | [![ZIP listing with a warning and largest entries](resources/documentation/screenshots/demo-zip.png)](https://deathrashed.github.io/QuickView/#zip)<br>Check the expansion ratio before extracting |
 
 | [JSON5](https://deathrashed.github.io/QuickView/#theme) | [JSON Lines](https://deathrashed.github.io/QuickView/#readings) |
 | --- | --- |
@@ -48,10 +96,6 @@ Search for a filename or extension, then use **↑ ↓** outside the search box 
 | [LaTeX](https://deathrashed.github.io/QuickView/#distance) | [Crash Reports](https://deathrashed.github.io/QuickView/#crash) |
 | --- | --- |
 | [![LaTeX document in reading view](resources/documentation/screenshots/demo-distance.png)](https://deathrashed.github.io/QuickView/#distance)<br>Read a formula without running TeX | [![Process and termination details from an IPS report](resources/documentation/screenshots/demo-crash.png)](https://deathrashed.github.io/QuickView/#crash)<br>Locate the exception and thread frames |
-
-| [Folder Treemaps](https://deathrashed.github.io/QuickView/#folder) | [Archive Warnings](https://deathrashed.github.io/QuickView/#zip) |
-| --- | --- |
-| [![Folder contents drawn as tiles sized by bytes](resources/documentation/screenshots/demo-folder.png)](https://deathrashed.github.io/QuickView/#folder)<br>See which files use the most space | [![ZIP listing with a warning and largest entries](resources/documentation/screenshots/demo-zip.png)](https://deathrashed.github.io/QuickView/#zip)<br>Check the expansion ratio before extracting |
 
 </details>
 
@@ -94,7 +138,7 @@ The two columns come from the pipe-delimited table in [docs/README.md](docs/READ
 
 ### <img src="resources/icons/peek/code.png" width="28" align="middle" alt=""> Read code by symbol
 
-Open [scratchpad.py](src/qv/app/scratchpad.py) and choose `_write` in **Outline** to jump to the draft-saving code. This capture uses Pygments for Python highlighting. **Source** shows plain text for code files. You can change the highlighter and colour scheme in **Settings → Code**.
+Open [scratchpad.py](src/qv/app/scratchpad.py), open the sidebar’s **Outline** tab and choose `_write` to jump to the draft-saving code. This capture uses Pygments for Python highlighting. **Source** shows plain text for code files. You can change the highlighter and colour scheme in **Settings → Code**.
 
 ![Python syntax highlighting in scratchpad.py, with line numbers and a sidebar of functions and methods](resources/documentation/screenshots/python.png)
 
@@ -128,6 +172,8 @@ cd QuickView
 The last command opens the Markdown guide shown above. If setup opens first, finish it and run the last command again. To run setup again, use `./bin/quickview --setup`.
 
 Keep this folder in place. The installer links `~/.local/bin/quickview` to it and sets up a per-user background service through systemd or XDG autostart. It reuses system PySide6 6.4+ when available and can download a private copy into `.venv`. Use `./install.sh --pip-qt` if your distribution’s Qt installation is incomplete.
+
+If a system cleaner deletes `.venv`, the next launch rebuilds it, which needs a network connection and can take a few minutes. `./install.sh --deps-only` does the same by hand without changing shortcuts or the background service.
 
 <details>
 <summary>Remove Quick View or Undo a Shortcut</summary>
@@ -224,7 +270,7 @@ For host file-manager shortcuts, use a native package or install from source.
 **General → Browsing → Follow Dolphin** keeps one local file selected while you browse. **Arrow Keys In** chooses which window receives the keyboard when the preview opens.
 
 - **Preview Window** is the default. Quick View sends arrow moves to Dolphin. With desktop accessibility off, it uses filename order and selects files through Dolphin’s window service.
-- **Dolphin** leaves the keyboard in the file manager and follows its selection. This needs PyGObject, AT-SPI and **Enable Desktop Accessibility**. With accessibility enabled, both modes use Dolphin’s layout, including row navigation in Icons view. Without it, browsing falls back to the preview. Enabling accessibility also lets other local accessibility clients inspect windows. Disabling Follow Dolphin leaves that desktop setting unchanged.
+- **Dolphin** leaves the keyboard in the file manager and follows its selection. This needs PyGObject, AT-SPI and **Enable Desktop Accessibility**. The switch resets at login, so Quick View turns it back on if you enabled it there (`restore_accessibility`). It lets other local apps read what is on screen. With accessibility enabled, both modes use Dolphin’s layout, including row navigation in Icons view. Without it, browsing falls back to the preview. Enabling accessibility also lets other local accessibility clients inspect windows. Disabling Follow Dolphin leaves that desktop setting unchanged.
 - **Close When Inactive** closes the preview when you leave both windows. Turn it off to keep browsing across applications, or use **Pin Window** for one preview.
 
 > [!TIP]
@@ -237,6 +283,8 @@ For host file-manager shortcuts, use a native package or install from source.
 
 Use **Ctrl+F** on this page to find an extension such as `.iso`, `.md` or `.xlsx`. In Quick View, use the buttons above the preview to switch views. **Ctrl+U** switches between the preview and its source where available.
 
+**Left** and **Right** browse files even when a view button has focus. To switch views from the keyboard, **Tab** to a view button and press **Space**. **Tab** moves from the title bar to the header, the file, the sidebar and the path; in a table, the arrow keys move between cells. In the compact **View** menu, **Up** and **Down** change views.
+
 [Folders and archives](#folders-archives) · [Code and notes](#code-notes) · [Data](#data-files) · [Documents and books](#documents-books) · [Mail and contacts](#mail-contacts) · [Images and fonts](#images-fonts) · [Creative projects](#creative-projects) · [Video and music](#video-music) · [Compare files](#compare-files)
 
 Quick View checks the file type as well as the extension. The tables show the views available with the relevant **Settings → Engines** options enabled. Image and media support also depends on installed Qt plugins and codecs. If a view is missing, check **… → Preview Details** and [scan for optional renderers](#optional-renderers).
@@ -245,19 +293,27 @@ Quick View checks the file type as well as the extension. The tables show the vi
 
 ### <img src="resources/icons/peek/folders.png" width="28" align="middle" alt=""> Folders, archives and disk images
 
-Use **Tree** to follow a directory down through its subfolders. To find what takes up the most space, switch to **Treemap** and double-click a tile. Pause over a file for half a second to preview it without changing the selection.
+Use **Tree** to follow a directory down through its subfolders; folder rows show recursive size and item totals. To find what takes up the most space, switch to **Treemap** and double-click a tile, or to **Sunburst** and pick **Radial** or **Linear**. In the sidebar, **Contents** has tabs for **Kind**, **Age** and **Type**, and one **Size**/**Count** button for all three; select a kind or an age band to filter the listing, or an extension to list every file of that type, subfolders included. Pause over a file for half a second to preview it without changing the selection.
 
 ![A project folder in Tree view with its file types, largest files, newest files and Repository action](resources/documentation/screenshots/folder-tree.png)
 
+![The same project as a radial Sunburst, with a list of its largest items and their share of the total](resources/documentation/screenshots/folder-sunburst.png)
+
+**Copy Tree** and **Export Listing…** are under **More Actions**. Copy Tree puts a `├──` tree on the clipboard, four levels and 2,000 entries deep. It follows the hidden-files setting and lists dependency, build, cache and `.git` folders without opening them. Export Listing saves the filtered listing, with sizes and dates, as CSV or Markdown. **Tree Options…** sets the depth, hidden files, sizes, a code fence and `.gitignore` rules, then copies the tree or saves it to a file.
+
+In **Tree** view, a line under each size compares it with its neighbours, and recent dates are tinted by age. Select several rows to see their total size and date range beside the free disk space. **Select by Rule…** picks files older than 30 days, larger than 10 MB or of one type. To search below the current folder, type a name in **Browse** and turn on **Include Subfolders**.
+
+The sidebar lists unreadable folders and broken links under **Warnings**, what was added, changed or removed under **Since Last Visit**. **… → Recent Folders** lists where you have been. These visits are stored on this computer; turn **Remember Folder Visits** off under **File Rules**, or use Privacy Mode, to record nothing. In the same place, **Hide Names** and **Pin Names** take wildcards, or regular expressions after `re:`. Under folder settings, **Folders First** can be turned off, and **Remember Layouts** also keeps each folder's sort order.
+
 | Select | Views | What you can do |
 | --- | --- | --- |
-| Folder | Grid, List, Tree, Treemap | Double-click a treemap tile to open it. Check the eight file extensions using the most space across subfolders. Browse thumbnails, sort, search, copy a listing, find duplicates by SHA-256 or make a ZIP. Folder tools include hidden files and skip symlinks. |
+| Folder | Grid, List, Tree, Treemap, Sunburst, Filmstrip | Double-click a treemap tile to open it. Check the eight file extensions using the most space across subfolders. Browse thumbnails, sort, search, copy or export a listing or tree, find duplicates by SHA-256 or make a ZIP. Folder tools include hidden files and skip symlinks. |
 | Git project | Repository | Use **Git** to review changes, blame, history, branches and dependencies. README, Documentation, Install and Resources use the same file previews as Filmstrip. Select **…** to see more tabs. Requires Git and a local `.git` directory. |
 | `.zip` `.rar` `.7z` `.tar` `.tgz` `.tbz` `.tbz2` `.txz` | Tree, Flat List | Check the expansion ratio, the five largest listed files and unusual expansion warnings. Search entries, compare packed and expanded sizes, extract selected files or test an archive with 7z. ZIP and TAR have built-in readers. |
 | `.gz` `.bz2` `.xz` | Tree, Flat List | Browse a compressed TAR or preview the single compressed file. |
 | `.jar` `.war` `.apk` `.aab` `.ipa` | Tree, Flat List | Inspect the ZIP contents and open individual resources. |
 | `.iso` `.dmg` `.img` `.vhd` `.vhdx` `.vdi` `.vmdk` `.qcow2` | Tree, Flat List | Browse contents without mounting the image when an installed archive tool can read it. |
-| `.deb` `.rpm` `.AppImage` `.flatpak` `.flatpakref` `.flatpakrepo` | Package details or contents | Inspect package information without installing it. Type 2 AppImage contents require `unsquashfs`. |
+| `.deb` `.rpm` `.AppImage` `.flatpak` `.flatpakref` `.flatpakrepo` | Package details or contents | Inspect package information. Type 2 AppImages show the embedded name and icon when available. **Save AppImage…** saves a copy to a destination you choose. Reading the contents requires `unsquashfs`. |
 | `.app` directory | Folder views, Bundle Info | Inspect an Apple bundle and its properties. |
 
 In **Git → Actions**, stage or unstage individual files, commit staged changes, create or switch branches, merge, pull or push. **Sync** pulls with fast-forward only and then pushes the current branch to the same branch on the chosen remote. **Commit & Push Main** requires `main` to be checked out. Review the staged files and remote before confirming. Only run actions in trusted repositories because Git can run hooks and use your credentials.
@@ -341,7 +397,7 @@ The outline beside `system_cleanup.sh` lists ten symbols. Select a function to r
 | `.docx` `.docm` `.dotx` `.odt` `.doc` `.rtf` | Pages, Outline, Text | Navigate headings or read extracted text. WordCraft and LibreOffice provide page layout. Legacy DOC and RTF need a compatible reader and offer Outline and Text with WordCraft. |
 | `.xlsx` `.xlsm` `.ods` `.xls` `.xlsb` | Table, Formatted, Formulas, Charts | Switch sheets using the tabs. Formulas and Charts apply to XLSX and XLSM, plus XLS and XLSB with GridCraft. Layout depends on the reader. |
 | `.pptx` `.ppsx` `.ppt` `.pps` `.pot` `.odp` `.deckcraft` | Slides, Grid, Notes | Browse slide thumbnails or read a slide at full size. DeckCraft adds speaker notes. LibreOffice handles ODP layout. Some files provide only a thumbnail or text. |
-| `.epub` | Book pages, chapter sidebar | Jump to a chapter, search the book or change the reading theme. |
+| `.epub` | Book pages, chapters, file sidebar | Jump to a chapter, search the book or change the reading theme. |
 | `.fb2` `.mobi` `.azw` `.azw3` `.cbz` `.cbr` `.xps` `.oxps` `.djvu` `.djv` | Book or comic preview, text and details as available | Enable **Additional Formats**. Calibre helps with some unencrypted books. DjVu needs `ddjvu`. |
 | `.ps` `.eps` | First page | Render a PostScript or EPS page with Ghostscript. |
 
@@ -365,9 +421,9 @@ These local readers require **Enhanced Previews** and handle up to 50 entries in
 
 | Files | Views | What you can do |
 | --- | --- | --- |
-| `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.tif` `.tiff` `.qoi` and other Qt image types | Image, Histogram, EXIF, Channels | Zoom, sample pixels, copy a palette colour, check exposure and inspect alpha. PNG, JPEG, TIFF and WebP previews can show print dimensions at selected resolutions. **Photography** adds channels and ExifTool camera details. QOI requires a compatible plugin. |
+| `.png` `.jpg` `.jpeg` `.webp` `.bmp` `.tif` `.tiff` `.qoi` and other Qt image types | Image, Histogram, EXIF, Channels | Zoom, sample pixels, copy a palette colour, check exposure and inspect alpha. PNG, JPEG, TIFF and WebP previews show print dimensions and offer **Export As…** for a different pixel width or format. **Photography** adds channels and ExifTool camera details. QOI requires a compatible plugin. |
 | Animated `.gif` | Inline animation | Watch the animation in the preview window. |
-| `.svg` | Image, Layers, Source | Inspect the ViewBox and drawing elements, navigate layers, copy layer details, export PNG or optimise files up to 4 MiB. |
+| `.svg` | Image, Layers, Source | Highlight one or more layers on the artwork. Ctrl-click adds to the selection and Shift-click selects a range. Copy the selected artwork to the clipboard or export it as PNG. You can also export or optimise the whole image. |
 | `.psd` `.psb` `.kra` `.ora` | Composite image | View the flattened artwork stored in the file. PhotoCraft can also inspect supported layers. |
 | `.sketch` `.procreate` `.dwf` `.dwfx` | Embedded preview, Package Details, Browse Archive | Inspect the thumbnail and package contents. When present, Quick View lists Sketch pages and layer counts, Procreate layer records with opacity data, and DWF or DWFx sheets. |
 | `.dwg` | Embedded preview | Inspect the saved thumbnail when available. |
@@ -386,7 +442,7 @@ These local readers require **Enhanced Previews** and handle up to 50 entries in
 | `.gv` `.dot` `.puml` `.plantuml` | Graphviz or PlantUML diagram | Follow relationships. A simplified diagram can stand in when PlantUML is unavailable. |
 | `.blend` `.blend1` `.fcstd` `.xcf` `.kdenlive` | Preview and project details | Check the available thumbnail and metadata for Blender, FreeCAD, GIMP or Kdenlive. |
 | `.kicad_pcb` `.kicad_sch` `.drawio` `.dio` | Diagram and details | Inspect a board, schematic or drawing with the project reader. |
-| `.obj` `.stl` `.glb` `.gltf` `.fbx` `.3mf` | Rotatable model | Drag to rotate, scroll to zoom and toggle lighting. Assimp supplies the last four formats and diffuse material colours when available. Use self-contained files. The viewer shows up to 4,000 triangles without texture maps. |
+| `.obj` `.stl` `.glb` `.gltf` `.fbx` `.3mf` | Rotatable model | Drag to rotate, scroll to zoom, toggle wireframe and materials, and choose the lighting. Assimp supplies the last four formats and diffuse material colours when available. Use self-contained files. The viewer shows up to 4,000 triangles without texture maps. |
 | `.musicxml` `.mxl` `.mscx` `.mscz` | Score thumbnail or pitches | Inspect MusicXML and MuseScore pitches by measure. |
 | `.aup` `.aup3` | Track regions or levels | AUP shows regions. AUP3 up to 128 MiB shows levels in stored block order, which can differ from the edited timeline. |
 
@@ -471,7 +527,7 @@ Here’s the installed `pigz` manual in **Pages**. Switch to **Grid** to browse 
 
 ### Certificates and other files
 
-For X.509 certificates (`.crt`, `.cer`, `.der`, `.pem`), check the issuer and expiry date. For files without a dedicated preview, Quick View shows the icon, type, size, modification date and permissions. You can calculate a SHA-256 checksum or inspect ELF dependencies with `readelf`.
+For X.509 certificates (`.crt`, `.cer`, `.der`, `.pem`), check the issuer and expiry date. Text files without a dedicated preview open as text; binary files open on the **Overview** page, with Hex and text a tab away. You can calculate a SHA-256 checksum or inspect ELF dependencies with `readelf`.
 
 <a name="compare-files"></a>
 
@@ -489,7 +545,9 @@ Enable **Compare Selections** under **Settings → Engines**, select two compati
 
 ### <img src="resources/icons/peek/actions.png" width="28" align="middle" alt=""> File actions and editing
 
-Look below the path for up to six file actions. **More Actions** and the **…** menu show further options. [Preview tools](docs/guides/previews.md#preview-tools) explains the limits for each action. Quick View asks for a new filename when exporting a transformed copy.
+Buttons that act on the preview sit in the header, left of the view switch. In a narrow window the preview comes first, and the sidebar button swaps between the two. The sidebar holds up to six file actions; **More Actions** and the **…** menu show further options. [Preview tools](docs/guides/previews.md#preview-tools) explains the limits for each action. Quick View asks for a new filename when exporting a transformed copy.
+
+Scripts get a **Run Script** button and executable binaries **Run Program**, `.bin` files included; both ask before anything runs. Other binary files open on an **Overview** page with the icon, kind, permissions and, for programs, the architecture. The header gives the size and type and switches between **Overview** and **Hex**. See-through images have a **Checkerboard** button. **Settings → Button Labels** shows header buttons as icons, text or both.
 
 Right-click the preview for actions, or right-click a file in a folder to act on that item. The pin beside **Close** keeps the window open when you switch apps. **New Window** opens a pinned copy you can keep beside another preview. **Presentation** hides the controls while you browse. Press **Esc** to bring them back.
 
@@ -504,6 +562,7 @@ Choose **Edit Inline** to change the source of a [supported text file](docs/guid
 | --- | --- |
 | Space, Esc or Q | Close the preview |
 | ← / → | Browse the selection or neighbouring files |
+| ↑ / ↓ | Move as Dolphin does while following it; otherwise browse, except in listings, tables and data views |
 | Enter | Open the file, or preview a selected entry in a folder or archive |
 | Backspace | Return to the previous listing |
 | Ctrl+U | Switch between formatted and source views where available |
@@ -514,6 +573,8 @@ Choose **Edit Inline** to change the source of a [supported text file](docs/guid
 | Ctrl+Shift+P | Pin the window |
 | F11 | Toggle fullscreen |
 | Ctrl+Q | Quit the background service |
+
+To move between files with **Up** and **Down** instead of **Left** and **Right**, set `navigation_keys = up-down` under `[keyboard]` in the settings file, then restart the service. Files on network shares (`smb://`, `sftp://`) need `kio-fuse`.
 
 </details>
 
@@ -552,7 +613,7 @@ The popup shares your draft with Scratchpad. Formatting buttons insert plain-tex
 
 - **General** controls **Follow Dolphin** and **Close When Inactive**. **Pin Window** keeps a preview open when you switch apps.
 - **Live Reload** watches files for changes. Enable **Preview History** under **General** for **Recent Previews**, or use **Privacy Mode** to stop history, preview logging and caching.
-- **Appearance** starts with **Quick View · Dark**. Choose **Follow System** for your desktop colours. Quick View uses your desktop icon theme by default. Papirus is optional.
+- **Appearance** starts with **Quick View · Dark**. Choose **Follow System** for your desktop’s colours and accent. Code switches to a light style on a light desktop unless you pick one. Quick View uses your desktop icon theme by default. Papirus is optional.
 - **Actions** lets you reorder or hide sidebar buttons. The first actions appear directly, with related pairs kept together when space allows. **More Actions** lists the rest. Use **Ctrl+K** to search actions for the current file.
 - **Diagnostics → Test Preview** opens local samples. For a particular file, open **… → Preview Details** to see which reader supplied the preview when available.
 
@@ -633,5 +694,7 @@ When adding a reader, keep untrusted parsing in a worker. Test malformed input a
 <a href="LICENSE"><img src="resources/documentation/badges/gpl.svg" width="180" alt="GNU GPL"></a>
 
 GPL-3.0-or-later · Based on [Mustapha Alioglou’s QuickView](https://github.com/MustaphaAlioglou/QuickView)
+
+The AppImage and Flatpak builds also bundle [PyMuPDF](https://pymupdf.readthedocs.io/), which is licensed AGPL-3.0-or-later.
 
 </div>

@@ -157,6 +157,7 @@ QUICKLOOK = {
     "accent_text": "#1e1e1e",
     "active": AMBER,
     "ring": AMBER,
+    "tint": "#473c1f", "tint_line": "#866815",  # load() derives these from "active"
     "on_active": "#1e1e1e",
     "sel_text": "#f5f5f5",
     "sel_tree": "#3b3b3b",
@@ -287,7 +288,7 @@ def breeze(palette) -> dict:
     if abs(alt.lightness() - win.lightness()) < 8:
         alt = _shift(win, 8, dark)
     mid = _mix(win, text, 0.16)
-    faint = _mix(win, text, 0.70)
+    faint = _mix(win, text, 0.78)
 
     panel = {
         "bg": _hex(win),
@@ -324,8 +325,8 @@ def breeze(palette) -> dict:
 
         "accent": _hex(highlight),
         "accent_text": accent_ink(_hex(highlight), _hex(highlight_text)),
-        "active": QUICKLOOK["active"],
-        "on_active": QUICKLOOK["on_active"],
+        "active": _hex(highlight),
+        "on_active": accent_ink(_hex(highlight), _hex(highlight_text)),
         "sel_tree": _hex(highlight),
         "sel_table": _hex(highlight),
         "tree_hover": _hex(_mix(alt, highlight, 0.2)),
@@ -402,9 +403,10 @@ def _base(name, palette) -> dict:
 
 def load(name, palette=None, accent="system", *, preview=False) -> dict:
     """Share selection and control colours across Settings and the preview."""
+    from PySide6.QtGui import QColor
+
     panel = _base(name, palette)
     if accent != "system":
-        from PySide6.QtGui import QColor
         colour = QColor(accent)
         if colour.isValid() and colour.name() == "#feb802":
             colour = QColor(AMBER)
@@ -419,6 +421,10 @@ def load(name, palette=None, accent="system", *, preview=False) -> dict:
                 panel.update(sel_tree=selection, sel_table=selection,
                              sel_text=accent_ink(selection, panel["text"]))
     panel["ring"] = readable(panel["active"], panel)
+    # A button that is hovered or switched on: a wash of the accent rather than a lighter grey.
+    wash = QColor(panel["active"])
+    panel["tint"] = _mix(QColor(panel["bg_alt"]), wash, 0.16).name()
+    panel["tint_line"] = _mix(QColor(panel["bg_alt"]), wash, 0.45).name()
     return panel
 
 
@@ -481,3 +487,118 @@ def interface_style(style, values):
         padding = 1 if density == "compact" else 6
         style += f"\nQTreeView::item, QListView::item {{ padding-top: {padding}px; padding-bottom: {padding}px; }}"
     return style
+
+
+def kdeglobals_path():
+    import os
+
+    # `or`, not a get() default: an empty XDG_CONFIG_HOME means unset, and
+    # joining onto "" would look for kdeglobals in the current directory.
+    return os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+        "kdeglobals",
+    )
+
+
+# Platform theme plugins that hand Qt a palette of their own. The portal one
+# is left out: Qt loads it inside Flatpak and it reports only light or dark.
+_PALETTE_THEMES = ("KDEPlasmaPlatformTheme", "qt6ct", "qt5ct", "qgtk3")
+
+
+def qt_follows_desktop(maps=None):
+    """Whether Qt already took the palette from a desktop theme plugin.
+
+    Under Plasma the KDE plugin reads kdeglobals itself, and an application
+    style such as Kvantum then adjusts that palette; qt6ct or GTK supply
+    their own. Overlaying kdeglobals on any of them would paint QuickView
+    differently from every other app. Asked of the loaded libraries rather
+    than the environment, because a private PySide6 may not ship the plugin
+    the desktop asks for. Call it after the QApplication exists.
+    """
+    if maps is None:
+        try:
+            with open("/proc/self/maps", encoding="utf-8",
+                      errors="replace") as source:
+                maps = source.read()
+        except OSError:
+            return False
+    return any(
+        "/platformthemes/" in line
+        and any(name in line.rsplit("/", 1)[-1] for name in _PALETTE_THEMES)
+        for line in maps.splitlines()
+    )
+
+
+def desktop_palette(fallback, path=None):
+    """Read KDE's saved colours when Qt's platform plugin is unavailable.
+
+    For when qt_follows_desktop() is false: outside Plasma, or a private
+    PySide6 installation without the KDE platform plugin. Missing or
+    invalid entries retain Qt's palette instead of inventing a desktop
+    scheme.
+    """
+    import configparser
+    from PySide6.QtGui import QColor, QPalette
+
+    settings = configparser.ConfigParser(interpolation=None, strict=False)
+    try:
+        with open(path or kdeglobals_path(), encoding="utf-8") as source:
+            settings.read_file(source)
+    except (OSError, UnicodeError, configparser.Error):
+        return QPalette(fallback)
+
+    palette = QPalette(fallback)
+    role = QPalette.ColorRole
+    entries = (
+        ("Window", "BackgroundNormal", role.Window),
+        ("Window", "ForegroundNormal", role.WindowText),
+        ("View", "BackgroundNormal", role.Base),
+        ("View", "BackgroundAlternate", role.AlternateBase),
+        ("View", "ForegroundNormal", role.Text),
+        ("Button", "BackgroundNormal", role.Button),
+        ("Button", "ForegroundNormal", role.ButtonText),
+        ("Selection", "BackgroundNormal", role.Highlight),
+        ("Selection", "ForegroundNormal", role.HighlightedText),
+        ("Tooltip", "BackgroundNormal", role.ToolTipBase),
+        ("Tooltip", "ForegroundNormal", role.ToolTipText),
+    )
+
+    def colour(section, key):
+        value = settings.get("Colors:" + section, key, fallback="")
+        try:
+            channels = [int(part) for part in value.split(",")]
+        except ValueError:
+            return None
+        if len(channels) not in (3, 4) or any(c < 0 or c > 255 for c in channels):
+            return None
+        return QColor(*channels)
+
+    # Active and Inactive only. setColor(role, colour) would also overwrite
+    # the Disabled group, and breeze() reads its faint text from Disabled
+    # WindowText — a scheme without ForegroundInactive would lose the dimming.
+    group = QPalette.ColorGroup
+    normal = (group.Active, group.Inactive)
+
+    def put(target, value):
+        for g in normal:
+            palette.setColor(g, target, value)
+
+    for section, key, target in entries:
+        value = colour(section, key)
+        if value is not None:
+            put(target, value)
+    window = palette.color(role.Window)
+    text = palette.color(role.WindowText)
+    muted = colour("Window", "ForegroundInactive")
+    if muted is None and colour("Window", "ForegroundNormal") is not None:
+        # The fallback's own Disabled colour belongs to whatever scheme Qt
+        # had, likely the wrong brightness; dim the text that is shown.
+        muted = _mix(text, window, 0.45)
+    if muted is not None:
+        palette.setColor(group.Disabled, role.WindowText, muted)
+    # Mid is a derived Qt role rather than a key in KDE's colour sets. Only
+    # reached without a desktop plugin, so Qt's Mid was derived from the
+    # fallback palette and does not match these colours.
+    if colour("Window", "BackgroundNormal") is not None:
+        put(role.Mid, _mix(window, text, 0.25))
+    return palette

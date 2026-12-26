@@ -66,9 +66,10 @@ class SettingsFlow(unittest.TestCase):
         dialog.nav.setCurrentItem(dialog.nav.findItems("Code", Qt.MatchExactly)[0])
         dialog.show()
         app.processEvents()
-        self.assertEqual(dialog.next.grab().toImage().pixelColor(9, 9).name(), "#febb02")
         wrap = dialog.fields["code_wrap"]
+        dialog.fields["code_minimap"].toggle()  # Apply lights up once there is something to apply
         wrap.setChecked(True)
+        self.assertEqual(dialog.next.grab().toImage().pixelColor(9, 9).name(), "#febb02")
         self.assertEqual(wrap.grab().toImage().pixelColor(14, 12).name(), "#febb02")
         self.assertEqual(wrap.y(), dialog.fields["code_minimap"].y())
         size = dialog.fields["code_size"]
@@ -834,6 +835,8 @@ class SettingsFlow(unittest.TestCase):
             self.assertEqual(dialog.fields["close_on_blur"].currentData(), "on")
             self.assertFalse(dialog.enable_access.isHidden())
             self.assertFalse(dialog.enable_access.isChecked())
+            self.assertIn("selected item", dialog.follow_status.text().lower())
+            self.assertIn("requires desktop accessibility", dialog.follow_status.text().lower())
             self.assertIn("other local", dialog.follow_status.text())
             dialog.enable_access.setChecked(True)
             dialog.nav.setCurrentRow(dialog.nav.count() - 1)
@@ -876,6 +879,19 @@ class SettingsFlow(unittest.TestCase):
             dialog.refresh()
             self.assertIn("PyGObject", dialog.follow_status.text())
             self.assertTrue(dialog.enable_access.isHidden())
+
+    def test_enabling_accessibility_is_remembered_for_later_logins(self):
+        with patch("qv.app.settings.desktop_accessibility", return_value=False):
+            dialog = Settings(setup=True)
+            self.addCleanup(dialog.deleteLater)
+            dialog.save()
+        self.assertEqual(config.load(self.path)["restore_accessibility"], "off")
+        with patch("qv.app.settings.desktop_accessibility", side_effect=lambda **kw: kw.get("enable", False)):
+            dialog = Settings(setup=True)
+            self.addCleanup(dialog.deleteLater)
+            dialog.enable_access.setChecked(True)
+            dialog.save()
+        self.assertEqual(config.load(self.path)["restore_accessibility"], "on")
 
     def test_failed_accessibility_change_offers_retry(self):
         with patch("qv.app.settings.desktop_accessibility", return_value=False):

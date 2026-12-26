@@ -18,7 +18,7 @@ mkdir -p "$app/bin" "$app/resources" "$work/runtime"
 uv python install --no-bin --install-dir "$work/python" 3.12.16 >&2
 mv "$work/python/cpython-3.12.16-linux-x86_64-gnu" "$app/.venv"
 uv pip install --python "$app/.venv/bin/python" --target "$app/.venv/lib/python3.12/site-packages" \
-    --only-binary :all: -r "$root/requirements/ci.txt" >&2
+    --only-binary :all: -r "$root/requirements/package.txt" >&2
 install -m755 "$root/bin/quickview" "$app/bin/quickview"
 ln -s bin/quickview "$app/AppRun"
 cp "$root/LICENSE" "$app/"
