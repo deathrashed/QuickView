@@ -1,7 +1,6 @@
 """Type-specific sidebar cards, so a contact does not look like a calendar event."""
 
 import re
-import zlib
 from datetime import datetime
 from email.utils import parseaddr, parsedate_to_datetime
 
@@ -9,38 +8,39 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout
 
-ACCENTS = ("#F76707", "#12B886", "#1EACF8", "#A88BFA", "#E64980", "#FAB005")
+from qv.desktop import theme
 
 
-def _label(text, style):
+def _label(text, style, colours):
     label = QLabel(text)
     label.setTextFormat(Qt.PlainText)
     label.setWordWrap(True)
-    label.setStyleSheet(style + "; background: transparent")
+    theme.set_theme_style(label, style + "; background: transparent", colours)
     return label
 
 
 def hero(inspector, badge, title, lines, *, round_badge):
     """A badge beside a title: a dated tile for events, round initials for people."""
     colours = inspector.theme
-    accent = ACCENTS[zlib.crc32(title.encode()) % len(ACCENTS)]
     box = QFrame()
+    box.setProperty("qvRole", "card")
     row = QHBoxLayout(box)
-    row.setContentsMargins(0, 2, 0, 6)
+    row.setContentsMargins(10, 10, 10, 10)
     row.setSpacing(10)
     mark = QLabel(badge)
     mark.setTextFormat(Qt.PlainText)
-    mark.setStyleSheet(f"background: {accent}; color: #141414; font-weight: bold; font-size: 14px; "
-                       f"border-radius: {22 if round_badge else 8}px")
+    theme.set_theme_style(mark,
+        "background: $info_bg; color: $info; border: 1px solid $info_border; font-weight: 600; font-size: 14px; "
+        f"border-radius: {22 if round_badge else 8}px", colours)
     mark.setObjectName("cardBadge")
     mark.setAlignment(Qt.AlignCenter)
     mark.setFixedSize(44, 44)
     row.addWidget(mark, 0, Qt.AlignTop)
     text = QVBoxLayout()
     text.setSpacing(1)
-    text.addWidget(_label(title, f"color: {colours['text']}; font-weight: bold; font-size: 13px"))
+    text.addWidget(_label(title, "color: $text; font-weight: 600; font-size: 13px", colours))
     for line in filter(None, lines):
-        text.addWidget(_label(line, f"color: {colours['text_soft']}; font-size: 11px"))
+        text.addWidget(_label(line, "color: $text_soft; font-size: 11px", colours))
     row.addLayout(text, 1)
     inspector._add(box)
 

@@ -57,11 +57,11 @@ class BrowsePopup(QScrollArea):
         self.setAccessibleName("Browse")
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setStyleSheet(Template(keycaps.STYLE + """
-            #browsePopup { background: $surface; border: 1px solid $line; border-radius: 8px; }
-            #browsePopup > QWidget > QWidget { background: $surface; }
+        views.set_theme_style(self, Template(keycaps.STYLE + """
+            #browsePopup { background: $popover; border: 1px solid $popover_border; border-radius: $radius_btn; }
+            #browsePopup > QWidget > QWidget { background: $popover; }
             #browseTitle { color: $text; font-weight: 600; padding: 3px 0 6px; }
-        """).substitute(shell.theme))
+        """), shell.theme)
         self.setWidget(filters)
         filters.layout().setContentsMargins(10, 10, 10, 10)
         header = QHBoxLayout()
@@ -130,16 +130,16 @@ class FileFilters(QWidget):
         self.name.setClearButtonEnabled(True)
         self.name.focusInEvent = window._wrap_focus(self.name.focusInEvent, False)
         self.name.focusOutEvent = window._wrap_focus(self.name.focusOutEvent, True)
-        self.setStyleSheet(Template("""
-            #filterName { background: $surface; color: $text; border: 1px solid $input_border;
+        views.set_theme_style(self, Template("""
+            #filterName { background: $surface_alt; color: $text; border: 1px solid $input_border;
                 border-radius: $radius_btn; padding: 4px 8px; }
             #typeChip { background: $surface; color: $text; border: 1px solid $line;
                 border-radius: $radius_btn; min-height: 22px; font-size: 12px; }
-            #typeChip:hover, #typeChip:checked { background: transparent; border-color: transparent; }
+            #typeChip:hover, #typeChip:checked { background: $tint; border-color: $tint_line; }
             #typeChip:focus { border-color: $ring; }
             #typeChip:disabled { color: $text_muted; }
             #filterName:focus { border-color: $ring; }
-        """).substitute(window.theme))
+        """), window.theme)
         grid = QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
         grid.setSpacing(4)
@@ -148,7 +148,7 @@ class FileFilters(QWidget):
         self.deep.setVisible(False)
         self.deep.clicked.connect(self.refresh)
         grid.addWidget(self.deep, 2, 0, 1, 2)
-        self.clear = action_ui.FramedButton("Clear", objectName="typeChip")
+        self.clear = action_ui.FramedButton("Clear", objectName="typeChip", variant="ghost")
         self.clear.setAccessibleName("Clear")
         self.clear.setEnabled(False)
         self.clear.clicked.connect(self.reset)
@@ -193,7 +193,7 @@ class FileFilters(QWidget):
         for label in labels:
             if label in chips:
                 continue
-            chip = action_ui.FramedButton(label, objectName="typeChip", checkable=True)
+            chip = action_ui.FramedButton(label, objectName="typeChip", checkable=True, variant="secondary")
             chip.setAccessibleName(label)
             chip.clicked.connect(self.refresh)
             i = len(self.chips) + len(self.age_chips) + len(self.suffix_chips)
@@ -232,11 +232,12 @@ class FilterPills(QWidget):
         self.row = QHBoxLayout(self)
         self.row.setContentsMargins(10, 6, 10, 2)
         self.row.setSpacing(6)
-        self.setStyleSheet(Template("""
+        views.set_theme_style(self, Template("""
             QPushButton { background: $tint; color: $text_bright; border: 1px solid $tint_line;
                 border-radius: $radius_btn; padding: 2px 10px; font-size: 12px; }
-            #clearPills { background: transparent; border-color: transparent; color: $active; }
-        """).substitute(theme))
+            #clearPills { background: transparent; border-color: transparent; color: $ring; }
+            QPushButton:focus, #clearPills:focus { border-color: $ring; }
+        """), theme)
         filters.changed.connect(self.refresh)
         self.hide()
 
@@ -417,15 +418,15 @@ def breadcrumbs(window, shell, path):
     bar.setAccessibleName("Preview Path")
     bar.setMinimumHeight(30)
     bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-    c = shell.theme
-    bar.setStyleSheet(f"""
-        #pathBar {{ border-top: 1px solid {c['line']}; background: {c['bg_alt']}; }}
-        #pathBar > QPushButton {{ background: transparent; color: {c['text_dim']}; padding: 2px 3px; border: 1px solid transparent; min-height: 18px; }}
-        #pathBar > QPushButton:hover {{ color: {c['text']}; background: {c['btn_hover']}; }}
-        #pathBar > QPushButton:focus {{ border-color: {c['ring']}; }}
-        #pathBar > QPushButton::menu-indicator {{ image: none; width: 0; }}
-        #pathBar QLabel {{ color: {c['text']}; }}
-    """)
+    views.set_theme_style(bar, Template("""
+        #pathBar { border-top: 1px solid $line; background: $card; }
+        #pathBar > QPushButton { background: transparent; color: $text_dim; padding: 2px 3px;
+            border: 1px solid transparent; border-radius: $radius_btn; min-height: 18px; }
+        #pathBar > QPushButton:hover { color: $text; background: $tint; }
+        #pathBar > QPushButton:focus { border-color: $ring; }
+        #pathBar > QPushButton::menu-indicator { image: none; width: 0; }
+        #pathBar QLabel { color: $text; }
+    """), shell.theme)
     row = QHBoxLayout(bar)
     row.setContentsMargins(10, 1, 16, 1)
     row.setSpacing(3)
@@ -494,13 +495,12 @@ class FolderPeek(QFrame):
         self.path = None
         self.delay = QTimer(self, singleShot=True, interval=500)
         self.delay.timeout.connect(self.preview)
-        c = request.window.theme
-        self.setStyleSheet(f"""
-            #{self.objectName()} {{ background: {c['bg_alt']}; border: 1px solid {c['input_border']}; border-radius: 10px; }}
-            #{self.objectName()} QLabel {{ color: {c['text']}; background: transparent; border: none; }}
-            #{self.objectName()} #excerpt {{ background: {c['bg']}; border-radius: 6px; font: 12px monospace; padding: 6px; }}
-            #{self.objectName()} #size {{ color: {c['text_faint']}; }}
-        """)
+        views.set_theme_style(self, Template("""
+            #peek { background: $popover; border: 1px solid $popover_border; border-radius: $radius_panel; }
+            #peek QLabel { color: $text; background: transparent; border: none; }
+            #peek #excerpt { background: $bg; border-radius: $radius_btn; font: 12px monospace; padding: 6px; }
+            #peek #size { color: $text_faint; }
+        """.replace("#peek", "#" + self.objectName())), request.window.theme)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(9, 9, 9, 9)
         self.content = QLabel()

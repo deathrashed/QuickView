@@ -12,7 +12,6 @@ from PySide6.QtCore import QMimeDatabase, Qt
 from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
-    QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
@@ -162,9 +161,8 @@ def _terminal():
 
 
 def overview(shell, icon, category, name, fields, summary=None):
-    c = shell.theme
-    page = QWidget()
-    page.setStyleSheet(f"background:{c['bg']};")
+    page = QWidget(objectName="launchOverview")
+    views.set_theme_style(page, "#launchOverview { background: $bg; }", shell.theme)
     layout = QVBoxLayout(page)
     layout.setContentsMargins(30, 28, 30, 28)
     layout.setSpacing(14)
@@ -174,23 +172,20 @@ def overview(shell, icon, category, name, fields, summary=None):
         item.setTextFormat(Qt.PlainText)
         item.setTextInteractionFlags(Qt.TextSelectableByMouse)
         item.setWordWrap(True)
-        item.setStyleSheet(style)
+        views.set_theme_style(item, style, shell.theme)
         layout.addWidget(item)
 
     pic = QLabel()
     pic.setPixmap(icon.pixmap(54, 54))
     layout.addWidget(pic)
-    label(
-        category,
-        f"color:{c['text_dim']}; font-weight:600;",
-    )
-    label(name, f"font-size:24px;font-weight:700;color:{c['text']};")
+    label(category, "color: $muted_fg; font-weight: 600;")
+    label(name, "font-size: 24px; font-weight: 700; color: $text;")
     if summary:
-        label(summary, f"font-size:15px;color:{c['text']};")
+        label(summary, "font-size: 15px; color: $text;")
     for key, value in fields.items():
         label(
             key + "     " + value,
-            f"background:{c['bg_alt']};color:{c['text']};padding:10px 14px;border-radius:7px;",
+            "background: $card; color: $text; padding: 10px 14px; border: 1px solid $card_border; border-radius: $radius_btn;",
         )
     layout.addStretch()
     scroll = QScrollArea()
@@ -680,15 +675,12 @@ def install_project(window, shell, page, root, methods):
             _run(window, shell, cmd, folder, page=page, method=label)
 
     page.setObjectName("projectInstall")
-    page.setStyleSheet(f"#projectInstall, #methods {{background:{shell.theme['bg']};color:{shell.theme['text']};}}")
+    views.set_theme_style(page, "#projectInstall, #methods { background: $bg; color: $text; }", shell.theme)
     top = QWidget()
     layout = QVBoxLayout(top)
     layout.setContentsMargins(0, 0, 0, 0)
-    primary = QPushButton("Install Project")
-    primary.setObjectName("installProject")
-    primary.setIcon(views.control_icon("package", shell.theme["accent_text"]))
-    primary.setStyleSheet(f"#installProject {{background:{shell.theme['accent']};color:{shell.theme['accent_text']};font-weight:600}}")
-    primary.setToolTip(shlex.join(available[0][2]))
+    primary = views.Button("Install Project", variant="default", icon="package", colours=shell.theme,
+                           object_name="installProject", tooltip=shlex.join(available[0][2]))
     primary.clicked.connect(lambda: start(available[0], False))
     header = QHBoxLayout()
     header.addWidget(primary)
@@ -704,8 +696,7 @@ def install_project(window, shell, page, root, methods):
         title.setToolTip(html.escape(shlex.join(cmd)))
         row.addWidget(title, 1)
         for text, external in (("Install", False), ("Run in Terminal", True)):
-            button = QPushButton(text)
-            button.setIcon(views.control_icon(action_ui.symbol(text), shell.theme["text"]))
+            button = views.Button(text, size="sm", icon=action_ui.symbol(text), colours=shell.theme)
             button.setAccessibleName(f"{text} · {label}")
             button.setToolTip(html.escape(shlex.join(cmd)))
             button.setEnabled(not external or bool(_terminal()))

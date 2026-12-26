@@ -1057,13 +1057,10 @@ class QuickView(QWidget):
         self.titlebar.place_controls()
         self._style_panel()
         for widget in self.findChildren(QWidget):
-            if isinstance(widget, views.SectionTabs):
-                widget.refresh_icon(values)
-            elif isinstance(widget, views.ThemedDialog):
+            if refresh_icon := getattr(widget, "refresh_icon", None):
+                refresh_icon(values)
+            elif isinstance(widget, (views.ThemedDialog, views.Inspector)):
                 widget.apply_theme(values)
-            elif isinstance(widget, views.Shell):
-                widget.theme = values
-                widget.setStyleSheet(theme.interface_style(views.STYLE.substitute(values), SETTINGS))
             template = widget.property("quickviewThemeStyle")
             if template:
                 widget.setStyleSheet(Template(template).substitute(values))
@@ -1308,7 +1305,7 @@ class QuickView(QWidget):
         self.panel.graphicsEffect().setEnabled(SETTINGS["panel_shadow"] == "on")
         self.setWindowOpacity(1 if SETTINGS["high_contrast"] == "on" else SETTINGS["opacity"]/100)
         self.setFont(theme.interface_font(SETTINGS))
-        self.setStyleSheet(theme.interface_style(PANEL_STYLE.substitute(self.theme), SETTINGS))
+        self.setStyleSheet(theme.interface_style(PANEL_STYLE.substitute(self.theme), SETTINGS, self.theme))
 
     def _resolve_theme(self):
         self.theme = preview_layout.palette(self, SETTINGS)
@@ -2400,20 +2397,11 @@ class QuickView(QWidget):
 
     def show_message(self, text: str, action=None):
         """`action` is an optional (label, callback) for the way out."""
-        label = QLabel(text)
-        label.setAlignment(Qt.AlignCenter)
-        label.setWordWrap(True)
         if action:
-            page = QWidget()
-            column = QVBoxLayout(page)
-            column.addStretch()
-            column.addWidget(label)
-            button = QPushButton(action[0], objectName="openBtn")
-            button.clicked.connect(lambda: action[1]())
-            column.addWidget(button, 0, Qt.AlignHCenter)
-            column.addStretch()
-            self.content.addWidget(page)
+            self.content.addWidget(views.EmptyState(text, action=action, colours=self.theme))
         else:
+            label = QLabel(text, textFormat=Qt.PlainText, alignment=Qt.AlignCenter, wordWrap=True)
+            label.setProperty("qvRole", "emptyState")
             self.content.addWidget(label)
         self.set_panel_size(520, 320)
 

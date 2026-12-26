@@ -66,18 +66,65 @@ def _bundled_icon(path):
     return None if icon.isNull() else icon
 
 
-DESTRUCTIVE = """
-QDialog QPushButton[variant="destructive"] {
-    background: $bg; color: $danger; border: 1px solid $danger;
+BUTTON_VARIANTS = """
+QPushButton[variant] {
+    color: $text; border: 1px solid transparent; border-radius: $radius_btn;
+    padding: 4px 10px; font-weight: 500;
 }
-QDialog QPushButton[variant="destructive"]:hover { background: $bg_alt; }
-QDialog QPushButton[variant="destructive"]:focus { border-color: $text_bright; }
+QPushButton[variant="default"] { background: $active; color: $on_active; font-weight: 600; }
+QPushButton[variant="default"]:enabled:hover { background: $active_hover; color: $on_active; }
+QPushButton[variant="secondary"] { background: $surface; border-color: $line; }
+QPushButton[variant="outline"] { background: $surface_alt; border-color: $border; }
+QPushButton[variant="ghost"] { background: transparent; }
+QPushButton[variant="secondary"]:enabled:hover, QPushButton[variant="outline"]:enabled:hover,
+QPushButton[variant="ghost"]:enabled:hover, QPushButton[variant="ghost"]:checked,
+QPushButton[variant="secondary"]:checked, QPushButton[variant="outline"]:checked {
+    background: $tint; border-color: $tint_line; color: $text_bright;
+}
+QPushButton[variant="destructive"] { background: $danger_bg; color: $danger; border-color: $danger; }
+QPushButton[variant="destructive"]:enabled:hover { background: $danger_bg; color: $danger; border-color: $text_bright; }
+QPushButton[variant]:enabled:pressed { border-color: $text_bright; }
+QPushButton[variant]:disabled { background: $muted; color: $muted_fg; border-color: $line; }
+QPushButton[variant]:focus, QPushButton[variant]:enabled:hover:focus { border-color: $ring; }
+QPushButton[variant="default"]:focus, QPushButton[variant="default"]:hover:focus { border-color: $on_active; }
+QPushButton[size="xs"], QPushButton[qvSize="xs"] { padding: 1px 6px; min-height: 18px; font-size: 11px; }
+QPushButton[size="sm"], QPushButton[qvSize="sm"] { padding: 2px 8px; min-height: 20px; font-size: 12px; }
+QPushButton[size="md"], QPushButton[qvSize="md"] { padding: 4px 12px; min-height: 22px; font-size: 13px; }
+QPushButton[size="icon"], QPushButton[qvSize="icon"] { padding: 0; min-width: 26px; min-height: 26px; }
 """
+
+PRIMITIVES = """
+QPlainTextEdit#inlineDraft { border-top: 1px solid $line; }
+QFrame[qvRole="card"], QFrame[qvRole="emptyState"] {
+    background: $card; color: $text; border: 1px solid $card_border; border-radius: $radius_panel;
+}
+QLabel[qvRole="emptyState"] { padding: 16px; }
+QLabel[qvRole="badge"] { background: $badge_bg; color: $badge_fg; border: 1px solid $badge_border;
+    border-radius: $radius_btn; font-size: 11px; font-weight: 600; padding: 2px 7px; }
+QFrame[qvRole="alert"] { border: 1px solid $info_border; background: $info_bg; border-radius: $radius_btn; }
+QLabel[qvRole="badge"][tone="accent"], QFrame[qvRole="alert"][tone="info"] {
+    background: $info_bg; border-color: $info_border; color: $info;
+}
+QLabel[qvRole="badge"][tone="warn"], QFrame[qvRole="alert"][tone="warn"] {
+    background: $warn_bg; border-color: $warn_border; color: $warn;
+}
+QLabel[qvRole="badge"][tone="danger"], QFrame[qvRole="alert"][tone="error"] {
+    background: $danger_bg; border-color: $danger_border; color: $danger;
+}
+QLabel[qvRole="badge"][tone="ok"], QFrame[qvRole="alert"][tone="success"] {
+    background: $ok_bg; border-color: $ok_border; color: $ok;
+}
+QLabel[qvRole="messageTitle"] { background: transparent; color: $text_bright; font-weight: 600; }
+QLabel[qvRole="messageDetail"] { background: transparent; color: $text_soft; font-size: 12px; }
+QFrame[qvRole="emptyState"] QLabel[qvRole="messageTitle"] { font-size: 15px; }
+"""
+
+DESTRUCTIVE = BUTTON_VARIANTS + PRIMITIVES
 
 POPUPS = """
 QComboBox { combobox-popup: 0; }
 QComboBox QAbstractItemView {
-    background: $surface; color: $text; border: 1px solid $border;
+    background: $popover; color: $text; border: 1px solid $popover_border;
     border-radius: $radius_btn; padding: 4px; outline: none;
     selection-background-color: $sel_tree; selection-color: $sel_text;
 }
@@ -156,8 +203,6 @@ QUICKLOOK = {
     "accent": AMBER,
     "accent_text": "#1e1e1e",
     "active": AMBER,
-    "ring": AMBER,
-    "tint": "#473c1f", "tint_line": "#866815",  # load() derives these from "active"
     "on_active": "#1e1e1e",
     "sel_text": "#f5f5f5",
     "sel_tree": "#3b3b3b",
@@ -172,7 +217,7 @@ QUICKLOOK = {
     # States the rich views flag: an unusual archive member, a valid file.
     "warn": BLAZE,
     "danger": SCARLET,
-    "warn_bg": "#341108",
+    "toast_failure": SCARLET, "toast_followup": ORANGE,
     "ok": TURBO,
     "diff_add_bg": "#3446bb75",
     "diff_remove_bg": "#34e76767",
@@ -253,20 +298,59 @@ def checkbox_style(panel):
     """
 
 
-def readable(colour: str, panel: dict) -> str:
+def readable(colour: str, panel: dict, surfaces=("bg", "bg_alt")) -> str:
     """Keep syntax and status colours readable on the panel and sidebar."""
     from PySide6.QtGui import QColor
 
-    backgrounds = [_contrast_level(QColor(panel[key])) for key in ("bg", "bg_alt")]
+    backgrounds = [_contrast_level(QColor(panel[key])) for key in surfaces]
     for weight in (0, 0.2, 0.4, 0.6, 0.8):
         ink = _mix(QColor(colour), QColor(panel["text"]), weight)
         level = _contrast_level(ink)
         if all(max(level, bg) >= 4.5 * min(level, bg) for bg in backgrounds):
             return ink.name()
-    return panel["text"]
+    return accent_ink(panel[surfaces[-1]], panel["text"])
+
+
+def _accent_tokens(panel):
+    from PySide6.QtGui import QColor
+
+    active = QColor(panel["active"])
+    sidebar = QColor(panel["bg_alt"])
+    lift = _mix(active, QColor(accent_ink(panel["on_active"])), 0.1).name()
+    panel.update(ring=readable(panel["active"], panel), active_hover=lift,
+                 tint=_mix(sidebar, active, 0.16).name(), tint_line=_mix(sidebar, active, 0.45).name())
+    panel.update(info_bg=panel["tint"], info_border=panel["tint_line"],
+                 info=readable(panel["active"], panel, ("tint",)))
+    return panel
+
+
+def _semantic(panel):
+    from PySide6.QtGui import QColor
+
+    panel.update(card=panel["bg_alt"], card_border=panel["line"], muted=panel["bg_alt"],
+                 popover=panel["surface"], popover_border=panel["border"],
+                 badge_bg=panel["surface"], badge_border=panel["line"])
+    panel.update(muted_fg=readable(panel["text_muted"], panel),
+                 badge_fg=readable(panel["text_soft"], panel, ("badge_bg",)))
+    base = QColor(panel["bg"])
+    for key in ("warn", "danger", "ok"):
+        tone = QColor(panel[key])
+        panel[key + "_bg"] = _mix(base, tone, 0.10).name()
+        panel[key + "_border"] = _mix(base, tone, 0.42).name()
+        panel[key] = readable(panel[key], panel, ("bg", "bg_alt", key + "_bg"))
+    panel.setdefault("toast_failure", readable(panel["danger"], panel, ("popover",)))
+    panel.setdefault("toast_followup", readable(panel["warn"], panel, ("popover",)))
+    return _accent_tokens(panel)
+
+
+_semantic(QUICKLOOK)
 
 
 def breeze(palette) -> dict:
+    return _semantic(_desktop_colours(palette))
+
+
+def _desktop_colours(palette):
     """The palette the desktop is already using.
 
     Everything is read from QPalette rather than named, so this follows the
@@ -274,7 +358,7 @@ def breeze(palette) -> dict:
     picked — instead of being a second hardcoded theme that happens to look
     like today's Breeze.
     """
-    from PySide6.QtGui import QColor, QPalette
+    from PySide6.QtGui import QPalette
 
     role = QPalette.ColorRole
 
@@ -342,7 +426,6 @@ def breeze(palette) -> dict:
 
         "warn": "#f67400",
         "danger": "#d32036",
-        "warn_bg": _hex(_mix(win, QColor("#f67400"), 0.16)),
         "ok": "#27ae60",
 
         # Breeze is a squarer look than Quick Look's: 3px on controls, a
@@ -357,8 +440,6 @@ def breeze(palette) -> dict:
     alpha = "34" if dark else "24"
     for role, colour in (("add", panel["ok"]), ("remove", panel["danger"]), ("hunk", "#4b95ea")):
         panel[f"diff_{role}_bg"] = "#" + alpha + colour[1:]
-    for key in ("warn", "ok", "danger"):
-        panel[key] = readable(panel[key], panel)
     return panel
 
 
@@ -381,7 +462,7 @@ def _vscode(data):
                         (QPalette.ButtonText, fg), (QPalette.Highlight, accent),
                         (QPalette.HighlightedText, ink)):
         palette.setColor(role, QColor(value))
-    panel = breeze(palette)
+    panel = _desktop_colours(palette)
     # Keep QuickView's geometry and visible separators even for borderless themes.
     for key in ("radius_panel", "radius_btn", "radius_close", "close_side"):
         panel[key] = QUICKLOOK[key]
@@ -392,7 +473,7 @@ def _vscode(data):
                  input_border=colours.get("input.border", panel["line"]),
                  surface=colours.get("editorWidget.background", button),
                  tree_hover=colours.get("list.hoverBackground", panel["tree_hover"]))
-    return panel
+    return _semantic(panel)
 
 
 def _base(name, palette) -> dict:
@@ -426,11 +507,7 @@ def load(name, palette=None, accent="system", *, preview=False) -> dict:
                 selection = _mix(QColor(panel["btn"]), colour, 0.10).name()
                 panel.update(sel_tree=selection, sel_table=selection,
                              sel_text=accent_ink(selection, panel["text"]))
-    panel["ring"] = readable(panel["active"], panel)
-    # A button that is hovered or switched on: a wash of the accent rather than a lighter grey.
-    wash = QColor(panel["active"])
-    panel["tint"] = _mix(QColor(panel["bg_alt"]), wash, 0.16).name()
-    panel["tint_line"] = _mix(QColor(panel["bg_alt"]), wash, 0.45).name()
+            _accent_tokens(panel)
     return panel
 
 
@@ -467,6 +544,7 @@ def contrast(panel):
         panel[key] = bg
     panel.update(accent=ink, accent_text=bg, sel_tree=ink, sel_table=ink, sel_text=bg, tab_sel=ink,
                  tab_sel_text=bg, active=ink, on_active=bg, slider_handle=ink, danger=ink, ring=ink)
+    _semantic(panel)
 
 
 def interface_font(values):
@@ -480,14 +558,23 @@ def interface_font(values):
     return font
 
 
-def interface_style(style, values):
+def set_theme_style(widget, template, colours):
+    if isinstance(template, str):
+        template = Template(template)
+    widget.setProperty("quickviewThemeStyle", template.template)
+    widget.setStyleSheet(template.substitute(colours))
+
+
+def interface_style(style, values, colours=None):
     import re
 
+    if 'qvRole="emptyState"' not in style:
+        style += Template(BUTTON_VARIANTS + PRIMITIVES).substitute(colours or QUICKLOOK)
     scale = values.get("ui_scale", 100) / 100
     if scale != 1:
         style = re.sub(r"font-size: (\d+)px", lambda m: f"font-size: {round(int(m[1])*scale)}px", style)
     if values.get("large_controls") == "on":
-        style += "\nQPushButton, QSpinBox, QComboBox, QLineEdit { min-height: 30px; }"
+        style += "\nQPushButton, QPushButton[qvSize], QSpinBox, QComboBox, QLineEdit { min-height: 30px; }"
     density = values.get("density")
     if density in ("compact", "spacious"):
         padding = 1 if density == "compact" else 6

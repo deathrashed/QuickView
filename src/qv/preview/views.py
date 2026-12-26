@@ -41,9 +41,11 @@ from PySide6.QtWidgets import (
 from qv.desktop import config
 from qv.desktop import theme as palette
 from qv.desktop.theme import ICONS, POPUPS, STEPPERS, checkbox_style, icon as control_icon, interface_style
+from qv.desktop.theme import set_theme_style as set_theme_style
 from qv.preview import action_ui, gauges, layout as preview_layout
 from qv.preview.code_view import CodeView as CodeView
 from qv.preview.image_views import ImageCanvas as ImageCanvas, ImageView as ImageView
+from qv.preview.primitives import Alert as Alert, Badge as Badge, Button as Button, Card as Card, EmptyState as EmptyState
 from qv.preview.tool_panel import ToolPanel
 
 QWIDGETSIZE_MAX = 16777215  # Qt's "no limit", not exposed by PySide
@@ -67,12 +69,13 @@ class PinButton(QPushButton):
 
 
 class Toast(QLabel):
-    colours = {"success": palette.TURBO, "failure": palette.SCARLET, "error": palette.BLAZE,
-               "followup": palette.ORANGE, "info": palette.AMBER, "busy": palette.AMBER}
+    tones = {"success": "ok", "failure": "toast_failure", "error": "warn",
+             "followup": "toast_followup", "info": "ring", "busy": "ring"}
 
     def __init__(self, panel):
         super().__init__(panel)
         self.symbol = QIcon()
+        self.outcome = None
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setTextFormat(Qt.PlainText)
         self.setAlignment(Qt.AlignCenter)
@@ -87,18 +90,27 @@ class Toast(QLabel):
         self.hide()
         panel.installEventFilter(self)
 
+    def refresh_icon(self, colours):
+        if not self.outcome:
+            return
+        self.ink = colours[self.tones[self.outcome]]
+        symbol = {"success": "circle-check", "info": "info", "followup": "clock-arrow-up"}.get(
+            self.outcome, "circle-alert")
+        self.symbol = QIcon() if self.outcome == "busy" else control_icon(symbol, self.ink)
+        self.update()
+
     def display(self, note, outcome, theme):
         from PySide6 import QtGui
         self.setAccessibleName(note)
         self.setAccessibleDescription("Follow Up" if outcome == "followup" else outcome.title())
-        symbol = {"success": "circle-check", "info": "info", "followup": "clock-arrow-up"}.get(outcome, "circle-alert")
         busy = outcome == "busy"
-        self.symbol = QIcon() if busy else control_icon(symbol, self.colours[outcome])
-        self.setStyleSheet(
-            f"background: {theme['surface']}; color: {theme['text']};"
-            f"border: 1px solid {theme['border']}; border-radius: {theme['radius_btn']};"
-            f"border-left: 3px solid {self.colours[outcome]};"
-            "padding: 9px 14px 9px 38px; font-size: 13px; font-weight: 600;")
+        self.outcome = outcome
+        self.refresh_icon(theme)
+        set_theme_style(self, Template(
+            "background: $popover; color: $text;"
+            "border: 1px solid $popover_border; border-radius: $radius_btn;"
+            f"border-left: 3px solid ${self.tones[outcome]};"
+            "padding: 9px 14px 9px 38px; font-size: 13px; font-weight: 600;"), theme)
         from qv.app.window import SETTINGS
 
         self.drop.stop()
@@ -129,7 +141,7 @@ class Toast(QLabel):
                 return
             self.angle = (self.angle + 24) % 360
             painter.setRenderHint(QPainter.Antialiasing)
-            painter.setPen(QPen(QColor(self.colours["busy"]), 2.5, Qt.SolidLine, Qt.RoundCap))
+            painter.setPen(QPen(QColor(self.ink), 2.5, Qt.SolidLine, Qt.RoundCap))
             painter.drawArc(box, -self.angle * 16, 250 * 16)
 
     def hideEvent(self, event):
@@ -254,17 +266,17 @@ def plural(n: int, word: str) -> str:
     return f"{n:,} {word}" + ("" if n == 1 else "s")
 
 
-STYLE = Template(POPUPS + STEPPERS + """
+STYLE = Template(POPUPS + STEPPERS + palette.BUTTON_VARIANTS + palette.PRIMITIVES + """
     #infoBar { background-color: $bg; border-bottom: 1px solid $line; }
     #infoIcon {
         background-color: $surface; border: 1px solid $line;
         border-radius: $radius_btn;
     }
-    #statCap { color: $text_muted; font-size: 11px; }
+    #statCap { color: $muted_fg; font-size: 11px; }
     #statVal { color: $text_bright; font-size: 13px; font-weight: 600; }
     #statSep { background-color: $line; }
     #seg {
-        background-color: $surface_alt; border: 1px solid $input_border;
+        background-color: $muted; border: 1px solid $line;
         border-radius: $radius_btn;
     }
     #modeMarker { background: $ring; border-radius: 1px; }
@@ -315,11 +327,8 @@ STYLE = Template(POPUPS + STEPPERS + """
     }
     #outlineSearch, #keySearch { placeholder-text-color: $text_faint; }
     #outlineSearch:focus, #keySearch:focus { border-color: $ring; }
-    QPushButton[variant="outline"] { background: $bg; color: $text; border: 1px solid $input_border;
-        border-radius: $radius_btn; padding: 4px 9px; }
-    QPushButton[variant="outline"]:hover { background: $btn_hover; }
-    QPushButton[variant="outline"]:focus, #databasePager:focus { border-color: $ring; }
-    #databasePager:disabled, QPushButton[variant="outline"]:disabled { color: $text_faint; }
+    #databasePager:focus { border-color: $ring; }
+    #databasePager:disabled { color: $text_faint; }
     QSplitter#chartSplit::handle { background: $line; }
     QSplitter#chartSplit::handle:hover { background: $ring; }
     #splitSource:checked { background: $tint; border-color: $tint_line; }
@@ -330,7 +339,7 @@ STYLE = Template(POPUPS + STEPPERS + """
     QProgressBar#dataProgress::chunk { background: $surface; border-bottom: 3px solid $ring; border-radius: 3px; }
     QTreeWidget#dataTree { alternate-background-color: $bg_alt; }
     #barBtn {
-        background-color: $btn; color: $text_soft;
+        background-color: $surface; color: $text_soft;
         border: 1px solid $line; border-radius: $radius_btn;
         font-size: 13px; padding: 0;
     }
@@ -339,19 +348,19 @@ STYLE = Template(POPUPS + STEPPERS + """
     #barBtn:checked { background-color: $tint; border-color: $tint_line; color: $text_bright; }
     #barBtn:pressed, #seg QPushButton:pressed { background-color: $bg; color: $text; }
 
-    #banner { border-bottom: 1px solid $line; }
-    #banner[kind="warn"] { background-color: $warn_bg; }
-    #banner[kind="info"] { background-color: $bg_alt; }
+    #banner[kind="warn"] { background-color: $warn_bg; border-bottom: 1px solid $warn_border; }
+    #banner[kind="info"] { background-color: $info_bg; border-bottom: 1px solid $info_border; }
     #banner QLabel { color: $text; font-size: 12px; }
-    #banner #bannerNote { background: $surface; color: $text; padding: 2px 6px; border-radius: $radius_btn; }
+    #banner #bannerNote { background: $badge_bg; color: $badge_fg; border: 1px solid $badge_border;
+        padding: 2px 6px; border-radius: $radius_btn; }
     #dismissInfo { background: transparent; border: 1px solid transparent; border-radius: $radius_btn; }
     #dismissInfo:hover { background: $tint; }
     #dismissInfo:focus { border-color: $ring; }
 
     #statusBar { background-color: $bg; border-top: 1px solid $line; }
-    #statusBar QLabel { color: $text_faint; font-size: 11px; }
+    #statusBar QLabel { color: $muted_fg; font-size: 11px; }
     #statusBar QPushButton {
-        background: $btn; color: $text; border: 1px solid transparent; border-radius: $radius_btn;
+        background: $surface; color: $text; border: 1px solid $line; border-radius: $radius_btn;
         padding: 1px 8px; font-size: 11px;
     }
     #statusBar QPushButton:hover { background: $tint; }
@@ -374,17 +383,21 @@ STYLE = Template(POPUPS + STEPPERS + """
     #inspHead QLabel { background: transparent; border: none; }
     #inspectorDivider { background: $bg_alt; }
     #inspectorDivider:hover, #inspectorDivider:focus { background: $active; }
-    #statBadge { background: $surface_head; color: $text; border: 1px solid $line;
-        border-radius: $radius_btn; padding: 3px 7px; font-size: 11px; }
-    #inspNote { color: $text_muted; font-size: 12px; }
+    #inspNote { color: $muted_fg; font-size: 12px; }
+    #inspector #seg QPushButton { padding: 1px 2px; min-height: 20px; }
+    #inspector #seg[measure="true"] QPushButton { padding: 1px 4px; min-width: 0; }
+    #outlineFold { border: 1px solid transparent; border-radius: $radius_btn; background: transparent; }
+    #outlineFold:hover { background: $tint; }
+    #outlineFold:focus { border-color: $ring; }
+    #ringAmount { font-size: 15px; font-weight: 600; }
     #inspKey { color: $text_faint; font-size: 12px; }
     #inspVal { color: $text_bright; font-size: 12px; font-weight: 500; }
     #inspBig { color: $text_bright; font-size: 20px; font-weight: 600; }
     #inspSub { color: $text_faint; font-size: 12px; }
     #inspRule { background-color: $line; }
     #inspCard {
-        background-color: $surface; border-radius: $radius_btn;
-        color: $text_faint; font-size: 11px; padding: 7px 9px;
+        background-color: $card; border: 1px solid $card_border; border-radius: $radius_btn;
+        color: $text_faint; font-size: 11px; padding: 8px 10px;
     }
     #inspField {
         background-color: $bg; border: 1px solid $line; border-radius: $radius_btn;
@@ -400,7 +413,7 @@ STYLE = Template(POPUPS + STEPPERS + """
     #inspItem { background: transparent; border: 1px solid transparent; border-radius: $radius_btn; padding: 0; }
     #inspItem QLabel { background: transparent; }
     #inspBadge {
-        background-color: $surface; color: $text_faint; border-radius: $radius_btn;
+        background-color: $badge_bg; color: $badge_fg; border: 1px solid $badge_border; border-radius: $radius_btn;
         font-family: monospace; font-size: 10px; font-weight: 700;
     }
     #inspSym { color: $text; font-size: 12px; }
@@ -411,17 +424,18 @@ STYLE = Template(POPUPS + STEPPERS + """
     }
     #applyPermissions { min-height: 26px; font-size: 12px; color: $text; }
     #inspAction, #addCue {
-        background: $surface_alt; color: $text; border: 1px solid $line; border-radius: $radius_btn;
+        border-width: 1px; border-style: solid; border-radius: $radius_btn;
         text-align: left; font-size: 12px; padding: 1px 7px; min-height: 20px;
     }
+    #addCue { background: $surface; color: $text; border: 1px solid $line; }
     #inspAction[popup="true"] {
         background-image: url("@drop@"); background-repeat: no-repeat;
         background-position: right center; background-origin: content;
     }
     #inspAction[primary="true"] { color: $text_bright; font-weight: 600; }
-    #inspAction:enabled:hover, #addCue:enabled:hover { background-color: $tint; border-color: $tint_line; }
-    #inspAction:pressed, #addCue:pressed { background-color: $surface; }
-    #inspAction[emphasis="true"] { color: $active; border-color: $active; text-align: center; }
+    #addCue:enabled:hover { background-color: $tint; border-color: $tint_line; }
+    #addCue:pressed { background-color: $surface; }
+    #inspAction[emphasis="true"] { color: $ring; border-color: $ring; text-align: center; }
     #inspCopy { background: transparent; border-color: transparent; }
     #applyPermissions:enabled { background: $sel_tree; color: $sel_text; }
     #inspAction:disabled, #addCue:disabled, #applyPermissions:disabled { background: $surface; color: $text_faint; }
@@ -429,13 +443,9 @@ STYLE = Template(POPUPS + STEPPERS + """
     #typeChip:focus, #toolRow:focus, #logLevel:focus, #zoomTools QPushButton:focus, #inspector QCheckBox:focus,
     #splitSource:focus, #rangeMinimum:focus, #rangeMaximum:focus, #statusBar QPushButton:focus,
     QComboBox:focus, #fontSample:focus, QSpinBox#freezeCount:focus { border-color: $ring; }
+    #inspAction[variant="default"]:focus { border-color: $on_active; }
 """.replace("@chevron@", str(ICONS / "chevron-down.svg"))
    .replace("@drop@", str(ICONS.parent / "qtshadcn/chevron-down.svg")))
-
-
-def set_theme_style(widget, template, colours):
-    widget.setProperty("quickviewThemeStyle", template.template)
-    widget.setStyleSheet(template.substitute(colours))
 
 
 class ThemedDialog(QDialog):
@@ -446,10 +456,6 @@ class ThemedDialog(QDialog):
             selection-background-color: $sel_tree; selection-color: $sel_text; }
         QLineEdit:focus { border-color: $ring; }
         QComboBox QLineEdit, QSpinBox QLineEdit { padding: 0; border: none; }
-        QPushButton[variant="default"]:enabled { background: $active; color: $on_active; font-weight: 600; }
-        QPushButton[variant="default"]:hover, QPushButton[variant="default"]:focus { border-color: $on_active; }
-        QPushButton[variant="ghost"] { background: transparent; }
-        QPushButton[variant="ghost"]:hover { background: $btn_hover; }
     """)
 
     def __init__(self, parent, title, panel=None):
@@ -480,12 +486,12 @@ class ThemedDialog(QDialog):
 
 SECTION_PAGE_STYLE = Template("""
     QPushButton { background: $surface; color: $text; border: 1px solid $line;
-        border-radius: 6px; padding: 5px 10px; }
-    QPushButton:hover { background: $btn_hover; }
-    QPushButton:focus { border-color: $slider_handle; }
+        border-radius: $radius_btn; padding: 5px 10px; }
+    QPushButton:hover { background: $tint; border-color: $tint_line; }
+    QPushButton:focus { border-color: $ring; }
     QPushButton:disabled { color: $text_muted; }
     QLineEdit, QFrame#choicePopup { background: $surface_alt; color: $text;
-        border: 1px solid $input_border; border-radius: 6px; }
+        border: 1px solid $input_border; border-radius: $radius_btn; }
     QLineEdit { padding: 6px 9px; placeholder-text-color: $text_muted; }
     QLineEdit:focus { border-color: $ring; }
     QTreeWidget, QListView { background: $bg; color: $text; border: none; }
@@ -512,11 +518,12 @@ class SectionTabs(QTabWidget):
             self.currentChanged.connect(self.fit_tabs)
         self.setAttribute(Qt.WA_StyledBackground)
         set_theme_style(self, Template("QTabWidget { background: $surface; }"
+                                       "QTabWidget::pane { border: none; border-top: 1px solid $line; }"
                                        + (SECTION_PAGE_STYLE.template if overflow_only else "")), colours)
         set_theme_style(self.tabBar(), Template("""
-            QTabBar::tab { background: transparent; padding: 8px 5px 6px;
-                margin: 0 5px; border: none; border-bottom: 3px solid transparent; color: $text_faint; }
-            QTabBar::tab:hover { color: $text; border-bottom-color: $line; }
+            QTabBar::tab { background: transparent; padding: 8px 7px 7px;
+                margin: 0 3px; border: none; border-bottom: 2px solid transparent; color: $text_faint; }
+            QTabBar::tab:hover { color: $text; border-bottom-color: $tint_line; }
             QTabBar::tab:selected { color: $text_bright; border-bottom-color: $ring; }
             QTabBar::tab:focus { background: $tree_hover; }
             QTabBar::tab:disabled { color: $text_muted; }
@@ -533,7 +540,7 @@ class SectionTabs(QTabWidget):
         self.picker.setPopupMode(QToolButton.InstantPopup)
         set_theme_style(self.picker, Template("""
             #tabPicker { background: $surface; padding: 4px; border-radius: $radius_btn; }
-            #tabPicker:hover, #tabPicker:focus { background: $btn_hover; }
+            #tabPicker:hover, #tabPicker:focus { background: $tint; }
             #tabPicker::menu-indicator { image: none; }
         """), colours)
         menu = QMenu(self.picker)
@@ -767,8 +774,8 @@ class PreviewTools(QWidget):
         self.actions_by_label = {}
         self.presenting = False
         self._arranging = False
-        self.pill.setStyleSheet(
-            f"#previewTools {{ border: 1px solid {theme['line']}; background: {theme['bg_alt']}; border-radius: {theme['radius_btn']}; }}")
+        set_theme_style(self.pill, Template(
+            "#previewTools { border: 1px solid $card_border; background: $card; border-radius: $radius_btn; }"), theme)
         self.more.installEventFilter(self)
         self.hide()
 
@@ -1063,6 +1070,7 @@ class InfoBar(QFrame):
 
     def __init__(self, icon_name: str):
         super().__init__()
+        self.theme = palette.QUICKLOOK
         self.setObjectName("infoBar")
         self.metadata = "classic"
         self.setFixedHeight(52)
@@ -1092,10 +1100,11 @@ class InfoBar(QFrame):
         lay.addLayout(self._controls)
 
     def configure(self, prefs, colours):
+        self.theme = colours
         self.metadata = prefs.get("metadata", "classic")
         self._icon.setVisible(prefs.get("show_icons") != "off")
         accent = prefs.get("format_accents") == "on"
-        self._icon.setStyleSheet(f"border: 2px solid {colours['accent']};" if accent else "")
+        set_theme_style(self._icon, Template("border: 1px solid $accent;" if accent else ""), colours)
         self.setFixedHeight({"compact": 42, "spacious": 64}.get(prefs.get("density"), 52))
 
     def set_stats(self, stats):
@@ -1111,9 +1120,7 @@ class InfoBar(QFrame):
             if self.metadata == "hidden":
                 continue
             if self.metadata == "badges":
-                badge = QLabel(captions[-1])
-                badge.setTextFormat(Qt.PlainText)
-                badge.setObjectName("statBadge")
+                badge = Badge(captions[-1], object_name="statBadge")
                 self._cells.addWidget(badge, 0, Qt.AlignVCenter)
                 self._stats.append((badge, None))
                 continue
@@ -1134,7 +1141,7 @@ class InfoBar(QFrame):
             val.setTextFormat(Qt.PlainText)
             val.setAlignment(Qt.AlignLeft | Qt.AlignVCenter)
             if len(stat) > 2 and stat[2]:
-                val.setStyleSheet(f"color: {stat[2]};")
+                _value_ink(val, stat[2], self.theme)
             cell.addWidget(cap)
             cell.addWidget(val)
             holder = QWidget()
@@ -1222,17 +1229,13 @@ class Banner(QFrame):
         self._text = QLabel()
         self._text.setTextFormat(Qt.PlainText)
         self._text.setWordWrap(True)
-        self._note = QLabel()
-        self._note.setTextFormat(Qt.PlainText)
-        self._note.setObjectName("bannerNote")
+        self._note = Badge("", object_name="bannerNote")
         lay.addWidget(self._icon)
         lay.addSpacing(6)
         lay.addWidget(self._text, 1)
         lay.addWidget(self._note)
-        self.dismiss = QPushButton(objectName="dismissInfo")
-        self.dismiss.setAccessibleName("Dismiss Notice")
-        self.dismiss.setToolTip("Dismiss Notice")
-        self.dismiss.setIcon(control_icon("x", theme["text"]))
+        self.dismiss = Button(variant="ghost", size="xs", icon="x", colours=theme,
+                              object_name="dismissInfo", tooltip="Dismiss Notice")
         self.dismiss.setFixedSize(24, 24)
         self.dismiss.clicked.connect(self.hide)
         lay.addWidget(self.dismiss)
@@ -1242,14 +1245,18 @@ class Banner(QFrame):
         self.setProperty("kind", kind)
         self.style().unpolish(self)
         self.style().polish(self)
-        name, colour = ("circle-alert", "warn") if kind == "warn" else ("info", "text_soft")
-        self._icon.setPixmap(control_icon(name, self.theme[colour]).pixmap(16, 16))
+        self.refresh_icon(self.theme)
         self.dismiss.setVisible(kind == "info")
         self.setAccessibleName(" · ".join(filter(None, (text, note))))
         self._text.setText(text)
         self._note.setText(note)
         self._note.setVisible(bool(note))
         self.show()
+
+    def refresh_icon(self, colours):
+        self.theme = colours
+        name, ink = ("circle-alert", "warn") if self.property("kind") == "warn" else ("info", "info")
+        self._icon.setPixmap(control_icon(name, colours[ink]).pixmap(16, 16))
 
 
 class StatusBar(QFrame):
@@ -1528,8 +1535,7 @@ class ContentsRing(LegendRing):
         self.setAccessibleName("File Type Share")
         self.title = FitLabel("")
         self.title.setObjectName("inspKey")
-        self.amount = QLabel()
-        self.amount.setStyleSheet("font-size: 15px; font-weight: 600;")
+        self.amount = QLabel(objectName="ringAmount")
         bar.highlighted.connect(self.refresh)
         for button, *_ in bar.legend:
             if isinstance(button, QPushButton):
@@ -1575,10 +1581,16 @@ class ContentsRing(LegendRing):
         self.update()
 
 
+def _value_ink(label, colour, colours):
+    token = next(("$" + key for key in ("warn", "danger", "ok", "ring", "text_muted")
+                  if colours[key] == colour), colour)
+    set_theme_style(label, Template(f"color: {token};"), colours)
+
+
 def _swatch(colour):
     dot = QLabel()
     dot.setFixedSize(10, 10)
-    dot.setStyleSheet(f"background: {colour}; border-radius: 5px;")
+    set_theme_style(dot, f"background: {colour}; border-radius: 5px;", {})
     return dot
 
 
@@ -1677,11 +1689,29 @@ SECTION_ICONS = {
 class Inspector(QScrollArea):
     """The right-hand panel: titled sections of facts about the file."""
 
+    def apply_theme(self, theme):
+        self.theme = theme
+        self.setStyleSheet(checkbox_style(theme))
+        for head in self.findChildren(QPushButton, "inspHead"):
+            self._header_icon(head)
+
+    def _header_icon(self, head):
+        title = head.accessibleName()
+        symbol = SECTION_ICONS.get("Outline" if title.endswith(" Outline") else title, "file-text")
+        colour = self.theme["ring"]
+        if title in ("Properties", "Actions"):
+            colour = self.theme["text_soft"]
+        elif self.theme["accent"] == palette.AMBER:
+            colour = palette.readable(head.property("warmAccent"), self.theme)
+        head.setProperty("accent", colour)
+        head.setIcon(control_icon(symbol, colour))
+        icon = "chevron-down" if head.isChecked() else "chevron-right"
+        head.findChild(QLabel, "inspArrow").setPixmap(control_icon(icon, self.theme["text_faint"]).pixmap(17))
+
     def __init__(self, theme: dict):
         super().__init__()
         self.setObjectName("inspector")
-        self.setStyleSheet(checkbox_style(theme))
-        self.theme = theme
+        self.apply_theme(theme)
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setFixedWidth(SIDE_WIDTH)
@@ -1753,7 +1783,6 @@ class Inspector(QScrollArea):
             self._add(strip)
         else:
             self._row(strip, trailing)
-        strip.setStyleSheet("#seg QPushButton { padding: 1px 2px; min-height: 20px; }")
         layout = QHBoxLayout(strip)
         layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(2)
@@ -1817,7 +1846,7 @@ class Inspector(QScrollArea):
         button = QPushButton()
         button.setCursor(Qt.PointingHandCursor)
         frame = QFrame(objectName="seg")  # framed like the tabs beside it
-        frame.setStyleSheet("#seg QPushButton { padding: 1px 4px; min-width: 0; min-height: 20px; }")
+        frame.setProperty("measure", True)
         QHBoxLayout(frame).addWidget(button)
         frame.layout().setContentsMargins(1, 1, 1, 1)
 
@@ -1874,16 +1903,8 @@ class Inspector(QScrollArea):
             head.addAction("Only This Section", lambda: self._expand(head))
             head.addAction("Expand All", lambda: self._expand())
             head.addAction("Collapse All", lambda: self._expand(expanded=False))
-        symbol = SECTION_ICONS.get("Outline" if title.endswith(" Outline") else title, "file-text")
-        colour = self.theme["ring"]
-        if title in ("Properties", "Actions"):
-            colour = self.theme["text_soft"]
-        elif self.theme["accent"] == palette.AMBER:
-            accents = (palette.ORANGE, palette.AMBER, palette.BLAZE, palette.SCARLET, palette.GRENADIER)
-            tone = palette.BLAZE if nested else accents[(len(self._sections) - 1) % len(accents)]
-            colour = palette.readable(tone, self.theme)
-        head.setProperty("accent", colour)
-        head.setIcon(control_icon(symbol, colour))
+        accents = (palette.ORANGE, palette.AMBER, palette.BLAZE, palette.SCARLET, palette.GRENADIER)
+        head.setProperty("warmAccent", palette.BLAZE if nested else accents[(len(self._sections) - 1) % len(accents)])
         head.setIconSize(QSize(16, 16))
         layout = QHBoxLayout(head)
         layout.setContentsMargins(28, 2, 6, 2)
@@ -1900,7 +1921,7 @@ class Inspector(QScrollArea):
             layout.addWidget(right, 1)
         else:
             layout.addStretch()
-        arrow = QLabel()
+        arrow = QLabel(objectName="inspArrow")
         layout.addWidget(arrow)
         for child in head.findChildren(QLabel):
             child.setAttribute(Qt.WA_TransparentForMouseEvents)
@@ -1912,8 +1933,7 @@ class Inspector(QScrollArea):
 
         def toggle(opened):
             group.setVisible(opened)
-            icon = "chevron-down" if opened else "chevron-right"
-            arrow.setPixmap(control_icon(icon, self.theme["text_faint"]).pixmap(17))
+            self._header_icon(head)
 
         toggle(expanded)
         head.toggled.connect(toggle)
@@ -1947,7 +1967,7 @@ class Inspector(QScrollArea):
         v.setObjectName("inspVal")
         v.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
         if colour:
-            v.setStyleSheet(f"color: {colour};")
+            _value_ink(v, colour, self.theme)
         row = self._row(k, v)
         row.layout().setStretch(0, 0)
         row.layout().setStretch(1, 1)
@@ -1987,7 +2007,7 @@ class Inspector(QScrollArea):
         if ring.width() == size and ring.styleSheet():
             return
         ring.setFixedSize(size, size)
-        ring.setStyleSheet(f"font-size: {max(10, size // 6)}px; font-weight: 600;")
+        set_theme_style(ring, f"font-size: {max(10, size // 6)}px; font-weight: 600;", self.theme)
         if isinstance(ring, ContentsRing):
             ring.refresh()
 
@@ -2323,7 +2343,6 @@ class Inspector(QScrollArea):
                 toggle.setAutoRaise(True)
                 toggle.setCheckable(True)
                 toggle.setChecked(True)
-                toggle.setStyleSheet("QToolButton { border: none; background: transparent; }")
                 toggle.setIcon(control_icon("chevron-down", self.theme["text_faint"]))
                 toggle.setIconSize(QSize(14, 14))
                 toggle.setFixedSize(24, 24)
@@ -2376,8 +2395,9 @@ class Inspector(QScrollArea):
         self._add(box)
 
     def _copy_button(self, title, on_copy, path=False):
-        btn = action_ui.FramedButton()
-        btn.setIcon(control_icon("copy", self.theme["text_faint" if path else "text"]))
+        btn = action_ui.FramedButton(variant="ghost")
+        ink = "text_faint" if path else "text"
+        btn.set_theme_icon("copy", self.theme, ink)
         btn.setAccessibleName(title)
         btn.setObjectName("inspCopy")
         btn.setFlat(path)
@@ -2386,11 +2406,10 @@ class Inspector(QScrollArea):
             btn.setIconSize(QSize(14, 14))
         btn.setToolTip(btn.accessibleName())
 
-        normal = btn.icon()
         timer = QTimer(btn, singleShot=True)
 
         def feedback(copied):
-            btn.setIcon(control_icon("circle-check", self.theme["ok"]) if copied else normal)
+            btn.set_theme_icon("circle-check" if copied else "copy", self.theme, "ok" if copied else ink)
             btn.setAccessibleDescription("Copied" if copied else "")
 
         def copy():
@@ -2473,7 +2492,7 @@ class Shell(QWidget):
         self.theme = theme
         prefs = preferences or {}
         self.duration = 0 if prefs.get("reduced_motion") == "on" else prefs.get("animation_ms", 0)
-        self.setStyleSheet(interface_style(STYLE.substitute(theme), prefs))
+        set_theme_style(self, interface_style(STYLE.template, prefs, theme), theme)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
@@ -2540,6 +2559,15 @@ class Shell(QWidget):
         self.inspector.tools = self.tools
         self.tools.setFixedHeight(PreviewTools.HIGH)
         self.bar._controls.insertWidget(0, self.tools, 0, Qt.AlignVCenter)
+
+    def refresh_icon(self, colours):
+        self.theme = self.bar.theme = self.tools.colours = colours
+        self.tools.more.setIcon(control_icon("ellipsis", colours["text"]))
+        if self.side_btn:
+            self.side_btn.setIcon(control_icon("panel-right", colours["text"]))
+        for name, button in self._modes.items():
+            if name in MODE_ICONS:
+                button.setIcon(control_icon(MODE_ICONS[name], colours["text"]))
 
     def set_side_width(self, width):
         self.side_width = max(250, min(460, int(width)))
@@ -2833,8 +2861,8 @@ class StatHeader(QHeaderView):
         self.setMinimumSectionSize(90)
         # The section paint is all custom; the stylesheet's section rule
         # would otherwise draw its own background and text under it.
-        self.setStyleSheet("QHeaderView::section { background: transparent;"
-                           " border: none; padding: 0; color: transparent; }")
+        set_theme_style(self, Template("QHeaderView::section { background: transparent;"
+                                       " border: none; padding: 0; color: transparent; }"), theme)
 
     def sizeHint(self):
         hint = super().sizeHint()

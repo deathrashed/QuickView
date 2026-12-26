@@ -159,11 +159,11 @@ def attach(window, shell, kind, table, rows):
     search = QLineEdit(objectName="facetSearch", placeholderText=_HINTS[kind])
     search.setAccessibleName(_HINTS[kind])
     search.setClearButtonEnabled(True)
-    search.setStyleSheet("""
-        QLineEdit {{ background: {btn}; color: {text}; placeholder-text-color: {text_faint};
-                     border: 1px solid {line}; border-radius: 5px; padding: 4px 6px; }}
-        QLineEdit:focus {{ border-color: {ring}; }}
-    """.format_map(shell.theme))
+    views.set_theme_style(search, """
+        QLineEdit { background: $surface_alt; color: $text; placeholder-text-color: $text_faint;
+                    border: 1px solid $input_border; border-radius: $radius_btn; padding: 4px 8px; }
+        QLineEdit:focus { border-color: $ring; }
+    """, shell.theme)
     search.setMinimumWidth(150)
     search.focusInEvent = window._wrap_focus(search.focusInEvent, False)
     search.focusOutEvent = window._wrap_focus(search.focusOutEvent, True)

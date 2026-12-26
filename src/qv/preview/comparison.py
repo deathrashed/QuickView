@@ -81,7 +81,7 @@ def _folders(shell, doc):
         item = table.item(i, 1)
         status = item.text()
         counts[status] = counts.get(status, 0) + 1
-        colour = dict(Added="ok", Removed="close_hover", Modified="warn").get(status, "text_muted")
+        colour = dict(Added="ok", Removed="danger", Modified="warn").get(status, "text_muted")
         item.setForeground(QColor(shell.theme[colour]))
     shell.set_body(table)
     shell.bar.set_stats(list(counts.items()) or [("Items", "0")])
@@ -122,9 +122,7 @@ def _text(window, shell, doc, kind):
                     raise ValueError
                 mark = QTextEdit.ExtraSelection()
                 mark.cursor = QTextCursor(block)
-                colour = QColor("#48be81" if side else "#f55a68")
-                colour.setAlpha(60)
-                mark.format.setBackground(colour)
+                mark.format.setBackground(QColor(shell.theme["diff_add_bg" if side else "diff_remove_bg"]))
                 mark.format.setProperty(QTextFormat.FullWidthSelection, True)
                 highlights.append(mark)
         edit.setExtraSelections(highlights)
@@ -273,21 +271,20 @@ def _visual(shell, kind, doc, images, update):
 
 def show(window, kind):
     from qv.app import window as q
-    from qv.preview import developer
+    from qv.preview import developer, views
 
     paths = list(window.selection)
     names = [os.path.basename(path) or path for path in paths]
     window.titlebar.title.setText("   ↔   ".join(names))
     modes = ("Split", "Slider", "Overlay", "Difference") if kind == "image" else ()
     shell = window._make_shell(window._file_icon(paths[0]), modes, side=False)
-    shell.setStyleSheet(
-        shell.styleSheet() + "#splitDiff { background: %(line)s; }"
-        "QTableWidget,QPlainTextEdit { background: %(bg)s; alternate-background-color: %(bg_alt)s; "
-        "color: %(text)s; selection-background-color: %(sel_tree)s; selection-color: %(sel_text)s;"
-        "border: none; gridline-color: %(line)s; }"
-        "QHeaderView::section { background: %(bg_alt)s; color: %(text_soft)s; padding: 6px; border: none; }"
-        % shell.theme
-    )
+    views.set_theme_style(shell, shell.property("quickviewThemeStyle") + """
+        #splitDiff { background: $line; }
+        QTableWidget, QPlainTextEdit { background: $bg; alternate-background-color: $bg_alt;
+            color: $text; selection-background-color: $sel_tree; selection-color: $sel_text;
+            border: none; gridline-color: $line; }
+        QHeaderView::section { background: $card; color: $text_soft; padding: 6px; border: none; }
+    """, shell.theme)
     _button(shell, "Single", lambda: window.show_file(window.current_path))
     if kind == "pdf":
         prev = _button(shell, "Previous", lambda: load(current - 1))

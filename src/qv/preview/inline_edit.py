@@ -7,8 +7,10 @@ import stat
 
 from PySide6.QtCore import QIODevice, QSaveFile, QStorageInfo, Qt, QTimer, Signal
 from PySide6.QtGui import QFontDatabase, QKeySequence, QShortcut, QSyntaxHighlighter
-from PySide6.QtWidgets import (QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit,
-                               QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QVBoxLayout, QWidget
+
+from qv.desktop.theme import set_theme_style
+from qv.preview.primitives import Button
 
 
 _SYSTEM_FILESYSTEMS = {b"proc", b"sysfs", b"cgroup", b"cgroup2", b"devtmpfs"}
@@ -59,7 +61,7 @@ class DraftHighlighter(QSyntaxHighlighter):
 
     def clear_colours(self):
         if isinstance(self.request.get("shiki_theme"), dict):
-            self.parent().setStyleSheet("")
+            set_theme_style(self.parent(), "", {})
         if self.blocks:
             self.blocks.clear()
             self.rehighlight()
@@ -79,7 +81,7 @@ class DraftHighlighter(QSyntaxHighlighter):
             from qv.desktop.code_themes import editor_style
             style = editor_style(self.request["shiki_theme"]) if reply.get("engine") == "Shiki" else ""
             if self.parent().styleSheet() != style:
-                self.parent().setStyleSheet(style)
+                set_theme_style(self.parent(), style, {})
         self.blocks.clear()
         doc = self.document()
         last = 0
@@ -167,7 +169,7 @@ class InlineEditor(QWidget):
         except UnicodeError as exc:
             raise ValueError("Use an external editor for this text encoding.") from exc
         self.newline = "\r\n" if "\r\n" in text else "\r" if "\r" in text else "\n"
-        self.editor = QPlainTextEdit()
+        self.editor = QPlainTextEdit(objectName="inlineDraft")
         self.editor.setAccessibleName("Edit Source")
         self.editor.setAccessibleDescription("Ctrl+Tab moves to Cancel. Ctrl+S saves. Ctrl+Shift+S saves a copy. Escape cancels.")
         self.editor.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
@@ -179,10 +181,6 @@ class InlineEditor(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(1, 0, 1, 4)
         layout.setSpacing(0)
-        self.setStyleSheet("""
-            QPlainTextEdit { border-top: 1px solid rgba(128,128,128,78); }
-            #openBtn:!focus { border: 1px solid rgba(128,128,128,78); }
-        """)
         bar = QHBoxLayout()
         bar.setContentsMargins(16, 8, 14, 8)
         bar.setSpacing(6)
@@ -195,14 +193,13 @@ class InlineEditor(QWidget):
         bar.addWidget(QLabel(f"{encoding}  ·  {ending}"))
         bar.addSpacing(8)
         if preview is not None:
-            button = QPushButton("Preview", objectName="openBtn")
+            button = Button("Preview", variant="outline", size="sm")
             button.clicked.connect(preview)
             bar.addWidget(button)
         for label, key, action in (("Close" if preview is not None else "Cancel", Qt.Key_Escape, self.cancel),
                                    ("Save As…", "Ctrl+Shift+S", self.save_as),
                                    ("Save", QKeySequence.Save, self.save)):
-            button = QPushButton(label)
-            button.setObjectName("openBtn")
+            button = Button(label, variant="default" if label == "Save" else "outline", size="sm")
             button.setToolTip(f"{label} ({QKeySequence(key).toString()})")
             button.clicked.connect(action)
             bar.addWidget(button)
