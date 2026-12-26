@@ -7,138 +7,306 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DOCS = ROOT / "docs"
 
-# 36 real offscreen Quick View captures (28 before/after pairs + 8 single views)
-# Every entry has both a clean inner body capture (body=...) and full window capture (full=...).
+# 42 real offscreen Quick View samples spanning 95+ interactive views & modes.
+# Format: (key, cat, cat_label, name, types, note, icon, [(view_label, filename), ...], default_split)
 SAMPLES = [
+    ("git-repo", "code", "Git & Code", "TrailKit (Git Repo)", "Git Repo Diff Blame History",
+     "Inspect repository branch, stats, modified files with live inline diffs, commit graph, worktrees and parsed dependencies.",
+     "code.png", [
+         ("Overview", "demo-git-repo.png"),
+         ("Changes & Diff", "demo-git-repo-changes.png"),
+         ("Commit History", "demo-git-repo-history.png"),
+         ("Dependencies", "demo-git-repo-deps.png"),
+     ], False),
+    ("script", "code", "Git & Code", "deploy.sh (Bash + Git)", "Bash Shell Script Git Blame",
+     "Highlight scripts with Run Script in the header, inspect function Structure, view Git Changes/Blame/History and 80/120 line rulers.",
+     "code.png", [
+         ("Formatted", "demo-script.png"),
+         ("Structure", "demo-script-structure.png"),
+         ("Git Changes", "demo-script-changes.png"),
+         ("Git Blame", "demo-script-blame.png"),
+         ("Git History", "demo-script-history.png"),
+     ], False),
+    ("db", "code", "Data & Logs", "Survey.sqlite", "SQLite DB Schema ForeignKeys",
+     "Browse paginated table rows (100 rows on page), inspect column indexes & DDL Schema, and visualize Foreign Key Relationships.",
+     "code.png", [
+         ("Data (145 rows)", "demo-db.png"),
+         ("Schema", "demo-db-alt.png"),
+         ("Relationships", "demo-db-rels.png"),
+     ], False),
+    ("csv", "code", "Data & Logs", "Metrics.csv", "CSV TSV Chart Histogram",
+     "Inspect column types, value ranges and inline histograms, switch to live Bar/Line/Area/Heatmap/Box Plot charts, or inspect Source.",
+     "code.png", [
+         ("Table", "demo-csv.png"),
+         ("Bar Chart", "demo-csv-chart.png"),
+         ("Line Chart", "demo-csv-line.png"),
+         ("Source", "demo-csv-alt.png"),
+     ], False),
+    ("log", "code", "Data & Logs", "Service.log", "LOG Errors Warnings Density",
+     "Filter application logs by Errors, Warnings, Info or Debug with a colour-coded 32-bin Log Density bar and one-click error jumps.",
+     "code.png", [
+         ("All Levels", "demo-log.png"),
+         ("Errors Only", "demo-log-errors.png"),
+         ("Warnings Only", "demo-log-warnings.png"),
+     ], False),
+    ("video", "media", "Audio & Video", "TrailReel.mp4", "MP4 MKV WebM Storyboard",
+     "Scrub video playback with frame stepping, inspect Streams with live Loudness & Scene cut detection, or browse a 3×3 Storyboard grid.",
+     "media.png", [
+         ("Play", "demo-video-play.png"),
+         ("Streams & Loudness", "demo-video-streams.png"),
+         ("Storyboard (3×3)", "demo-video-storyboard.png"),
+     ], False),
+    ("audio", "media", "Audio & Video", "SummitTheme.mp3", "MP3 FLAC OGG Loudness Tags",
+     "Play audio with cover art, seekable waveform and temporary Cue Points + Clip, measure LUFS Loudness, inspect Spectrogram or Edit Tags.",
+     "media.png", [
+         ("Play & Cue Points", "demo-audio-play.png"),
+         ("Streams & Loudness", "demo-audio-streams.png"),
+         ("Spectrogram", "demo-audio-spectrogram.png"),
+         ("Edit Tags", "demo-audio-tags.png"),
+     ], False),
+    ("photo", "images", "Images & 3D", "AlpineRidge.jpg", "JPG PNG WebP EXIF Histogram",
+     "Inspect images with Print Size (300/240/150 PPI), HEX/RGB/HSL Palette swatches, RGB+Luma Histogram, EXIF camera metadata and Channels.",
+     "images.png", [
+         ("Image", "demo-photo.png"),
+         ("Histogram", "demo-photo-hist.png"),
+         ("EXIF", "demo-photo-exif.png"),
+         ("Channels", "demo-photo-channels.png"),
+     ], False),
+    ("svg", "images", "Images & 3D", "trail-badge.svg", "SVG Vector Layers XML",
+     "Preview vector artwork with Checkerboard transparency, inspect interactive SVG Layers (Copy Layer / Export Layers) or view highlighted XML.",
+     "images.png", [
+         ("Image", "demo-svg.png"),
+         ("Layers", "demo-svg-layers.png"),
+         ("Source", "demo-svg-source.png"),
+     ], False),
+    ("compare", "images", "Images & 3D", "Compare Two Images", "Split Slider Overlay Difference",
+     "Select two images and press Space to compare them side-by-side with Split, Slider, Overlay and pixel Difference modes.",
+     "images.png", [
+         ("Split", "demo-compare-split.png"),
+         ("Slider", "demo-compare-slider.png"),
+         ("Overlay", "demo-compare-overlay.png"),
+         ("Difference", "demo-compare-diff.png"),
+     ], False),
+    ("folder", "folders", "Folders & Maps", "Fieldwork (7 Views)", "Folder Sunburst Treemap Filmstrip",
+     "Explore any folder across 7 layouts — Treemap, Radial & Linear Sunburst, Grid, Tree, List and Filmstrip — with Kind/Age/Type sidebar filters.",
+     "folders.png", [
+         ("Sunburst (Radial)", "demo-sunburst.png"),
+         ("Sunburst (Linear)", "demo-sunburst-alt.png"),
+         ("Treemap", "demo-folder.png"),
+         ("Filmstrip", "demo-folder-filmstrip.png"),
+         ("Grid", "demo-folder-grid.png"),
+         ("Tree", "demo-folder-tree.png"),
+         ("List", "demo-folder-alt.png"),
+     ], False),
+    ("md", "documents", "Docs & Cards", "TrailGuide.md", "Markdown Outline Tables",
+     "Switch seamlessly between Formatted Markdown (alerts, tables, checklists), highlighted Source and an interactive collapsible Outline tree.",
+     "documents.png", [
+         ("Formatted", "demo-md.png"),
+         ("Outline", "demo-md-outline.png"),
+         ("Source", "demo-md-source.png"),
+     ], False),
+    ("env", "code", "Data & Logs", "App.env", "ENV Secrets Masked Groups",
+     "Keep tokens, database URLs and webhook secrets masked by default, reveal a single selected key on demand, or jump to Source.",
+     "code.png", [
+         ("Masked", "demo-env.png"),
+         ("Revealed Key", "demo-env-revealed.png"),
+         ("Source", "demo-env-source.png"),
+     ], False),
+    ("binsample", "code", "Data & Logs", "snapshot.dat (Binary)", "Binary ByteSample Hex Text",
+     "Inspect non-executable binary files with a 0–255 Byte Sample frequency histogram, ASCII vs Other breakdown, Hex dump and extracted Text.",
+     "code.png", [
+         ("Overview & Bytes", "demo-binsample.png"),
+         ("Hex Dump", "demo-binsample-hex.png"),
+         ("Extracted Text", "demo-binsample-text.png"),
+     ], False),
+    ("gitignore", "code", "Git & Code", ".gitignore", "GitIgnore Patterns Blame",
+     "Inspect ignore rules vs exceptions, searchable Patterns outline and file-level Git Changes / Blame / History.",
+     "code.png", [
+         ("Formatted", "demo-gitignore.png"),
+         ("Git Changes", "demo-gitignore-changes.png"),
+     ], False),
+    ("light", "code", "Git & Code", "Trail.patch (Themes)", "Light Dark Breeze FollowSystem",
+     "Follow System adapts panels, syntax styles, chart greys and red/green patch tints to your desktop light or dark theme automatically.",
+     "code.png", [
+         ("Light Theme", "demo-light.png"),
+         ("Dark Theme", "demo-light-alt.png"),
+     ], True),
+    ("orbit", "images", "Images & 3D", "Orbit.glb", "GLB glTF FBX 3MF OBJ STL",
+     "Compare shaded lighting with wireframe geometry. In Quick View, drag to rotate the mesh and inspect material colours.",
+     "images.png", [
+         ("Lighting On", "demo-orbit.png"),
+         ("Wireframe", "demo-orbit-alt.png"),
+     ], True),
     ("ridge", "folders", "Folders & Maps", "Ridge.gpx", "GPX KML KMZ TCX",
      "Follow the elevation profile along the trail. The linked marker connects distance and altitude to a point on the offline route.",
-     "folders.png", "demo-ridge.png", "Route", "demo-ridge-alt.png", "Details"),
-    ("orbit", "images", "3D & Visuals", "Orbit.glb", "GLB glTF FBX 3MF OBJ STL",
-     "Compare shaded lighting with wireframe geometry. In Quick View, drag to rotate the mesh and inspect material colours.",
-     "images.png", "demo-orbit.png", "Lighting On", "demo-orbit-alt.png", "Wireframe"),
-    ("sunburst", "folders", "Folders & Maps", "Fieldwork (Sunburst)", "Folder Sunburst",
-     "Switch between Radial Sunburst and Linear Icicle charts to spot the heaviest files and directories at a glance.",
-     "folders.png", "demo-sunburst.png", "Radial", "demo-sunburst-alt.png", "Linear"),
-    ("light", "code", "Themes & UI", "Trail.patch (Themes)", "Light Dark Breeze",
-     "Follow System adapts panels, syntax styles, chart greys and red/green patch tints to your desktop theme automatically.",
-     "code.png", "demo-light.png", "Light Theme", "demo-light-alt.png", "Dark Theme"),
-    ("loading", "code", "Code & Data", "Loading.har", "HAR",
+     "folders.png", [
+         ("Route", "demo-ridge.png"),
+         ("Details", "demo-ridge-alt.png"),
+     ], True),
+    ("loading", "code", "Data & Logs", "Loading.har", "HAR Waterfall Network",
      "Spot overlapping requests and slowest durations in an offline waterfall. Query strings are omitted from the waterfall view.",
-     "code.png", "demo-loading.png", "Waterfall", "demo-loading-alt.png", "Tree"),
-    ("db", "code", "Code & Data", "Survey.sqlite", "SQLite DB DB3",
-     "Browse paginated table rows (up to 100 rows on page) and inspect columns, indexes and foreign keys in a read-only snapshot.",
-     "code.png", "demo-db.png", "Data", "demo-db-alt.png", "Schema"),
-    ("csv", "code", "Code & Data", "Metrics.csv", "CSV TSV PSV",
-     "Inspect detected column types, value distributions, inline histograms and sparklines, or flip directly to raw Source.",
-     "code.png", "demo-csv.png", "Table", "demo-csv-alt.png", "Source"),
-    ("patch", "code", "Code & Data", "Trail.patch", "PATCH DIFF",
+     "code.png", [
+         ("Waterfall", "demo-loading.png"),
+         ("Tree", "demo-loading-alt.png"),
+     ], True),
+    ("patch", "code", "Git & Code", "Trail.patch", "PATCH DIFF SideBySide",
      "Match removed lines on the left to their replacements on the right with synced line numbers and red/green row tints.",
-     "code.png", "demo-patch.png", "Changes", "demo-patch-alt.png", "Source"),
-    ("binary", "code", "Code & Data", "runner.bin", "ELF Binary Hex",
+     "code.png", [
+         ("Changes", "demo-patch.png"),
+         ("Source", "demo-patch-alt.png"),
+     ], True),
+    ("binary", "code", "Data & Logs", "runner.bin (ELF)", "ELF Binary RunProgram Hex",
      "Executable binaries open on an Overview page with permissions, ELF architecture and a guarded Run Program button — Hex is one tab away.",
-     "code.png", "demo-binary.png", "Overview", "demo-binary-alt.png", "Hex"),
-    ("html", "documents", "Docs & Cards", "Report.html", "HTML HTM",
+     "code.png", [
+         ("Overview", "demo-binary.png"),
+         ("Hex", "demo-binary-alt.png"),
+     ], False),
+    ("html", "documents", "Docs & Cards", "Report.html", "HTML HTM Sandboxed",
      "Render local web pages with JavaScript disabled and network requests blocked, using the same header, tabs and sidebar as other docs.",
-     "documents.png", "demo-html.png", "Rendered", "demo-html-alt.png", "Source"),
-    ("notebook", "code", "Code & Data", "Analysis.ipynb", "Jupyter IPYNB",
+     "documents.png", [
+         ("Rendered", "demo-html.png"),
+         ("Source", "demo-html-alt.png"),
+     ], True),
+    ("notebook", "code", "Data & Logs", "Analysis.ipynb", "Jupyter IPYNB",
      "Read Markdown headings, shaded code cells and saved outputs without executing cells or loading remote embeds.",
-     "code.png", "demo-notebook.png", "Notebook", None, None),
-    ("log", "code", "Code & Data", "Service.log", "LOG TXT",
-     "Review structured application logs with severity density bars, readable level filter buttons and quick error navigation.",
-     "code.png", "demo-log.png", "Log View", None, None),
-    ("event", "documents", "Docs & Cards", "Summit.ics", "ICS iCalendar",
+     "code.png", [
+         ("Notebook", "demo-notebook.png"),
+     ], False),
+    ("event", "documents", "Docs & Cards", "Summit.ics", "ICS iCalendar Card",
      "Read calendar invitations alongside a dated sidebar hero card with one-click Copy Event and Copy Location actions.",
-     "documents.png", "demo-event.png", "Event", "demo-event-alt.png", "Source"),
-    ("contact", "documents", "Docs & Cards", "Guide.vcf", "VCF vCard",
+     "documents.png", [
+         ("Event", "demo-event.png"),
+         ("Source", "demo-event-alt.png"),
+     ], False),
+    ("contact", "documents", "Docs & Cards", "Guide.vcf", "VCF vCard Contact",
      "Inspect contact details with a round-initials sidebar hero card and instant Copy Email or Write Email actions.",
-     "documents.png", "demo-contact.png", "Contact", "demo-contact-alt.png", "Source"),
-    ("mail", "documents", "Docs & Cards", "Dispatch.eml", "EML MBOX",
+     "documents.png", [
+         ("Contact", "demo-contact.png"),
+         ("Source", "demo-contact-alt.png"),
+     ], False),
+    ("mail", "documents", "Docs & Cards", "Dispatch.eml", "EML MBOX Headers",
      "Read email messages, inspect full RFC headers or save individual attachments locally without opening a mail client.",
-     "documents.png", "demo-mail.png", "Message", "demo-mail-alt.png", "Headers"),
-    ("env", "code", "Code & Data", "App.env", "ENV Config",
-     "Inspect environment keys grouped by prefix while tokens, database URLs and webhook secrets stay masked until revealed.",
-     "code.png", "demo-env.png", "Environment", None, None),
-    ("font", "documents", "Docs & Cards", "Cantarell.otf", "OTF TTF TTC WOFF WOFF2",
+     "documents.png", [
+         ("Message", "demo-mail.png"),
+         ("Headers", "demo-mail-alt.png"),
+     ], False),
+    ("font", "documents", "Docs & Cards", "Cantarell.otf", "OTF TTF WOFF2 VariableFont",
      "Type custom specimen text, inspect glyph counts and language coverage, and scrub variable font axes live.",
-     "documents.png", "demo-font.png", "Weight 740", "demo-font-alt.png", "Weight 200"),
-    ("walk", "media", "Audio & Media", "Walk.srt", "SRT VTT ASS SSA",
+     "documents.png", [
+         ("Weight 740", "demo-font.png"),
+         ("Weight 200", "demo-font-alt.png"),
+     ], True),
+    ("walk", "media", "Audio & Video", "Walk.srt", "SRT VTT ASS SSA",
      "Read timed dialogue cleanly without formatting tags and scrub the timeline to jump to any cue.",
-     "media.png", "demo-walk.png", "Formatted", "demo-walk-alt.png", "Source"),
-    ("folder", "folders", "Folders & Maps", "Fieldwork (Treemap)", "Folder Treemap",
-     "Spot the largest files by area and filter by Kind, Age or Type across subfolders. Double-click any tile to open it.",
-     "folders.png", "demo-folder.png", "Treemap", "demo-folder-alt.png", "List"),
-    ("loop", "folders", "Folders & Maps", "Loop.geojson", "GeoJSON",
+     "media.png", [
+         ("Formatted", "demo-walk.png"),
+         ("Source", "demo-walk-alt.png"),
+     ], True),
+    ("loop", "folders", "Folders & Maps", "Loop.geojson", "GeoJSON Map",
      "Trace named points, lines and polygons completely offline, then switch to the geometry and property tree.",
-     "folders.png", "demo-loop.png", "Map", "demo-loop-alt.png", "Tree"),
-    ("atlas", "images", "3D & Visuals", "Atlas.sketch", "Sketch Procreate DWF",
+     "folders.png", [
+         ("Map", "demo-loop.png"),
+         ("Tree", "demo-loop-alt.png"),
+     ], True),
+    ("atlas", "images", "Images & 3D", "Atlas.sketch", "Sketch Procreate DWF",
      "Inspect embedded design artwork alongside page and layer records without launching the creative suite.",
-     "images.png", "demo-atlas.png", "Preview", "demo-atlas-alt.png", "Details"),
+     "images.png", [
+         ("Preview", "demo-atlas.png"),
+         ("Details", "demo-atlas-alt.png"),
+     ], True),
     ("zip", "folders", "Folders & Maps", "Survey.zip", "ZIP RAR 7Z TAR",
      "Check compression savings, largest files and unusual expansion ratio warnings before extracting an archive.",
-     "folders.png", "demo-zip.png", "Tree", None, None),
-    ("theme", "code", "Code & Data", "Theme.json5", "JSON5 JSONC",
+     "folders.png", [
+         ("Tree", "demo-zip.png"),
+     ], False),
+    ("theme", "code", "Data & Logs", "Theme.json5", "JSON5 JSONC",
      "Expand typed configuration values in JSON files with comments, single quotes and trailing commas.",
-     "code.png", "demo-theme.png", "Tree", "demo-theme-alt.png", "Source"),
-    ("readings", "code", "Code & Data", "Readings.jsonl", "JSONL NDJSON",
+     "code.png", [
+         ("Tree", "demo-theme.png"),
+         ("Source", "demo-theme-alt.png"),
+     ], True),
+    ("readings", "code", "Data & Logs", "Readings.jsonl", "JSONL NDJSON",
      "Expand individual newline-delimited sensor records into a structured tree while preserving raw Source.",
-     "code.png", "demo-readings-alt.png", "Tree", "demo-readings.png", "Source"),
-    ("crash", "code", "Code & Data", "Report.ips", "IPS CRASH",
+     "code.png", [
+         ("Tree", "demo-readings-alt.png"),
+         ("Source", "demo-readings.png"),
+     ], True),
+    ("crash", "code", "Data & Logs", "Report.ips", "IPS CRASH",
      "Locate the process, exception signal, termination reason and faulting thread stack frames immediately.",
-     "code.png", "demo-crash.png", "Details", "demo-crash-alt.png", "Source"),
+     "code.png", [
+         ("Details", "demo-crash.png"),
+         ("Source", "demo-crash-alt.png"),
+     ], True),
     ("journal", "documents", "Docs & Cards", "Journal.textpack", "TextPack TextBundle",
      "Read bundled Markdown field notes with tables and checklists while external resources stay unloaded.",
-     "documents.png", "demo-journal.png", "Preview", "demo-journal-alt.png", "Source"),
+     "documents.png", [
+         ("Preview", "demo-journal.png"),
+         ("Source", "demo-journal-alt.png"),
+     ], True),
     ("survey", "documents", "Docs & Cards", "Survey.rst", "RST reStructuredText",
      "Preview formatted reStructuredText with file inclusion and raw directives safely disabled.",
-     "documents.png", "demo-survey.png", "Preview", "demo-survey-alt.png", "Source"),
+     "documents.png", [
+         ("Preview", "demo-survey.png"),
+         ("Source", "demo-survey-alt.png"),
+     ], True),
     ("distance", "documents", "Docs & Cards", "Distance.tex", "TeX LaTeX",
      "Read LaTeX sections, prose and mathematical symbols cleanly without invoking a TeX compiler.",
-     "documents.png", "demo-distance.png", "Preview", "demo-distance-alt.png", "Source"),
-    ("plugins.md", "documents", "Docs & Cards", "plugins.md", "Markdown MD",
-     "Compare formatted Markdown (tables, callouts, code blocks, heading outline) against its highlighted Source.",
-     "documents.png", "markdown.png", "Formatted", "markdown-source.png", "Source"),
-    ("hero.svg", "images", "3D & Visuals", "hero.svg", "SVG Vector",
-     "Inspect rendered SVG artwork, select individual layers, toggle Checkerboard transparency or view highlighted XML.",
-     "images.png", "hero-image.png", "Image", "hero-source.png", "Source"),
-    ("scratchpad.py", "code", "Code & Data", "scratchpad.py", "Python Code",
+     "documents.png", [
+         ("Preview", "demo-distance.png"),
+         ("Source", "demo-distance-alt.png"),
+     ], True),
+    ("scratchpad.py", "code", "Git & Code", "scratchpad.py", "Python EditInline",
      "Jump through functions in the symbol outline or switch straight into Edit Inline with Ctrl+S saving.",
-     "code.png", "python.png", "Formatted", "inline.png", "Edit Inline"),
-    ("complete.oga", "media", "Audio & Media", "complete.oga", "OGG FLAC MP3 WAV",
+     "code.png", [
+         ("Formatted", "python.png"),
+         ("Edit Inline", "inline.png"),
+     ], True),
+    ("complete.oga", "media", "Audio & Video", "complete.oga", "OGG FLAC WAV",
      "Compare audio playback controls and seekable waveform against an FFmpeg frequency spectrogram.",
-     "media.png", "spectrum.png", "Spectrogram", "audio.png", "Play"),
-    ("quickview.png", "images", "3D & Visuals", "quickview.png", "PNG WebP AVIF",
+     "media.png", [
+         ("Spectrogram", "spectrum.png"),
+         ("Play", "audio.png"),
+     ], True),
+    ("quickview.png", "images", "Images & 3D", "quickview.png", "PNG Alpha Palette",
      "Inspect image dimensions, alpha channel transparency, proportional colour palette swatches and zoom controls.",
-     "images.png", "owl.png", "Image", None, None),
-    ("metadata.json", "code", "Code & Data", "metadata.json", "JSON TOML",
+     "images.png", [
+         ("Image", "owl.png"),
+     ], False),
+    ("metadata.json", "code", "Data & Logs", "metadata.json", "JSON TOML",
      "Expand nested JSON objects into a typed tree, search keys, copy JSON paths or pinpoint syntax errors.",
-     "code.png", "json.png", "Tree", None, None),
-    ("pdf", "documents", "Docs & Cards", "pigz.pdf", "PDF AI",
+     "code.png", [
+         ("Tree", "json.png"),
+     ], False),
+    ("pdf", "documents", "Docs & Cards", "pigz.pdf", "PDF AI OCR",
      "Scroll multi-page PDF manuals with bookmarks, Page Grid, text extraction and optional Tesseract OCR.",
-     "documents.png", "pdf.png", "Pages", None, None),
-    ("gupload", "folders", "Folders & Maps", "QuickView Folder", "Folder Git Repo",
-     "Explore a project tree with recursive folder totals, 12-week activity grid, Kind/Age/Type filters and Git actions.",
-     "folders.png", "folder-tree.png", "Tree", None, None),
+     "documents.png", [
+         ("Pages", "pdf.png"),
+     ], False),
 ]
 
+TOTAL_SAMPLES = len(SAMPLES)
+TOTAL_VIEWS = sum(len(s[7]) for s in SAMPLES)
+MULTI_VIEW_COUNT = sum(1 for s in SAMPLES if len(s[7]) >= 2)
+
 FORMAT_GROUPS = [
-    ("Folders, Archives & Disk Images", [
-        ("Folder & Git Repository", "Grid, List, Tree, Treemap, Sunburst (Radial/Linear), Filmstrip, Repository", "Recursive folder size & item totals, Kind/Age/Type sidebar filters, 12-week activity grid, SHA-256 duplicate finder, Copy Tree, Export Listing (CSV/MD), Git status/blame/history/branches/actions."),
+    ("Folders, Git Repositories & Archives", [
+        ("Folder & Git Repository", "Overview, Changes, Blame, History, Worktrees, Dependencies · Grid, List, Tree, Treemap, Sunburst (Radial/Linear), Filmstrip", "Project stats, live working-tree diffs, commit graph, parsed pyproject/package dependencies, recursive folder totals, Kind/Age (12-week grid)/Type filters, SHA-256 duplicate finder, Copy Tree & Export Listing."),
         (".zip .rar .7z .tar .tgz .tbz .txz .gz .bz2 .xz", "Tree, Flat List", "Built-in ZIP/TAR readers, expansion-ratio warnings, top-5 largest files, Enter to preview members privately, Backspace to return."),
         (".jar .war .apk .aab .ipa", "Tree, Flat List", "Browse package entries and preview bundled resources safely."),
         (".iso .dmg .img .vhd .vhdx .vdi .vmdk .qcow2", "Tree, Flat List", "Browse disk image contents without mounting when archive tools are installed."),
         (".deb .rpm .AppImage .flatpak .app", "Package Details / Contents", "Inspect package metadata, Type 2 AppImage icons/contents (unsquashfs) and Apple .app bundles."),
     ]),
-    ("Code, Notes & Web Pages", [
-        (".md .markdown .textpack .textbundle .canvas .mermaid", "Formatted, Source, Outline, Graph", "Tables, alerts, task lists, local images, Rich Notes wikilinks/backlinks/callouts, Obsidian Canvas & optional Mermaid/KaTeX."),
+    ("Code, Git History, Notes & Web Pages", [
+        (".py .js .ts .rs .go .sh .bash .c .cpp .java .kt .sql .rb .php .lua …", "Formatted, Structure, Changes (Diff / Blame / History), Edit Inline", "Pygments or Shiki (VS Code themes), light-theme auto-switch, symbol Structure tree, Longest Symbols bars, 80/120 line gauge, Code/Comments/Blank bar, Run Script & Ctrl+S inline editing."),
+        (".md .markdown .textpack .textbundle .canvas .mermaid", "Formatted, Outline, Source, Graph", "Tables, GitHub alerts, checklists, local images, collapsible heading Outline, Longest Sections bars, Obsidian Canvas & optional Mermaid/KaTeX."),
+        (".gitignore .env .ini .cfg .toml .xml .desktop .service", "Formatted, Changes / Masked / Revealed / Source", "Git Ignore pattern breakdown & Blame/History; masked .env secret tables with Search Keys, Groups bars and single-key Reveal toggle."),
+        (".log", "All / Errors / Warnings / Info / Debug", "32-bin colour-coded Log Density bar, clickable severity filter pills, byte-range paging and Next/Previous Error jump."),
         (".html .htm", "Rendered, Source", "Qt WebEngine render with JavaScript & plugins disabled and network blocked, sharing the standard header, tabs & sidebar."),
-        (".py .js .ts .rs .go .sh .bash .c .cpp .java .kt .sql .rb .php .lua …", "Formatted, Source, Structure, Edit Inline", "Pygments or Shiki (VS Code themes), light-theme auto-switch, symbol outline, code/comment/blank bars, Minimap, Format Code, Run Script."),
-        (".diff .patch", "Changes, Source", "Side-by-side unified diff with synced line numbers and red/green row tints in both light and dark themes (up to 1,000 rows)."),
-        (".rst .tex .crash .ips", "Preview / Details, Source", "Safe Docutils RST, pylatexenc LaTeX math reading without running TeX, and Apple crash report thread frames."),
-        (".log .env .ini .cfg .toml .xml .desktop .service", "Structured / Highlighted / Source", "Log severity filters & density bars, masked .env secret tables with copy actions, configuration outlines."),
+        (".diff .patch .rst .tex .crash .ips", "Changes / Preview / Details, Source", "Side-by-side unified diff with red/green row tints in light & dark themes, Docutils RST, LaTeX math and Apple IPS crash threads."),
     ]),
-    ("Tables, Databases & Structured Data", [
-        (".csv .tsv .tab .psv", "Table, Source", "Column type chips, ranges, frequent values, inline histograms & sparklines, row filtering, JSON export."),
-        (".sqlite .sqlite3 .db .db3 .parquet", "Data (Rows on Page), Schema", "Read-only SQLite snapshot (up to 64 MiB, 200 tables, paginated 100 rows on page) with indexes & foreign keys; Parquet via DuckDB."),
+    ("Tables, Charts & Databases", [
+        (".csv .tsv .tab .psv", "Table, Chart (Bars / Area / Line / Heatmap / Histogram / Box Plot / Scatter), Source", "Column type chips, min/max ranges, inline distribution histograms & sparklines, interactive multi-style column charts, row filtering & JSON export."),
+        (".sqlite .sqlite3 .db .db3 .parquet", "Data (100 rows/page), Schema, Relationships (Foreign Keys)", "Read-only SQLite snapshot (up to 64 MiB, 200 tables) with Index Coverage bar, table switcher, Primary/Foreign Key badges and visual Foreign Key Relationships graph."),
         (".json .json5 .jsonc .jsonl .ndjson .yaml .yml .plist", "Tree, Source, Compose", "Typed JSON/JSON5/JSONL/TOML/plist tree navigation, copy field paths, Docker Compose service summaries."),
         (".ipynb", "Notebook", "Shaded code cells, Markdown headings and saved outputs without executing code or loading remote embeds."),
         (".gpx .kml .kmz .tcx .geojson", "Route / Map, Details, Source", "Offline route drawing with waypoints, linked elevation slider, ascent/descent profile and GeoJSON geometry tree."),
@@ -151,22 +319,22 @@ FORMAT_GROUPS = [
         (".xlsx .xlsm .ods .xls .xlsb", "Table, Formatted, Formulas, Charts", "Multi-sheet tabs, sparse cell preservation, formulas & chart ranges with GridCraft/LibreOffice."),
         (".pptx .ppsx .ppt .odp", "Slides, Grid, Notes", "Slide thumbnails, full-size deck reading and speaker notes."),
         (".epub .fb2 .mobi .azw3 .cbz .cbr .djvu .ps .eps", "Book / Comic Pages, Chapters", "Paginated reading with chapter sidebar, file sidebar, search and reading themes."),
-        (".eml .mbox .ics .vcf .vcard", "Message / Event / Contact, Source", "Type-specific sidebar hero cards (dated tile for events, round initials for people) with one-click copy & mailto actions."),
+        (".eml .mbox .ics .vcf .vcard", "Message / Event / Contact, Headers, Source", "Type-specific sidebar hero cards (dated tile for events, round initials for contacts) with Copy Email / Write Email / Copy Location actions."),
     ]),
-    ("Images, 3D, Fonts & Creative Projects", [
-        (".png .jpg .webp .avif .gif .ico .tif .bmp .qoi", "Image, Histogram, EXIF, Channels", "Zoom, pixel sampler, proportional palette swatches, Checkerboard toggle, largest .ico frame, rotate/flip/crop/adjust/Export As."),
-        (".svg", "Image, Layers, Source", "Interactive multi-layer selection (Ctrl/Shift-click), copy selected artwork, export PNG or inspect highlighted XML."),
+    ("Images, Vector Layers, 3D & Comparisons", [
+        (".png .jpg .webp .avif .gif .ico .tif .bmp .qoi", "Image, Histogram, EXIF, Channels", "Zoom, Checkerboard, Print Size (300/240/150 PPI Metric/Imperial), HEX/RGB/HSL Palette + Pick eyedropper, RGB+Luma Histogram, EXIF camera data & RGBA Channels."),
+        (".svg", "Image, Layers, Source", "Interactive multi-layer element tree (Fill/Stroke/Opacity), Copy Layer, Copy Artwork, Export Layers, Copy ViewBox & highlighted XML."),
+        ("Compare Two Selections", "Split, Slider, Overlay, Difference", "Select two images, text/JSON files, PDFs, media clips or folders and press Space to inspect differences inline."),
         (".arw .cr2 .cr3 .dng .nef .orf .raf .rw2 .x3f", "Developed / Embedded, EXIF", "Compare RAW photo renderings against embedded camera previews."),
         (".psd .psb .kra .ora .sketch .procreate .dwf .dwg", "Composite / Package Details", "Flattened artwork, Sketch page/layer counts, Procreate layer opacity records, DWF sheets & optional ArtCraft readers."),
-        (".glb .gltf .obj .stl .fbx .3mf", "Interactive 3D Mesh", "Drag to rotate, scroll to zoom, toggle Wireframe / Materials & studio lighting (up to 4,000 triangles via Assimp)."),
+        (".glb .gltf .obj .stl .fbx .3mf", "Interactive 3D Mesh (Shaded / Wireframe)", "Drag to rotate, scroll to zoom, toggle Wireframe / Materials & studio lighting (up to 4,000 triangles via Assimp)."),
         (".otf .ttf .ttc .woff .woff2 .gpl .pal .ggr", "Specimen, Characters, Axes", "Custom sample text, glyph counts, Fontconfig languages, live variable font axis sliders, GIMP/JASC palettes."),
-        (".blend .fcstd .xcf .kdenlive .kicad_pcb .drawio .musicxml .aup3", "Preview & Project Details", "Thumbnails, schematics, diagrams, MusicXML pitches and Audacity project levels."),
     ]),
-    ("Audio, Video, Certificates & Binaries", [
-        (".mp4 .mkv .webm .mov .avi .m4v", "Play, Streams, Storyboard, Transcript", "Timeline frame hover, stream/subtitle picker, chapter jump, frame step, HDR details, Save Frame & 1–15s GIF export."),
-        (".flac .mp3 .ogg .oga .wav .opus .aac .m4a", "Play, Streams, Spectrogram, Lyrics", "Seekable waveform (with quiet-track fill & cover fallback icon), FFmpeg spectrogram, timed lyrics, loop/speed/mute."),
+    ("Video, Audio, Subtitles & Binaries", [
+        (".mp4 .mkv .webm .mov .avi .m4v", "Play, Streams (Loudness & Scenes), Storyboard (3×3), Transcript", "Frame stepping, seek bar, loop/speed/mute, Artwork selector, LUFS Loudness & Scene cut detection, 3×3 Storyboard grid, Save Frame & 1–15s GIF export."),
+        (".flac .mp3 .ogg .oga .wav .opus .aac .m4a", "Play (Waveform & Cue Points), Streams (Loudness), Spectrogram, Edit Tags", "Seekable waveform with temporary Cue Points & Clip scissor, live LUFS Loudness & True Peak, log-scale Spectrogram and Edit Tags modal dialog."),
         (".srt .vtt .ass .ssa", "Formatted, Source", "Scrubbable cue timeline for up to 5,000 subtitle entries alongside raw timing markup."),
-        (".crt .cer .der .pem · ELF / .bin Executables", "Overview, Hex, Dependencies", "X.509 issuer/expiry; binary Overview with icon, permissions, ELF architecture, SHA-256, readelf dependencies & guarded Run Program."),
+        ("ELF Executables & Non-Executable Binaries", "Overview, Hex, Text, Byte Sample", "Executables show permissions, ELF arch & guarded Run Program; raw binaries add a 0–255 Byte Sample frequency histogram, ASCII vs Other bar & extracted Text."),
     ]),
 ]
 
@@ -203,20 +371,17 @@ SANDBOX_STEPS = [
 ]
 
 CHANGELOG_SECTIONS = [
+    ("Multi-View Depth & Interactions", [
+        "Git Repository views (Overview, Changes + inline Diff, Commit History, Worktrees, Dependencies) plus file-level Changes / Blame / History on tracked code and .gitignore files.",
+        "CSV Column Charts (Bars, Area, Line, Heatmap, Histogram, Box Plot, Scatter), SQLite Foreign Key Relationships graphs & Index Coverage, and 32-bin Log Density bars with Errors/Warnings filters.",
+        "Video 3×3 Storyboards, Artwork selector, LUFS Loudness & Scene cut detection; Audio Cue Points + Clip, live Loudness, log-scale Spectrogram and Edit Tags modal dialog.",
+        "SVG interactive Layers tree, Image Histogram / EXIF / Channels / Print Size / HEX-RGB-HSL Palette, Binary 0–255 Byte Sample histograms, and Compare Two Selections (Split / Slider / Overlay / Difference).",
+    ]),
     ("UI & Accessibility Polish", [
         "Tab leaves tables in one press and moves top-to-bottom across every control with clear focus outlines.",
         "Light themes automatically switch default syntax styles, tint patch diffs red/green, brighten chart greys, make log-level buttons readable, and align Follow System with your desktop accent.",
         "Narrow windows give space to the preview first and let the sidebar button swap between preview and sidebar.",
-        "Rendered HTML, books, text-only slides and GIFs now share the standard header, tabs and sidebar; .ico files decode their largest frame.",
-        "Damaged, empty and missing files clearly explain the issue and hide actions that cannot work.",
-        "Audio without embedded cover art shows a music symbol above its title and quiet recordings fill the waveform.",
-    ]),
-    ("Previews, Sidebar Visuals & Actions", [
-        "Unified folder Contents sidebar with Kind, Age (12-week activity grid) and Type tabs plus Radial & Linear Sunburst layouts.",
-        "Header preview action bar left of the icon+name view switch, with Checkerboard toggle, Run Script, guarded Run Program (including .bin), and Button Labels setting.",
-        "Type-specific sidebar hero cards for calendar events (.ics), contacts (.vcf), email (.eml), patches, GPX routes, .env secrets and subtitles.",
-        "Sidebar visuals: code/comment/blank bars, column type chips & histograms for CSV, proportional image palette swatches, and paginated Rows on Page labels for SQLite.",
-        "Folder tools: Copy Tree, Export Listing (CSV/Markdown), Tree Options, Select by Rule and SHA-256 duplicate finder.",
+        "Rendered HTML, books, text-only slides and GIFs share the standard header, tabs and sidebar; .ico files decode their largest frame; damaged files hide unavailable actions.",
     ]),
     ("Runtime, Packaging & Reliability", [
         "bin/quickview automatically rebuilds .venv (with flock & desktop notification) if a system cleaner removes it.",
@@ -231,25 +396,28 @@ def esc(text):
     return html.escape(str(text), quote=True)
 
 
-def build_samples_html(prefix="../resources/"):
-    chunks = []
-    for (key, cat, cat_label, name, types, note, icon, right_img, right_alt, left_img, left_alt) in SAMPLES:
-        attrs = (
-            f'data-key="{esc(key)}" data-cat="{esc(cat)}" data-cat-label="{esc(cat_label)}" '
-            f'data-name="{esc(name)}" data-types="{esc(types)}" data-note="{esc(note)}" '
-            f'data-icon="{prefix}icons/peek/{esc(icon)}" '
-            f'data-right-body="{prefix}documentation/screenshots/body/{esc(right_img)}" '
-            f'data-right-full="{prefix}documentation/screenshots/{esc(right_img)}" '
-            f'data-right-alt="{esc(right_alt)}"'
-        )
-        if left_img:
-            attrs += (
-                f' data-left-body="{prefix}documentation/screenshots/body/{esc(left_img)}"'
-                f' data-left-full="{prefix}documentation/screenshots/{esc(left_img)}"'
-                f' data-left-alt="{esc(left_alt)}"'
-            )
-        chunks.append(f"  <div {attrs}></div>")
-    return "\n".join(chunks)
+def samples_json(prefix="../resources/"):
+    data = []
+    for (key, cat, cat_label, name, types, note, icon, views, default_split) in SAMPLES:
+        data.append({
+            "key": key,
+            "cat": cat,
+            "catLabel": cat_label,
+            "name": name,
+            "types": types,
+            "note": note,
+            "icon": f"{prefix}icons/peek/{icon}",
+            "defaultSplit": default_split,
+            "views": [
+                {
+                    "label": v_label,
+                    "body": f"{prefix}documentation/screenshots/body/{v_file}",
+                    "full": f"{prefix}documentation/screenshots/{v_file}",
+                }
+                for v_label, v_file in views
+            ],
+        })
+    return json.dumps(data).replace("</", "<\\/")
 
 
 def build_format_cards_html(mode="editorial"):
@@ -306,7 +474,7 @@ def build_shortcuts_html():
 
 
 def build_linjal():
-    samples_html = build_samples_html("../resources/")
+    data_json = samples_json("../resources/")
     formats_html = build_format_cards_html("linjal")
     changelog_html = build_changelog_html()
     shortcuts_html = build_shortcuts_html()
@@ -329,7 +497,7 @@ def build_linjal():
 <title>Quick View — Linux File Preview Workbench</title>
 <meta name="theme-color" content="#18181a">
 <meta name="color-scheme" content="dark">
-<meta name="description" content="Quick View for Linux — 36 live sandboxed file previews, 28 before/after view comparisons, full format encyclopedia, file manager shortcuts, sandboxing and installation.">
+<meta name="description" content="Quick View for Linux — {TOTAL_SAMPLES} sandboxed file samples across {TOTAL_VIEWS} real interactive views (Git, SQLite, CSV charts, Logs, Video Storyboards, Audio Cue Points & Loudness, SVG Layers, Photo EXIF/Histogram, Binary Byte Samples and more).">
 <link rel="icon" href="../resources/icons/quickview.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -448,10 +616,10 @@ kbd {{
   display: inline-flex; align-items: center; gap: 8px;
   padding: 0 10px; height: 24px; border-radius: var(--radius-sm);
   background: var(--surface-sunken); border: 1px solid var(--border);
-  font-size: 12px; color: var(--text); max-width: 340px;
+  font-size: 12px; color: var(--text); max-width: 360px;
 }}
 .doc-title__name {{ font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-.doc-title__mode {{ font-family: var(--font-mono); font-size: 11px; color: var(--brand); }}
+.doc-title__mode {{ font-family: var(--font-mono); font-size: 11px; color: var(--brand); white-space: nowrap; }}
 
 /* Middle Workspace */
 .workspace {{
@@ -474,7 +642,7 @@ kbd {{
 .rail-btn[aria-pressed="true"] {{ background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); }}
 .rail-sep {{ width: 22px; height: 1px; background: var(--border); margin: 3px 0; }}
 
-/* Center Stage — directly displays the preview content (no fake window-inside-window chrome!) */
+/* Center Stage — directly displays the preview content */
 .canvas-wrap {{
   position: relative; display: flex; flex-direction: column;
   min-width: 0; min-height: 0;
@@ -485,25 +653,33 @@ kbd {{
 }}
 .stage-toolbar {{
   display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  min-height: 30px; padding: 0 10px;
-  background: rgba(33, 33, 35, 0.9); border-bottom: 1px solid var(--border);
-  font-size: 11px; color: var(--text-muted); flex: none;
+  min-height: 32px; padding: 3px 10px;
+  background: rgba(33, 33, 35, 0.94); border-bottom: 1px solid var(--border);
+  font-size: 11px; color: var(--text-muted); flex: none; flex-wrap: wrap;
 }}
 .stage-toolbar__left, .stage-toolbar__right {{ display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }}
 .seg {{
-  display: inline-flex; align-items: center;
+  display: inline-flex; align-items: center; flex-wrap: wrap;
   background: var(--surface-sunken); border: 1px solid var(--border);
-  border-radius: var(--radius-sm); padding: 1px;
+  border-radius: var(--radius-sm); padding: 1px; gap: 1px;
 }}
 .seg button {{
-  height: 20px; padding: 0 8px; border: 0; border-radius: 3px;
+  height: 21px; padding: 0 8px; border: 0; border-radius: 3px;
   background: transparent; color: var(--text-muted); font-size: 11px; font-weight: 500;
   transition: background var(--dur-fast) ease, color var(--dur-fast) ease;
 }}
 .seg button:hover {{ color: var(--text); }}
 .seg button[aria-pressed="true"] {{ background: var(--control-on); color: var(--text); }}
+.seg--views button[aria-pressed="true"] {{ background: var(--brand-soft); color: var(--brand); box-shadow: inset 0 0 0 1px var(--brand-line); }}
+.split-toggle {{
+  height: 23px; padding: 0 9px; border-radius: var(--radius-sm);
+  background: var(--surface-sunken); border: 1px solid var(--border-strong);
+  color: var(--text-muted-lit); font-size: 11px; font-weight: 600;
+}}
+.split-toggle:hover {{ color: var(--text); border-color: var(--control-line); }}
+.split-toggle[aria-pressed="true"] {{ background: var(--brand); color: #0e0e0f; border-color: var(--brand); }}
 .chip {{
-  display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px;
+  display: inline-flex; align-items: center; gap: 5px; height: 21px; padding: 0 7px;
   border-radius: var(--radius-xs); background: var(--surface-sunken); border: 1px solid var(--border);
   font-family: var(--font-mono); font-size: 10px; color: var(--text-muted-lit);
 }}
@@ -525,17 +701,13 @@ kbd {{
 .pane img {{
   display: block; width: auto; height: auto;
   max-width: 100%;
-  max-height: calc(100dvh - var(--row-h) - var(--dock-h) - var(--status-h) - 58px);
+  max-height: calc(100dvh - var(--row-h) - var(--dock-h) - var(--status-h) - 64px);
   object-fit: contain; pointer-events: none; user-select: none;
 }}
 .pane img + img {{
   position: absolute; inset: 0; width: 100%; height: 100%;
   clip-path: inset(0 calc(100% - var(--split, 38%)) 0 0);
 }}
-.pane.mode-a img + img {{ clip-path: inset(0 0 0 0); }}
-.pane.mode-b img + img {{ clip-path: inset(0 100% 0 0); }}
-.pane.mode-a .grip, .pane.mode-b .grip,
-.pane.mode-a input[type="range"], .pane.mode-b input[type="range"] {{ display: none; }}
 .pane input[type="range"] {{
   appearance: none; position: absolute; inset: 0; margin: 0;
   width: 100%; height: 100%; background: transparent; cursor: ew-resize; touch-action: pan-y;
@@ -569,7 +741,7 @@ kbd {{
 #closed strong {{ font-size: 14px; color: var(--text); }}
 #closed p {{ margin: 0; font-size: 12px; color: var(--text-muted); }}
 
-/* Grid Mode (All 36 captures) */
+/* Grid Mode (All samples) */
 .grid-board {{
   flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 14px;
   display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
@@ -586,7 +758,7 @@ kbd {{
 .grid-tile__img img {{ width: 100%; height: 100%; object-fit: cover; object-position: top left; }}
 .grid-tile__foot {{ display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 6px 8px; font-size: 11px; }}
 .grid-tile__name {{ font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-.grid-tile__tag {{ font-family: var(--font-mono); font-size: 10px; color: var(--brand); }}
+.grid-tile__tag {{ font-family: var(--font-mono); font-size: 10px; color: var(--brand); flex: none; }}
 
 /* In-Workbench Full Documentation Views (NO GitHub redirects!) */
 .doc-view {{
@@ -620,8 +792,8 @@ kbd {{
 }}
 .doc-table th {{ font-size: 11px; color: var(--text-muted); background: var(--surface-sunken); font-weight: 600; }}
 .doc-table tr:last-child td {{ border-bottom: 0; }}
-.fmt-ext {{ font-family: var(--font-mono); font-size: 11px; color: var(--text); width: 28%; }}
-.fmt-views {{ font-size: 11px; color: var(--brand); font-weight: 500; width: 24%; }}
+.fmt-ext {{ font-family: var(--font-mono); font-size: 11px; color: var(--text); width: 26%; }}
+.fmt-views {{ font-size: 11px; color: var(--brand); font-weight: 500; width: 26%; }}
 .fmt-desc {{ font-size: 12px; color: var(--text-muted-lit); }}
 
 .doc-grid {{ display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }}
@@ -678,7 +850,7 @@ kbd {{
 .prop-sec summary::after {{ content: '▾'; font-size: 10px; color: var(--text-faint); }}
 .prop-sec:not([open]) summary::after {{ transform: rotate(-90deg); }}
 .prop-sec__content {{ padding: 2px 10px 10px; display: grid; gap: 6px; }}
-.prop-row {{ display: grid; grid-template-columns: 78px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 24px; }}
+.prop-row {{ display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 24px; }}
 .prop-label {{ font-size: 11px; color: var(--text-muted); }}
 .prop-val {{
   font-size: 12px; color: var(--text); background: var(--surface-sunken);
@@ -687,6 +859,14 @@ kbd {{
 }}
 .prop-val--mono {{ font-family: var(--font-mono); font-size: 11px; }}
 .prop-note {{ margin: 0; font-size: 12px; line-height: 1.45; color: var(--text-muted-lit); }}
+.view-pills {{ display: flex; flex-wrap: wrap; gap: 4px; }}
+.view-pill {{
+  height: 23px; padding: 0 8px; border-radius: var(--radius-xs);
+  background: var(--surface-sunken); border: 1px solid var(--border);
+  color: var(--text-muted-lit); font-size: 11px; font-weight: 500;
+}}
+.view-pill:hover {{ border-color: var(--control-line); color: var(--text); }}
+.view-pill[aria-pressed="true"] {{ background: var(--brand-soft); border-color: var(--brand-line); color: var(--brand); font-weight: 600; }}
 .tag-list {{ display: flex; flex-wrap: wrap; gap: 4px; }}
 .tag {{
   padding: 2px 6px; border-radius: var(--radius-xs);
@@ -777,14 +957,19 @@ kbd {{
   overflow-x: auto; overflow-y: hidden; scrollbar-color: var(--control-on) var(--surface);
 }}
 .thumb {{
-  flex: none; width: 152px; display: flex; flex-direction: column; padding: 0;
+  flex: none; width: 156px; display: flex; flex-direction: column; padding: 0;
   border-radius: var(--radius-sm); background: var(--surface-sunken); border: 1px solid var(--border);
   overflow: hidden; text-align: left;
 }}
 .thumb:hover {{ border-color: var(--control-line); }}
 .thumb[aria-pressed="true"] {{ border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand-line); }}
-.thumb__img {{ height: 86px; background: #141416; overflow: hidden; }}
+.thumb__img {{ height: 86px; background: #141416; overflow: hidden; position: relative; }}
 .thumb__img img {{ width: 100%; height: 100%; object-fit: cover; object-position: top left; }}
+.thumb__count {{
+  position: absolute; top: 4px; right: 4px; padding: 1px 5px; border-radius: var(--radius-xs);
+  background: rgba(14, 14, 16, 0.85); border: 1px solid var(--brand-line);
+  color: var(--brand); font-family: var(--font-mono); font-size: 9px; font-weight: 600;
+}}
 .thumb__bar {{ display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 7px; background: var(--surface); font-size: 11px; }}
 .thumb__name {{ color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
 .thumb[aria-pressed="true"] .thumb__name {{ color: var(--brand); font-weight: 600; }}
@@ -808,9 +993,7 @@ kbd {{
 }}
 .statusbar__left, .statusbar__right {{ display: flex; align-items: center; gap: 10px; white-space: nowrap; overflow: hidden; }}
 .status-dot {{ display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--success); margin-right: 4px; }}
-.status-btn {{
-  border: 0; background: transparent; padding: 0; font-size: 11px; color: var(--text-muted-lit);
-}}
+.status-btn {{ border: 0; background: transparent; padding: 0; font-size: 11px; color: var(--text-muted-lit); }}
 .status-btn:hover {{ color: var(--brand); }}
 
 @media (max-width: 980px) {{
@@ -819,7 +1002,7 @@ kbd {{
   .topbar__left {{ flex-wrap: wrap; }}
   .topbar__center, .topbar__left [data-hide-mobile], .dock__hint {{ display: none; }}
   .workspace {{ display: flex; flex-direction: column; overflow: visible; }}
-  .stage-toolbar {{ height: auto; min-height: 30px; padding: 5px 10px; flex-wrap: wrap; }}
+  .stage-toolbar {{ height: auto; min-height: 30px; padding: 5px 10px; }}
   .stage-toolbar__right {{ display: none; }}
   .rail {{ flex-direction: row; width: 100%; padding: 4px 8px; border-right: 0; border-bottom: 1px solid var(--border); overflow-x: auto; }}
   .rail__group {{ flex-direction: row; }}
@@ -857,7 +1040,7 @@ kbd {{
       </button>
       <span class="vsep" aria-hidden="true"></span>
       <button type="button" class="tb-btn is-active" data-view="preview" aria-pressed="true">Preview</button>
-      <button type="button" class="tb-btn" data-view="grid" aria-pressed="false">All 36</button>
+      <button type="button" class="tb-btn" data-view="grid" aria-pressed="false">All {TOTAL_SAMPLES}</button>
       <button type="button" class="tb-btn" data-view="formats" aria-pressed="false">Formats</button>
       <button type="button" class="tb-btn" data-view="features" aria-pressed="false" data-hide-mobile="1">Features</button>
       <button type="button" class="tb-btn" data-view="sandbox" aria-pressed="false" data-hide-mobile="1">Sandboxing</button>
@@ -867,8 +1050,8 @@ kbd {{
 
     <div class="topbar__center">
       <div class="doc-title" aria-live="polite">
-        <span class="doc-title__name" id="topFileName">Ridge.gpx</span>
-        <span class="doc-title__mode" id="topFileMode">Route / Details</span>
+        <span class="doc-title__name" id="topFileName">TrailKit (Git Repo)</span>
+        <span class="doc-title__mode" id="topFileMode">Overview</span>
       </div>
     </div>
 
@@ -885,7 +1068,7 @@ kbd {{
         <button type="button" class="rail-btn" data-view="preview" aria-pressed="true" title="Preview canvas">
           <svg class="ico" viewBox="0 0 24 24"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
-        <button type="button" class="rail-btn" data-view="grid" aria-pressed="false" title="All 36 samples grid">
+        <button type="button" class="rail-btn" data-view="grid" aria-pressed="false" title="All {TOTAL_SAMPLES} samples grid">
           <svg class="ico" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
         </button>
         <div class="rail-sep" aria-hidden="true"></div>
@@ -916,43 +1099,40 @@ kbd {{
     </aside>
 
     <main class="canvas-wrap">
-      <!-- Stage Toolbar (visible on Preview view) -->
+      <!-- Stage Toolbar (multi-view tabs + Split Compare + Framing toggle) -->
       <div class="stage-toolbar" id="stageToolbar">
         <div class="stage-toolbar__left">
-          <div class="seg" role="group" aria-label="Comparison view mode" id="compareSeg">
-            <button type="button" data-compare="split" aria-pressed="true">Split</button>
-            <button type="button" data-compare="a" aria-pressed="false" id="segA">Details</button>
-            <button type="button" data-compare="b" aria-pressed="false" id="segB">Route</button>
-          </div>
+          <div class="seg seg--views" role="group" aria-label="Sample views" id="viewTabs"></div>
+          <button type="button" class="split-toggle" id="splitToggle" aria-pressed="false" title="Compare two views side-by-side">Split Compare</button>
           <div class="seg" role="group" aria-label="Capture framing" id="frameSeg">
             <button type="button" data-framing="body" aria-pressed="true" title="Show pure preview content directly">Preview Content</button>
-            <button type="button" data-framing="full" aria-pressed="false" title="Show full Qt desktop window">Full Window</button>
+            <button type="button" data-framing="full" aria-pressed="false" title="Include Quick View sidebar and header">With Sidebar</button>
           </div>
-          <span class="chip chip--brand" id="stageCat">Folders &amp; Maps</span>
         </div>
         <div class="stage-toolbar__right">
-          <span class="chip" id="stageSplit">38% / 62%</span>
-          <span class="chip" id="stageIndex">01 / 36</span>
+          <span class="chip chip--brand" id="stageCat">Git &amp; Code</span>
+          <span class="chip" id="stageSplit">4 views</span>
+          <span class="chip" id="stageIndex">01 / {TOTAL_SAMPLES}</span>
         </div>
       </div>
 
-      <!-- VIEW 1: DIRECT PREVIEW CANVAS (pure content, zero nested window!) -->
+      <!-- VIEW 1: DIRECT PREVIEW CANVAS -->
       <div class="artboard-area" id="artboardArea">
         <div class="pane" id="pane">
           <div id="photos"></div>
-          <input type="range" id="paneRange" min="0" max="100" value="38" aria-label="Compare views">
+          <input type="range" id="paneRange" min="0" max="100" value="40" aria-label="Compare views">
           <span class="grip" id="grip" aria-hidden="true"></span>
         </div>
         <div id="closed" hidden>
           <img src="../resources/icons/quickview.png" alt="">
-          <strong id="closedName">Ridge.gpx</strong>
+          <strong id="closedName">TrailKit (Git Repo)</strong>
           <p>Preview hidden. Press <kbd>Space</kbd> or click Space in the top bar to reopen.</p>
           <button type="button" class="act-btn act-btn--primary" id="reopenBtn">Open Preview</button>
         </div>
       </div>
 
-      <!-- VIEW 2: ALL 36 SAMPLES GRID -->
-      <div class="grid-board" id="view-grid" hidden aria-label="All 36 sample previews"></div>
+      <!-- VIEW 2: ALL SAMPLES GRID -->
+      <div class="grid-board" id="view-grid" hidden aria-label="All {TOTAL_SAMPLES} sample previews"></div>
 
       <!-- VIEW 3: SEARCHABLE FORMAT ENCYCLOPEDIA -->
       <div class="doc-view" id="view-formats" hidden>
@@ -960,11 +1140,11 @@ kbd {{
           <div class="doc-head">
             <div>
               <h1>Supported Formats &amp; Views</h1>
-              <p>Complete format reference for Quick View on Linux. Filter by extension, viewer mode or capability — everything runs locally.</p>
+              <p>Complete format reference for Quick View on Linux — covering Git repositories, code blame/structure, databases, charts, logs, video storyboards, audio cue points/loudness/tags, SVG layers, EXIF/histograms, 3D and binaries.</p>
             </div>
             <div class="doc-search">
               <svg class="ico ico--sm" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-              <input type="search" id="fmtSearch" placeholder="Filter extensions (.sqlite, .glb, .ics…)" aria-label="Filter formats">
+              <input type="search" id="fmtSearch" placeholder="Filter extensions (.sqlite, .mp4, .svg, git…)" aria-label="Filter formats">
             </div>
           </div>
           <div id="fmtContainer">{formats_html}</div>
@@ -976,27 +1156,27 @@ kbd {{
         <div class="doc-inner">
           <div class="doc-head">
             <div>
-              <h1>Features, Editing &amp; Shortcuts</h1>
-              <p>Header preview actions, sidebar visuals, inline editing, two-file comparisons, Scratchpad, KDE Plasma 6 widget and keyboard workflow.</p>
+              <h1>Features, Views &amp; Shortcuts</h1>
+              <p>Multi-tab inspectors, Git blame &amp; history, CSV charts, SQLite foreign key graphs, audio cue points &amp; loudness, video storyboards, inline editing and keyboard workflow.</p>
             </div>
             <button type="button" class="act-btn act-btn--primary" data-view="preview">Back to Preview</button>
           </div>
           <div class="doc-grid">
             <div class="doc-card">
-              <h3>Header Actions &amp; Sidebar Visuals</h3>
-              <p>Preview actions sit in the header beside the icon+name view switch (Checkerboard, Rotate, Adjust, Export, Run Script, guarded Run Program). Sidebars add code/comment/blank bars, CSV column histograms, proportional image palettes, 12-week folder activity grids and type-specific hero cards for events, contacts and mail.</p>
+              <h3>Git, Code &amp; Logs</h3>
+              <p>Preview Git repositories (Overview, Changes + inline diff, Commit History, Worktrees, Dependencies), file-level Changes / Blame / History on tracked files, bash Run Script &amp; Structure trees, and 32-bin Log Density bars with Errors/Warnings filter pills.</p>
             </div>
             <div class="doc-card">
-              <h3>Compare Two Selections</h3>
-              <p>Enable <strong>Compare Selections</strong> in Settings → Engines, select two compatible items and press Space: Split/Slider/Overlay/Difference for images, aligned side-by-side diffs for text/JSON, paired pages for PDFs, waveforms/frames for media, and directory diffs up to 2,000 entries per side.</p>
+              <h3>Databases, CSV Charts &amp; .env</h3>
+              <p>Inspect SQLite Data (100 rows/page), Index Coverage, DDL Schema and visual Foreign Key Relationships graphs. Turn CSV tables into live Bar, Line, Area, Heatmap, Histogram or Box Plot charts, and keep .env secrets masked until revealed one key at a time.</p>
             </div>
             <div class="doc-card">
-              <h3>Inline Editing &amp; Scratchpad</h3>
-              <p>Choose <strong>Edit Inline</strong> on supported text/code files for live syntax colours, Ctrl+S Save and Ctrl+Shift+S Save As. Press <strong>Ctrl+N</strong> or use the optional KDE Plasma 6 panel widget to open Scratchpad — a single auto-saved draft shared between the panel popup and preview window.</p>
+              <h3>Video, Audio, Vector &amp; Photo Tools</h3>
+              <p>Browse 3×3 Video Storyboards, Artwork, Scene Cuts and LUFS Loudness. Drop temporary Cue Points on Audio waveforms, clip segments, inspect Spectrograms or open Edit Tags. Inspect Photo Histograms, EXIF, Channels, Print Size, Palettes and SVG Layers.</p>
             </div>
             <div class="doc-card">
-              <h3>Themes, Accessibility &amp; Settings</h3>
-              <p>Starts on Quick View Dark or adapts live with <strong>Follow System</strong> (including light-theme syntax styles, tinted diffs and desktop accent). Tab escapes tables in one press, every control shows a clear focus outline, and Settings supports Ctrl+F instant search.</p>
+              <h3>Compare Selections, Inline Edit &amp; Scratchpad</h3>
+              <p>Select two items and press Space for Split / Slider / Overlay / Difference image comparisons, side-by-side diffs or folder diffs. Edit code inline with Ctrl+S, or press Ctrl+N / use the KDE Plasma 6 widget for an auto-saved Scratchpad.</p>
             </div>
           </div>
           <section class="doc-group">
@@ -1108,28 +1288,35 @@ kbd {{
     <aside class="inspector" aria-label="Sample inspector">
       <div class="panel-tabs" role="tablist">
         <button type="button" class="panel-tab" role="tab" data-insp-tab="props" aria-selected="true">Inspector</button>
-        <button type="button" class="panel-tab" role="tab" data-insp-tab="files" aria-selected="false">Samples (<span id="inspFileCount">36</span>)</button>
+        <button type="button" class="panel-tab" role="tab" data-insp-tab="files" aria-selected="false">Samples (<span id="inspFileCount">{TOTAL_SAMPLES}</span>)</button>
       </div>
 
       <div class="inspector__body" id="inspProps">
         <details class="prop-sec" open>
           <summary>Selection</summary>
           <div class="prop-sec__content">
-            <div class="prop-row"><span class="prop-label">Sample</span><span class="prop-val prop-val--mono" id="propName">Ridge.gpx</span></div>
-            <div class="prop-row"><span class="prop-label">Group</span><span class="prop-val" id="propCat">Folders &amp; Maps</span></div>
-            <div class="prop-row"><span class="prop-label">Views</span><span class="prop-val" id="propViews">Route · Details</span></div>
+            <div class="prop-row"><span class="prop-label">Sample</span><span class="prop-val prop-val--mono" id="propName">TrailKit (Git Repo)</span></div>
+            <div class="prop-row"><span class="prop-label">Group</span><span class="prop-val" id="propCat">Git &amp; Code</span></div>
+            <div class="prop-row"><span class="prop-label">Active View</span><span class="prop-val prop-val--mono" id="propViews">Overview</span></div>
+          </div>
+        </details>
+
+        <details class="prop-sec" open id="viewsSec">
+          <summary><span>Views &amp; Interactions (<span id="propViewCount">4</span>)</span></summary>
+          <div class="prop-sec__content">
+            <div class="view-pills" id="inspViewPills"></div>
           </div>
         </details>
 
         <details class="prop-sec" open id="compareSec">
-          <summary>Comparison Scrubber</summary>
+          <summary>Split Comparison</summary>
           <div class="prop-sec__content">
             <div class="scrubber-row">
-              <input type="range" id="inspRange" min="0" max="100" value="38" aria-label="Split percentage">
-              <span class="scrubber-pct" id="inspPct">38%</span>
+              <input type="range" id="inspRange" min="0" max="100" value="40" aria-label="Split percentage">
+              <span class="scrubber-pct" id="inspPct">40%</span>
             </div>
             <div class="action-grid">
-              <button type="button" class="act-btn" data-set-split="0">Show Right</button>
+              <button type="button" class="act-btn" id="inspSplitBtn">Enable Split</button>
               <button type="button" class="act-btn" data-set-split="50">50 / 50</button>
             </div>
           </div>
@@ -1166,11 +1353,11 @@ kbd {{
   <section class="dock" aria-label="Sample filmstrip and quick reference">
     <div class="dock__bar">
       <div class="dock__tabs" role="tablist">
-        <button type="button" class="dock__tab" role="tab" data-dock="filmstrip" aria-selected="true">Filmstrip · 36 Samples</button>
+        <button type="button" class="dock__tab" role="tab" data-dock="filmstrip" aria-selected="true">Filmstrip · {TOTAL_SAMPLES} Samples ({TOTAL_VIEWS} Views)</button>
         <button type="button" class="dock__tab" role="tab" data-dock="managers" aria-selected="false">File Managers · 8</button>
         <button type="button" class="dock__tab" role="tab" data-dock="sandbox" aria-selected="false">Sandboxing</button>
       </div>
-      <span class="dock__hint">↑ ↓ Browse · Space Toggle · Drag Scrubber</span>
+      <span class="dock__hint">↑ ↓ Browse · 1-7 Switch View · Space Toggle · Drag Split</span>
     </div>
 
     <div class="dock__panel" id="dock-filmstrip">
@@ -1178,26 +1365,26 @@ kbd {{
         <div class="filmstrip-ctrl">
           <div class="search-box">
             <svg class="ico ico--sm" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            <input type="search" id="filter" placeholder="Filter 36 files or formats…" aria-label="Filter files or formats">
+            <input type="search" id="filter" placeholder="Filter {TOTAL_SAMPLES} files (git, sql, csv, mp4…)" aria-label="Filter files or formats">
           </div>
           <div class="cat-grid" role="group" aria-label="Filter by category">
             <button type="button" class="cat-chip" data-cat="all" aria-pressed="true">All</button>
-            <button type="button" class="cat-chip" data-cat="code" aria-pressed="false">Code &amp; DB</button>
+            <button type="button" class="cat-chip" data-cat="code" aria-pressed="false">Git / Data</button>
+            <button type="button" class="cat-chip" data-cat="media" aria-pressed="false">Video / Audio</button>
+            <button type="button" class="cat-chip" data-cat="images" aria-pressed="false">Images / 3D</button>
             <button type="button" class="cat-chip" data-cat="folders" aria-pressed="false">Folders</button>
-            <button type="button" class="cat-chip" data-cat="images" aria-pressed="false">3D / Img</button>
             <button type="button" class="cat-chip" data-cat="documents" aria-pressed="false">Docs / Cards</button>
-            <button type="button" class="cat-chip" data-cat="media" aria-pressed="false">Media</button>
           </div>
           <div class="filmstrip-meta">
             <span>Visible captures</span>
-            <strong id="count">36 / 36</strong>
+            <strong id="count">{TOTAL_SAMPLES} / {TOTAL_SAMPLES}</strong>
           </div>
         </div>
         <div class="filmstrip-track-wrap">
           <div class="ruler" aria-hidden="true">
             <span class="ruler__mark"><span class="ruler__dot"></span>SAMPLES</span>
-            <span>01</span><span>06</span><span>12</span><span>18</span><span>24</span><span>30</span><span>36</span>
-            <span>28 BEFORE/AFTER COMPARISONS · REAL OFFSCREEN QT CAPTURES</span>
+            <span>01</span><span>08</span><span>16</span><span>24</span><span>32</span><span>{TOTAL_SAMPLES}</span>
+            <span>{TOTAL_VIEWS} REAL OFFSCREEN QT VIEWS · MULTI-TAB &amp; SPLIT COMPARE</span>
           </div>
           <div class="filmstrip-track" id="filmstripTrack" role="listbox" aria-label="Sample files"></div>
         </div>
@@ -1215,8 +1402,8 @@ kbd {{
 
   <footer class="statusbar">
     <div class="statusbar__left">
-      <span><span class="status-dot" aria-hidden="true"></span>Quick View for Linux · Bubblewrap isolated</span>
-      <span id="statusFile">Ridge.gpx</span>
+      <span><span class="status-dot" aria-hidden="true"></span>Quick View for Linux · {TOTAL_VIEWS} live views · Bubblewrap isolated</span>
+      <span id="statusFile">TrailKit (Git Repo)</span>
     </div>
     <div class="statusbar__right">
       <a href="demo.html">Editorial View</a>
@@ -1228,11 +1415,8 @@ kbd {{
   </footer>
 </div>
 
-<div id="samples" hidden>
-{samples_html}
-</div>
-
 <script>
+const SAMPLE_DATA = {data_json};
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 
@@ -1244,15 +1428,19 @@ const search = $('#filter');
 const filmstripTrack = $('#filmstripTrack');
 const fileTree = $('#fileTree');
 const gridBoard = $('#view-grid');
+const viewTabs = $('#viewTabs');
+const inspViewPills = $('#inspViewPills');
+const splitToggle = $('#splitToggle');
 
-const files = Array.from($('#samples').children, (el, index) => {{
-  const d = el.dataset;
+const files = SAMPLE_DATA.map((d, index) => {{
   const num = String(index + 1).padStart(2, '0');
+  const vCount = d.views.length;
+  const badge = vCount > 1 ? `<span class="thumb__count">${{vCount}} views</span>` : '';
   const thumb = document.createElement('button');
   thumb.type = 'button';
   thumb.className = 'thumb';
   thumb.setAttribute('role', 'option');
-  thumb.innerHTML = `<div class="thumb__img"><img loading="lazy" src="${{d.rightBody}}" alt="${{d.name}}"></div>
+  thumb.innerHTML = `<div class="thumb__img"><img loading="lazy" src="${{d.views[0].body}}" alt="${{d.name}}">${{badge}}</div>
     <div class="thumb__bar"><span class="thumb__name">${{d.name}}</span><span class="thumb__idx">${{num}}</span></div>`;
   filmstripTrack.append(thumb);
 
@@ -1260,31 +1448,26 @@ const files = Array.from($('#samples').children, (el, index) => {{
   treeBtn.type = 'button';
   treeBtn.className = 'tree-item';
   treeBtn.innerHTML = `<span class="tree-item__left"><img src="${{d.icon}}" alt=""><span class="tree-item__name">${{d.name}}</span></span>
-    <span class="tree-item__ext">${{d.rightAlt}}</span>`;
+    <span class="tree-item__ext">${{vCount > 1 ? vCount + ' views' : d.views[0].label}}</span>`;
   fileTree.append(treeBtn);
 
   const gridTile = document.createElement('button');
   gridTile.type = 'button';
   gridTile.className = 'grid-tile';
-  gridTile.innerHTML = `<div class="grid-tile__img"><img loading="lazy" src="${{d.rightBody}}" alt="${{d.name}}"></div>
-    <div class="grid-tile__foot"><span class="grid-tile__name">${{d.name}}</span><span class="grid-tile__tag">${{d.rightAlt}}</span></div>`;
+  gridTile.innerHTML = `<div class="grid-tile__img"><img loading="lazy" src="${{d.views[0].body}}" alt="${{d.name}}"></div>
+    <div class="grid-tile__foot"><span class="grid-tile__name">${{d.name}}</span><span class="grid-tile__tag">${{vCount > 1 ? vCount + ' views' : d.views[0].label}}</span></div>`;
   gridBoard.append(gridTile);
 
-  return {{
-    index, num, key: d.key, cat: d.cat, catLabel: d.catLabel, name: d.name,
-    types: d.types || '', note: d.note || '',
-    rightBody: d.rightBody, rightFull: d.rightFull, rightAlt: d.rightAlt,
-    leftBody: d.leftBody || null, leftFull: d.leftFull || null, leftAlt: d.leftAlt || null,
-    thumb, treeBtn, gridTile
-  }};
+  return {{ ...d, index, num, thumb, treeBtn, gridTile }};
 }});
 
 let selected = 0;
+let activeViewIdx = 0;
+let splitEnabled = false;
 let activeCat = 'all';
 let visible = files;
-let compareMode = 'split';
 let framing = 'body';
-let activeView = 'preview';
+let activePage = 'preview';
 let previewOpen = true;
 
 function makeImg(src, alt) {{
@@ -1294,6 +1477,13 @@ function makeImg(src, alt) {{
   return img;
 }}
 
+function comparePairIndices(f) {{
+  if (f.views.length < 2) return [0, 0];
+  const rightIdx = activeViewIdx;
+  const leftIdx = activeViewIdx === 0 ? 1 : 0;
+  return [rightIdx, leftIdx];
+}}
+
 function setSplit(val) {{
   const pct = Math.max(0, Math.min(100, Number(val)));
   paneRange.value = pct;
@@ -1301,20 +1491,58 @@ function setSplit(val) {{
   pane.style.setProperty('--split', pct + '%');
   $('#inspPct').textContent = pct + '%';
   const f = files[selected];
-  if (f.leftBody) {{
-    $('#stageSplit').textContent = `${{pct}}% / ${{100 - pct}}%`;
-    paneRange.setAttribute('aria-valuetext', `${{pct}}% ${{f.leftAlt}}, ${{100 - pct}}% ${{f.rightAlt}}`);
+  if (splitEnabled && f.views.length >= 2) {{
+    const [rIdx, lIdx] = comparePairIndices(f);
+    $('#stageSplit').textContent = `${{f.views[lIdx].label}} ${{pct}}% · ${{f.views[rIdx].label}}`;
+    paneRange.setAttribute('aria-valuetext', `${{pct}}% ${{f.views[lIdx].label}}, ${{100 - pct}}% ${{f.views[rIdx].label}}`);
   }} else {{
-    $('#stageSplit').textContent = 'Single view';
+    $('#stageSplit').textContent = f.views.length > 1 ? `${{f.views.length}} views` : 'Single view';
   }}
 }}
 
-function setCompareMode(mode) {{
-  compareMode = mode;
-  pane.classList.remove('mode-a', 'mode-b');
-  if (mode === 'a') pane.classList.add('mode-a');
-  if (mode === 'b') pane.classList.add('mode-b');
-  $$('#compareSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.compare === mode)));
+function renderPhotos() {{
+  const f = files[selected];
+  const hasMulti = f.views.length >= 2;
+  const useSplit = splitEnabled && hasMulti;
+  const [rIdx, lIdx] = comparePairIndices(f);
+  const vRight = f.views[rIdx];
+  const vLeft = f.views[lIdx];
+  const rightSrc = framing === 'body' ? vRight.body : vRight.full;
+  const leftSrc = framing === 'body' ? vLeft.body : vLeft.full;
+
+  const els = useSplit ? [makeImg(rightSrc, vRight.label), makeImg(leftSrc, vLeft.label)] : [makeImg(rightSrc, vRight.label)];
+  $('#photos').replaceChildren(...els);
+  paneRange.hidden = grip.hidden = !useSplit;
+  splitToggle.hidden = !hasMulti;
+  splitToggle.setAttribute('aria-pressed', String(useSplit));
+  $('#compareSec').hidden = !hasMulti;
+  $('#inspSplitBtn').textContent = useSplit ? 'Exit Split' : 'Split Compare';
+
+  const modeTitle = useSplit ? `${{vLeft.label}} / ${{vRight.label}}` : vRight.label;
+  $('#topFileMode').textContent = modeTitle;
+  $('#propViews').textContent = modeTitle;
+  $('#statusFile').textContent = `${{f.name}} — ${{modeTitle}}`;
+  setSplit(paneRange.value);
+}}
+
+function renderViewButtons() {{
+  const f = files[selected];
+  $('#propViewCount').textContent = f.views.length;
+  const makeBtns = (cls) => f.views.map((v, i) => {{
+    const b = document.createElement('button');
+    b.type = 'button';
+    if (cls) b.className = cls;
+    b.textContent = v.label;
+    b.setAttribute('aria-pressed', String(i === activeViewIdx));
+    b.addEventListener('click', () => {{
+      activeViewIdx = i;
+      renderViewButtons();
+      renderPhotos();
+    }});
+    return b;
+  }});
+  viewTabs.replaceChildren(...makeBtns(''));
+  inspViewPills.replaceChildren(...makeBtns('view-pill'));
 }}
 
 function setFraming(mode) {{
@@ -1323,16 +1551,8 @@ function setFraming(mode) {{
   renderPhotos();
 }}
 
-function renderPhotos() {{
-  const f = files[selected];
-  const rightSrc = framing === 'body' ? f.rightBody : f.rightFull;
-  const leftSrc = f.leftBody ? (framing === 'body' ? f.leftBody : f.leftFull) : null;
-  const els = leftSrc ? [makeImg(rightSrc, f.rightAlt), makeImg(leftSrc, f.leftAlt)] : [makeImg(rightSrc, f.rightAlt)];
-  $('#photos').replaceChildren(...els);
-}}
-
-function setView(view) {{
-  activeView = view;
+function setPage(view) {{
+  activePage = view;
   const isPreview = view === 'preview';
   $('#stageToolbar').hidden = !isPreview;
   $('#artboardArea').hidden = !isPreview;
@@ -1363,7 +1583,7 @@ function setInspectorTab(tab) {{
 
 function openPreview(open) {{
   previewOpen = open;
-  if (open && activeView !== 'preview') setView('preview');
+  if (open && activePage !== 'preview') setPage('preview');
   pane.hidden = !open;
   $('#closed').hidden = open;
   $('#topSpace').setAttribute('aria-expanded', String(open));
@@ -1371,7 +1591,9 @@ function openPreview(open) {{
 
 function select(index, updateHash = true) {{
   selected = index;
+  activeViewIdx = 0;
   const f = files[index];
+  splitEnabled = Boolean(f.defaultSplit && f.views.length >= 2);
   if (updateHash && location.hash !== '#' + f.key) {{
     history.replaceState(null, '', '#' + f.key);
   }}
@@ -1387,16 +1609,12 @@ function select(index, updateHash = true) {{
     filmstripTrack.scrollLeft += tr.left - trackRect.left - 12;
   }}
 
-  const hasPair = Boolean(f.leftBody);
   $('#topFileName').textContent = f.name;
-  $('#topFileMode').textContent = hasPair ? `${{f.leftAlt}} / ${{f.rightAlt}}` : f.rightAlt;
   $('#stageCat').textContent = f.catLabel;
   $('#stageIndex').textContent = `${{f.num}} / ${{files.length}}`;
   $('#propName').textContent = f.name;
   $('#propCat').textContent = f.catLabel;
-  $('#propViews').textContent = hasPair ? `${{f.leftAlt}} · ${{f.rightAlt}}` : f.rightAlt;
   $('#propNote').textContent = f.note;
-  $('#statusFile').textContent = `${{f.name}} — ${{hasPair ? f.leftAlt + ' vs ' + f.rightAlt : f.rightAlt}}`;
   $('#closedName').textContent = f.name;
 
   $('#propTags').replaceChildren(...(f.types ? f.types.split(' ').map(t => {{
@@ -1406,26 +1624,18 @@ function select(index, updateHash = true) {{
     return s;
   }}) : []));
 
+  paneRange.value = 40;
+  inspRange.value = 40;
+  renderViewButtons();
   renderPhotos();
-  $('#segA').textContent = hasPair ? f.leftAlt : f.rightAlt;
-  $('#segB').textContent = f.rightAlt;
-  $('#compareSeg').hidden = !hasPair;
-  $('#compareSec').hidden = !hasPair;
-  paneRange.hidden = grip.hidden = !hasPair;
-  if (hasPair) {{
-    setCompareMode('split');
-    setSplit(38);
-  }} else {{
-    setCompareMode('b');
-    setSplit(0);
-  }}
 }}
 
 function filter() {{
   const q = search.value.trim().toLowerCase().replace(/^\\./, '');
   visible = files.filter(f => {{
+    const viewLabels = f.views.map(v => v.label).join(' ');
     const ok = (activeCat === 'all' || f.cat === activeCat)
-      && (!q || [f.name, f.types, f.note, f.catLabel].join(' ').toLowerCase().includes(q));
+      && (!q || [f.name, f.types, f.note, f.catLabel, viewLabels].join(' ').toLowerCase().includes(q));
     f.thumb.hidden = f.treeBtn.hidden = f.gridTile.hidden = !ok;
     return ok;
   }});
@@ -1435,17 +1645,26 @@ function filter() {{
 }}
 
 files.forEach(f => {{
-  f.thumb.addEventListener('click', () => {{ select(f.index, true); setView('preview'); openPreview(true); }});
-  f.treeBtn.addEventListener('click', () => {{ select(f.index, true); setView('preview'); openPreview(true); }});
-  f.gridTile.addEventListener('click', () => {{ select(f.index, true); setView('preview'); openPreview(true); }});
+  f.thumb.addEventListener('click', () => {{ select(f.index, true); setPage('preview'); openPreview(true); }});
+  f.treeBtn.addEventListener('click', () => {{ select(f.index, true); setPage('preview'); openPreview(true); }});
+  f.gridTile.addEventListener('click', () => {{ select(f.index, true); setPage('preview'); openPreview(true); }});
 }});
 
 paneRange.addEventListener('input', e => setSplit(e.target.value));
-inspRange.addEventListener('input', e => {{ if (compareMode !== 'split') setCompareMode('split'); setSplit(e.target.value); }});
-$$('[data-set-split]').forEach(b => b.addEventListener('click', () => {{ setCompareMode('split'); setSplit(b.dataset.setSplit); }}));
-$$('#compareSeg button').forEach(b => b.addEventListener('click', () => setCompareMode(b.dataset.compare)));
+inspRange.addEventListener('input', e => {{
+  if (!splitEnabled && files[selected].views.length >= 2) {{ splitEnabled = true; renderPhotos(); }}
+  setSplit(e.target.value);
+}});
+splitToggle.addEventListener('click', () => {{ splitEnabled = !splitEnabled; renderPhotos(); }});
+$('#inspSplitBtn').addEventListener('click', () => {{ splitEnabled = !splitEnabled; renderPhotos(); }});
+$$('[data-set-split]').forEach(b => b.addEventListener('click', () => {{
+  if (files[selected].views.length < 2) return;
+  splitEnabled = true;
+  renderPhotos();
+  setSplit(b.dataset.setSplit);
+}}));
 $$('#frameSeg button').forEach(b => b.addEventListener('click', () => setFraming(b.dataset.framing)));
-$$('[data-view]').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+$$('[data-view]').forEach(b => b.addEventListener('click', () => setPage(b.dataset.view)));
 $$('.dock__tab').forEach(b => b.addEventListener('click', () => setDock(b.dataset.dock)));
 $$('.panel-tab').forEach(b => b.addEventListener('click', () => setInspectorTab(b.dataset.inspTab)));
 $$('.cat-chip').forEach(b => b.addEventListener('click', () => {{
@@ -1455,7 +1674,6 @@ $$('.cat-chip').forEach(b => b.addEventListener('click', () => {{
 }}));
 search.addEventListener('input', filter);
 
-// Format encyclopedia filter
 $('#fmtSearch').addEventListener('input', e => {{
   const q = e.target.value.trim().toLowerCase().replace(/^\\./, '');
   $$('#fmtContainer .doc-group').forEach(group => {{
@@ -1480,17 +1698,24 @@ function step(delta) {{
   const pos = visible.indexOf(files[selected]);
   const target = visible[(pos + delta + visible.length) % visible.length];
   select(target.index, true);
-  setView('preview');
+  setPage('preview');
   openPreview(true);
 }}
 
 document.addEventListener('keydown', e => {{
   if (['INPUT', 'TEXTAREA'].includes(e.target.tagName) || e.altKey || e.ctrlKey || e.metaKey) return;
   if (e.key === ' ' || e.key === 'Escape') {{
-    if (activeView !== 'preview') {{ if (e.key === 'Escape') setView('preview'); return; }}
+    if (activePage !== 'preview') {{ if (e.key === 'Escape') setPage('preview'); return; }}
     e.preventDefault();
     if (!e.repeat) openPreview(e.key === ' ' && !previewOpen);
-  }} else if (activeView === 'preview' && ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].includes(e.key)) {{
+  }} else if (activePage === 'preview' && e.key >= '1' && e.key <= '9') {{
+    const idx = Number(e.key) - 1;
+    if (idx < files[selected].views.length) {{
+      activeViewIdx = idx;
+      renderViewButtons();
+      renderPhotos();
+    }}
+  }} else if (activePage === 'preview' && ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft'].includes(e.key)) {{
     if (e.target === paneRange || e.target === inspRange) return;
     e.preventDefault();
     step(e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1);
@@ -1520,7 +1745,7 @@ $('#copyHashBtn').addEventListener('click', async () => {{
 function fromHash() {{
   const hash = location.hash.slice(1);
   if (['grid', 'formats', 'features', 'sandbox', 'install', 'changelog'].includes(hash)) {{
-    setView(hash);
+    setPage(hash);
     return;
   }}
   activeCat = 'all';
@@ -1529,7 +1754,7 @@ function fromHash() {{
   filter();
   const idx = files.findIndex(f => f.key === hash);
   select(idx >= 0 ? idx : 0, false);
-  setView('preview');
+  setPage('preview');
 }}
 window.addEventListener('hashchange', fromHash);
 fromHash();
@@ -1542,7 +1767,7 @@ fromHash();
 
 
 def build_editorial():
-    samples_html = build_samples_html("../resources/")
+    data_json = samples_json("../resources/")
     formats_html = build_format_cards_html("editorial")
     changelog_html = build_changelog_html()
     shortcuts_html = build_shortcuts_html()
@@ -1566,7 +1791,7 @@ def build_editorial():
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Quick View — Instant Sandboxed File Previews for Linux</title>
 <meta name="theme-color" content="#f4f4ed">
-<meta name="description" content="Press Space in your Linux file manager to preview 36+ formats — routes, 3D meshes, Sunburst folders, SQLite, Jupyter, patches, fonts, code and audio — sandboxed with bubblewrap.">
+<meta name="description" content="Press Space in your Linux file manager to preview {TOTAL_SAMPLES} samples across {TOTAL_VIEWS} real views — Git repos & blame, SQLite relationships, CSV charts, logs, video storyboards, audio cue points & loudness, SVG layers, photo histograms & EXIF, 3D meshes and more.">
 <link rel="icon" href="../resources/icons/quickview.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1698,7 +1923,7 @@ kbd {{
   text-transform: none; letter-spacing: -0.01em; color: var(--color-text-muted);
 }}
 .hero__aside {{ display: flex; flex-direction: column; gap: 18px; padding-bottom: 6px; }}
-.hero__lead {{ margin: 0; font-size: clamp(16px, 1.35vw, 18px); line-height: 1.45; color: var(--color-text-muted); max-width: 40ch; }}
+.hero__lead {{ margin: 0; font-size: clamp(16px, 1.35vw, 18px); line-height: 1.45; color: var(--color-text-muted); max-width: 42ch; }}
 .hero__ctas {{ display: flex; flex-wrap: wrap; gap: 10px; }}
 
 /* Hero Preview Triptych (clean direct body previews, zero fake chrome) */
@@ -1741,7 +1966,7 @@ kbd {{
 .manifesto__statement .accent-serif {{ font-family: var(--font-editorial); font-weight: 400; color: var(--color-accent); }}
 .manifesto__sub {{ margin: 28px auto 0; max-width: 58ch; font-size: clamp(15px, 1.3vw, 18px); line-height: 1.5; color: var(--color-text-inverse); }}
 
-/* Band 3: Dark Interactive Studio + Hall of 36 Previews */
+/* Band 3: Dark Interactive Studio + Hall of Previews */
 .studio {{ background: var(--color-gray-deep); color: var(--color-bg-canvas); padding-block: clamp(64px, 8vw, 108px); }}
 .section-head {{
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.72fr);
@@ -1773,7 +1998,7 @@ kbd {{
 .frame-toggle button[aria-pressed="true"] {{ background: var(--color-accent); color: var(--color-dark-green); }}
 
 .desk {{
-  display: grid; grid-template-columns: clamp(248px, 23%, 300px) minmax(0, 1fr);
+  display: grid; grid-template-columns: clamp(256px, 24%, 310px) minmax(0, 1fr);
   gap: 20px; align-items: start;
 }}
 .desk__sidebar {{
@@ -1793,17 +2018,24 @@ kbd {{
 #filter::placeholder {{ color: var(--color-text-primary); }}
 .sample-list {{
   display: flex; flex-direction: column; gap: 3px;
-  max-height: clamp(320px, 50vh, 520px); overflow-y: auto; padding: 2px;
+  max-height: clamp(340px, 54vh, 560px); overflow-y: auto; padding: 2px;
   scrollbar-color: var(--color-yellow-mid) #181917;
 }}
 .sample-btn {{
-  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 38px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 38px;
   padding: 7px 10px; border-radius: var(--radius-md); background: transparent;
   border: 1px solid transparent; color: var(--color-text-inverse); font-size: 13px; font-weight: 500; text-align: left;
 }}
-.sample-btn img {{ width: 20px; height: 20px; object-fit: contain; flex: none; }}
+.sample-btn__left {{ display: flex; align-items: center; gap: 9px; min-width: 0; }}
+.sample-btn__left img {{ width: 20px; height: 20px; object-fit: contain; flex: none; }}
+.sample-btn__name {{ overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
+.sample-btn__views {{
+  font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; border-radius: var(--radius-full);
+  background: rgba(221, 225, 210, 0.08); color: var(--color-text-primary); flex: none;
+}}
 .sample-btn:hover {{ background: var(--color-bg-surface); color: var(--color-bg-canvas); }}
 .sample-btn[aria-pressed="true"] {{ background: var(--color-accent); color: var(--color-dark-green); font-weight: 700; }}
+.sample-btn[aria-pressed="true"] .sample-btn__views {{ background: rgba(40, 44, 32, 0.16); color: var(--color-dark-green); }}
 .desk__controls {{
   display: flex; align-items: center; justify-content: space-between; gap: 10px;
   margin-top: 10px; padding-top: 10px; border-top: 1px solid rgba(221, 225, 210, 0.12);
@@ -1817,7 +2049,27 @@ kbd {{
 #space:active {{ transform: translateY(2px); box-shadow: none; }}
 
 .desk__stage {{ margin: 0; min-width: 0; }}
-.labels {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 13px; font-weight: 700; }}
+.view-bar {{
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  margin-bottom: 12px;
+}}
+.view-tabs {{ display: flex; flex-wrap: wrap; gap: 6px; }}
+.view-tab {{
+  min-height: 32px; padding: 0 13px; border-radius: var(--radius-full);
+  background: #1b1c1a; border: 1px solid rgba(221, 225, 210, 0.18);
+  color: var(--color-text-inverse); font-size: 12px; font-weight: 700;
+}}
+.view-tab:hover {{ border-color: var(--color-accent); color: var(--color-bg-canvas); }}
+.view-tab[aria-pressed="true"] {{ background: var(--color-accent); color: var(--color-dark-green); border-color: var(--color-accent); }}
+.split-pill {{
+  min-height: 32px; padding: 0 13px; border-radius: var(--radius-full);
+  background: transparent; border: 1px solid rgba(210, 255, 0, 0.45);
+  color: var(--color-accent); font-size: 12px; font-weight: 700;
+}}
+.split-pill:hover {{ background: rgba(210, 255, 0, 0.12); }}
+.split-pill[aria-pressed="true"] {{ background: var(--color-accent); color: var(--color-dark-green); }}
+
+.labels {{ display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 12px; font-weight: 700; }}
 #left {{ color: var(--color-text-inverse); }}
 #right {{ color: var(--color-accent); }}
 .pane {{
@@ -1867,7 +2119,7 @@ kbd {{
 }}
 .hall-card:hover .hall-card__body {{ background: var(--color-accent); color: var(--color-dark-green); }}
 .hall-card__name {{ font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-.hall-card__tag {{ font-size: 11px; font-weight: 700; text-transform: uppercase; opacity: 0.78; flex: none; }}
+.hall-card__tag {{ font-size: 11px; font-weight: 700; text-transform: uppercase; opacity: 0.8; flex: none; }}
 
 /* Band 4: Searchable In-Site Format Guide & Features (#f4f4ed light canvas) */
 .docs-band {{ background: var(--color-bg-canvas); color: var(--color-dark-green); padding-block: clamp(64px, 8vw, 112px); }}
@@ -1876,7 +2128,7 @@ kbd {{
 
 .fmt-toolbar {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; }}
 .fmt-search {{
-  min-width: min(100%, 360px); min-height: 44px; padding: 0 16px;
+  min-width: min(100%, 380px); min-height: 44px; padding: 0 16px;
   border-radius: var(--radius-full); border: 1px solid var(--color-grey-2);
   background: var(--color-cream); color: var(--color-dark-green); font: inherit; font-size: 14px;
 }}
@@ -1887,7 +2139,7 @@ kbd {{
 }}
 .fmt-table {{ border-top: 1px solid var(--color-grey-2); }}
 .fmt-row {{
-  display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, 0.85fr) minmax(0, 1.8fr);
+  display: grid; grid-template-columns: minmax(180px, 1fr) minmax(170px, 0.9fr) minmax(0, 1.8fr);
   gap: 16px; padding: 14px 12px; border-bottom: 1px solid var(--color-grey-2);
   transition: background-color var(--duration-base) var(--ease-default);
 }}
@@ -2030,34 +2282,34 @@ kbd {{
         </h1>
         <div class="hero__aside">
           <p class="hero__lead">
-            Instant, sandboxed file previews for KDE Plasma and Linux file managers. Inspect routes, 3D meshes, Sunburst folders, SQLite databases, Jupyter notebooks, diffs, fonts, code and audio without leaving your files.
+            Instant, sandboxed file previews for KDE Plasma and Linux file managers. Explore Git diffs &amp; blame, SQLite relationships, CSV charts, log filters, video storyboards, audio spectrograms, SVG layers, EXIF histograms and 3D meshes without leaving your files.
           </p>
           <div class="hero__ctas">
-            <a class="btn btn--primary" href="#studio">Explore 36 Previews</a>
+            <a class="btn btn--primary" href="#studio">Explore {TOTAL_VIEWS} Live Views</a>
             <a class="btn btn--outline" href="#formats">Browse All Formats</a>
           </div>
         </div>
       </div>
 
       <div class="hero__media">
-        <a class="hero__frame" href="#sunburst" data-jump="sunburst">
-          <img src="../resources/documentation/screenshots/body/demo-sunburst.png" alt="Quick View Radial Sunburst folder storage breakdown">
-          <span class="hero__frame-caption"><span>Fieldwork · Radial &amp; Linear Sunburst</span><span>Compare →</span></span>
+        <a class="hero__frame" href="#video" data-jump="video">
+          <img src="../resources/documentation/screenshots/body/demo-video-storyboard.png" alt="Quick View 3x3 video storyboard preview">
+          <span class="hero__frame-caption"><span>TrailReel.mp4 · Play, Streams &amp; 3×3 Storyboard</span><span>3 Views →</span></span>
         </a>
         <div class="hero__stack-col">
-          <a class="hero__frame" href="#orbit" data-jump="orbit">
-            <img src="../resources/documentation/screenshots/body/demo-orbit.png" alt="Quick View shaded 3D glTF model preview">
-            <span class="hero__frame-caption"><span>Orbit.glb · Interactive 3D Mesh</span><span>Compare →</span></span>
+          <a class="hero__frame" href="#csv" data-jump="csv">
+            <img src="../resources/documentation/screenshots/body/demo-csv-chart.png" alt="Quick View CSV table with column histograms and bar chart">
+            <span class="hero__frame-caption"><span>Metrics.csv · Histograms &amp; Live Charts</span><span>4 Views →</span></span>
           </a>
-          <a class="hero__frame" href="#light" data-jump="light">
-            <img src="../resources/documentation/screenshots/body/demo-light.png" alt="Quick View Light Breeze unified diff with red and green row tints">
-            <span class="hero__frame-caption"><span>Trail.patch · Light &amp; Dark Themes</span><span>Compare →</span></span>
+          <a class="hero__frame" href="#git-repo" data-jump="git-repo">
+            <img src="../resources/documentation/screenshots/body/demo-git-repo-changes.png" alt="Quick View Git repository inline diff and working tree status">
+            <span class="hero__frame-caption"><span>TrailKit · Git Repo, Diffs &amp; History</span><span>4 Views →</span></span>
           </a>
         </div>
       </div>
 
       <div class="hero__facts">
-        <div class="fact"><div class="fact__value">36 Captures</div><div class="fact__label">Real offscreen Qt renders with 28 live view comparisons</div></div>
+        <div class="fact"><div class="fact__value">{TOTAL_VIEWS} Views</div><div class="fact__label">Real offscreen Qt captures across {TOTAL_SAMPLES} interactive samples</div></div>
         <div class="fact"><div class="fact__value">&lt; 1 ms IPC</div><div class="fact__label">Rust client hands file paths to the warm user daemon</div></div>
         <div class="fact"><div class="fact__value">Bubblewrap</div><div class="fact__label">Network-isolated worker processes decode untrusted files</div></div>
         <div class="fact"><div class="fact__value">8 File Managers</div><div class="fact__label">Dolphin, Nautilus, Nemo, Thunar, PCManFM, Caja, COSMIC, Pantheon</div></div>
@@ -2073,61 +2325,65 @@ kbd {{
         <span class="manifesto__caption">Linux Quick Look · Wayland &amp; X11</span>
       </div>
       <h2 class="manifesto__statement">
-        <span class="accent-serif">Instant</span> previews,
-        built for <span class="accent-serif">depth</span>.
-        Inspect code, <span class="accent-serif">3D meshes</span>,
-        databases, folders and docs without launching a heavy app.
+        <span class="accent-serif">Every file</span> has more
+        than one <span class="accent-serif">view</span>.
+        Switch from <span class="accent-serif">tables</span> to charts,
+        blame, layers, loudness and storyboards in a click.
       </h2>
       <p class="manifesto__sub">
-        Select a file, tap Space, compare views, edit inline or step through an entire folder with your arrow keys. Every parser runs off the UI thread and untrusted decoders stay inside bubblewrap.
+        Select a file, tap Space, flip between real view tabs, compare two views side-by-side, edit inline or step through a folder with your arrow keys. Every parser runs off the UI thread and untrusted decoders stay inside bubblewrap.
       </p>
     </div>
   </section>
 
-  <!-- BAND 3: DARK INTERACTIVE STUDIO + HALL OF 36 PREVIEWS -->
+  <!-- BAND 3: DARK INTERACTIVE STUDIO + HALL OF PREVIEWS -->
   <section class="studio band--dark" id="studio" data-nav-dark="true">
     <div class="container">
       <div class="section-head">
-        <h2 class="section-head__title">Live Preview<span class="serif-sub">Interactive Studio</span></h2>
+        <h2 class="section-head__title">Live Preview<span class="serif-sub">Multi-View Studio</span></h2>
         <p class="section-head__desc">
-          Pick any of the 36 real captures and drag the divider to compare views. Switch between pure <strong>Preview Content</strong> and <strong>Full Window</strong> at any time.
+          Pick any of the {TOTAL_SAMPLES} real captures, click through its real view tabs (or press <strong>1–7</strong>), toggle <strong>Split Compare</strong>, or switch between direct <strong>Preview Content</strong> and <strong>With Sidebar</strong>.
         </p>
       </div>
 
       <div class="filter-strip">
         <div class="cat-pills" role="group" aria-label="Filter samples by category">
-          <button type="button" class="cat-pill" data-cat="all" aria-pressed="true">All 36</button>
-          <button type="button" class="cat-pill" data-cat="code" aria-pressed="false">Code &amp; DB</button>
+          <button type="button" class="cat-pill" data-cat="all" aria-pressed="true">All {TOTAL_SAMPLES}</button>
+          <button type="button" class="cat-pill" data-cat="code" aria-pressed="false">Git, Data &amp; Logs</button>
+          <button type="button" class="cat-pill" data-cat="media" aria-pressed="false">Video &amp; Audio</button>
+          <button type="button" class="cat-pill" data-cat="images" aria-pressed="false">Images, SVG &amp; 3D</button>
           <button type="button" class="cat-pill" data-cat="folders" aria-pressed="false">Folders &amp; Maps</button>
-          <button type="button" class="cat-pill" data-cat="images" aria-pressed="false">3D &amp; Visuals</button>
           <button type="button" class="cat-pill" data-cat="documents" aria-pressed="false">Docs &amp; Cards</button>
-          <button type="button" class="cat-pill" data-cat="media" aria-pressed="false">Audio &amp; Media</button>
         </div>
         <div class="studio__right-tools">
           <div class="frame-toggle" role="group" aria-label="Capture framing" id="frameSeg">
             <button type="button" data-framing="body" aria-pressed="true">Preview Content</button>
-            <button type="button" data-framing="full" aria-pressed="false">Full Window</button>
+            <button type="button" data-framing="full" aria-pressed="false">With Sidebar</button>
           </div>
         </div>
       </div>
 
       <div class="desk">
         <aside class="desk__sidebar">
-          <div class="desk__sidebar-head"><span>Sample Files</span><span id="count" aria-live="polite">36</span></div>
-          <input type="search" id="filter" placeholder="Find a file or format (sqlite, ics, glb…)" aria-label="Find a file or format">
-          <p id="empty" hidden style="font-size:13px;color:var(--color-text-primary);margin:6px 4px">No matches. Clear search or pick All 36.</p>
+          <div class="desk__sidebar-head"><span>Sample Files</span><span id="count" aria-live="polite">{TOTAL_SAMPLES}</span></div>
+          <input type="search" id="filter" placeholder="Find a file or view (git, blame, csv, mp4…)" aria-label="Find a file or view">
+          <p id="empty" hidden style="font-size:13px;color:var(--color-text-primary);margin:6px 4px">No matches. Clear search or pick All {TOTAL_SAMPLES}.</p>
           <nav class="sample-list" id="sampleNav" aria-label="Sample files"></nav>
           <div class="desk__controls">
-            <span>↑ ↓ Browse files</span>
+            <span>↑ ↓ Files · 1–7 Views</span>
             <button type="button" id="space" aria-controls="preview" aria-expanded="true" aria-keyshortcuts="Space">Space</button>
           </div>
         </aside>
 
         <figure class="desk__stage" id="preview">
-          <div class="labels"><span id="left"></span><strong id="right"></strong></div>
+          <div class="view-bar">
+            <div class="view-tabs" id="viewTabs" role="group" aria-label="Sample views"></div>
+            <button type="button" class="split-pill" id="splitToggle" aria-pressed="false">Split Compare</button>
+          </div>
+          <div class="labels" id="splitLabels" hidden><span id="left"></span><strong id="right"></strong></div>
           <div class="pane">
             <div id="photos"></div>
-            <input type="range" min="0" max="100" value="36" aria-label="Compare views">
+            <input type="range" min="0" max="100" value="38" aria-label="Compare views">
             <span class="grip" aria-hidden="true"></span>
           </div>
           <div class="desk__meta">
@@ -2145,8 +2401,8 @@ kbd {{
 
       <div class="hall" id="gallery">
         <div class="section-head">
-          <h2 class="section-head__title">Formats<span class="serif-sub">Hall of Previews</span></h2>
-          <p class="section-head__desc">Click any capture to load it directly into the live comparison studio above.</p>
+          <h2 class="section-head__title">Views<span class="serif-sub">Hall of Interactions</span></h2>
+          <p class="section-head__desc">Click any view below to jump straight into that exact tab in the live multi-view studio above.</p>
         </div>
         <div class="hall__grid" id="hallGrid"></div>
       </div>
@@ -2158,35 +2414,35 @@ kbd {{
     <div class="container">
       <div class="section-head">
         <h2 class="section-head__title">All Formats<span class="serif-sub">Format Reference</span></h2>
-        <p class="section-head__desc">Search any extension or capability right here — folders, code, databases, office documents, books, mail/calendar cards, 3D meshes, audio, video and binaries.</p>
+        <p class="section-head__desc">Search any extension, view or capability right here — Git repositories, code blame, SQLite relationships, CSV charts, logs, video storyboards, audio cue points &amp; tags, SVG layers, photo histograms, 3D meshes and binaries.</p>
       </div>
       <div class="fmt-toolbar">
-        <input type="search" class="fmt-search" id="fmtSearch" placeholder="Search extensions or features (.sqlite, .ipynb, .ics, OCR…)" aria-label="Search supported formats">
+        <input type="search" class="fmt-search" id="fmtSearch" placeholder="Search extensions or views (git, blame, sqlite, storyboard, spectrogram, layers…)" aria-label="Search supported formats">
         <a class="btn btn--outline btn--pill" href="#studio">Back to Live Studio</a>
       </div>
       <div id="fmtContainer">{formats_html}</div>
 
       <div id="features" style="margin-top:clamp(56px,7vw,92px)">
         <div class="section-head">
-          <h2 class="section-head__title">Built for Flow<span class="serif-sub">Editing, Cards &amp; Shortcuts</span></h2>
-          <p class="section-head__desc">Quick View goes beyond passive viewing: edit text inline, compare two selections, pin notes to a Plasma 6 widget and keep your hands on the keyboard.</p>
+          <h2 class="section-head__title">Built for Flow<span class="serif-sub">Views, Actions &amp; Shortcuts</span></h2>
+          <p class="section-head__desc">Quick View goes far beyond static thumbnails: inspect live charts, blame annotations, foreign keys, loudness, cue points, SVG layers and edit code inline.</p>
         </div>
         <div class="feat-grid">
           <div class="feat-card">
-            <h3>Header Actions &amp; Sidebar Visuals</h3>
-            <p>Action buttons sit in the header beside the icon+name view switch (Checkerboard, Rotate, Adjust, Export, Run Script, guarded Run Program). Sidebars render code/comment/blank bars, CSV histograms, 12-week folder activity grids and hero cards for calendars, contacts and email.</p>
+            <h3>Git, Code Structure &amp; Log Filters</h3>
+            <p>Inspect Git repositories (Overview, Changes + inline diff, Commit History, Worktrees, Dependencies) and file-level Changes / Blame / History. Run Bash scripts directly, browse symbol Structure trees, and filter Logs with a 32-bin Log Density bar and Errors/Warnings pills.</p>
           </div>
           <div class="feat-card">
-            <h3>Compare Two Selections</h3>
-            <p>Select two compatible items and open Quick View: Split, Slider, Overlay and Difference modes for images, side-by-side text/JSON diffs, paired PDF pages, audio waveforms/video frames and folder diffs up to 2,000 entries per side.</p>
+            <h3>Databases, CSV Charts &amp; .env Secrets</h3>
+            <p>Browse paginated SQLite rows, Index Coverage, DDL Schema and visual Foreign Key Relationships graphs. Turn CSV tables into Bar, Line, Area, Heatmap, Histogram or Box Plot charts, and keep .env secrets masked until revealed one key at a time.</p>
           </div>
           <div class="feat-card">
-            <h3>Inline Editing, Scratchpad &amp; Plasma Widget</h3>
-            <p>Edit supported text/code files inline with live syntax highlighting and Ctrl+S saving. Press Ctrl+N or add the optional KDE Plasma 6 panel widget to share an auto-saved Scratchpad draft and clipboard preview shortcuts.</p>
+            <h3>Video Storyboards, Audio Cues &amp; Edit Tags</h3>
+            <p>Step video frames, inspect Streams with LUFS Loudness &amp; Scene Cuts, or browse 3×3 Storyboards. Drop temporary Cue Points on Audio waveforms, clip segments, inspect log-scale Spectrograms or open the Edit Tags dialog to save updated metadata to a copy.</p>
           </div>
           <div class="feat-card">
-            <h3>Follow System &amp; Keyboard Accessibility</h3>
-            <p>Switch effortlessly between Quick View Dark and desktop Follow System light/dark themes. Tab leaves tables in one press, every control displays a clear focus ring, and narrow windows swap cleanly between preview and sidebar.</p>
+            <h3>SVG Layers, Photo EXIF, Comparisons &amp; Inline Edit</h3>
+            <p>Inspect SVG Layers trees, Photo RGB+Luma Histograms, EXIF, Channels, Print Size and HEX/RGB/HSL Palettes. Compare two selections (Split / Slider / Overlay / Difference), edit code inline with Ctrl+S, or open the shared Plasma 6 Scratchpad with Ctrl+N.</p>
           </div>
         </div>
         <table class="shortcut-table" aria-label="Keyboard shortcuts">
@@ -2252,7 +2508,7 @@ kbd {{
       <div id="changelog" style="margin-top:clamp(44px,6vw,76px)">
         <div class="section-head">
           <h2 class="section-head__title">What’s New<span class="serif-sub">Release v0.1.0 Changelog</span></h2>
-          <p class="section-head__desc">Highlights from the latest UI review passes, sidebar visual upgrades, new format readers and Linux packaging work.</p>
+          <p class="section-head__desc">Highlights from the latest multi-view inspectors, UI review passes, sidebar visuals and Linux packaging work.</p>
         </div>
         <div class="cl-grid">{changelog_html}</div>
         <div class="license-box" id="license">
@@ -2268,10 +2524,10 @@ kbd {{
   <div class="container">
     <div class="footer__hero">
       <p class="footer__display">Press <span>Space.</span></p>
-      <a class="btn btn--primary" href="#studio">Try 36 Previews</a>
+      <a class="btn btn--primary" href="#studio">Try {TOTAL_VIEWS} Views</a>
     </div>
     <div class="footer__bottom">
-      <span>Quick View for Linux · 36 live samples · 28 comparisons · GNU GPL-3.0</span>
+      <span>Quick View for Linux · {TOTAL_SAMPLES} samples · {TOTAL_VIEWS} real views · GNU GPL-3.0</span>
       <nav class="footer__links" aria-label="Footer navigation">
         <a href="#formats">All Formats</a>
         <a href="#features">Features &amp; Shortcuts</a>
@@ -2285,11 +2541,8 @@ kbd {{
   </div>
 </footer>
 
-<div id="samples" hidden>
-{samples_html}
-</div>
-
 <script>
+const SAMPLE_DATA = {data_json};
 const find = s => document.querySelector(s);
 const findAll = s => Array.from(document.querySelectorAll(s));
 const range = find('.pane input[type="range"]');
@@ -2298,45 +2551,53 @@ const preview = find('#preview');
 const space = find('#space');
 const sampleNav = find('#sampleNav');
 const hallGrid = find('#hallGrid');
+const viewTabs = find('#viewTabs');
+const splitToggle = find('#splitToggle');
+const splitLabels = find('#splitLabels');
 
-const files = Array.from(find('#samples').children, (entry, index) => {{
-  const d = entry.dataset;
+const files = SAMPLE_DATA.map((d, index) => {{
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'sample-btn';
-  const icon = document.createElement('img');
-  icon.src = d.icon;
-  icon.alt = '';
-  button.append(icon, document.createTextNode(d.name));
+  const countBadge = d.views.length > 1 ? `<span class="sample-btn__views">${{d.views.length}}</span>` : '';
+  button.innerHTML = `<span class="sample-btn__left"><img src="${{d.icon}}" alt=""><span class="sample-btn__name">${{d.name}}</span></span>${{countBadge}}`;
   sampleNav.append(button);
-  return {{
-    index, button, key: d.key, cat: d.cat, name: d.name,
-    types: d.types || '', note: d.note || '',
-    rightBody: d.rightBody, rightFull: d.rightFull, rightAlt: d.rightAlt,
-    leftBody: d.leftBody || null, leftFull: d.leftFull || null, leftAlt: d.leftAlt || null
-  }};
+  return {{ ...d, index, button }};
 }});
 
-// Populate Hall of Previews with 16 standout captures (new + classic)
-const hallKeys = [
-  'sunburst', 'light', 'orbit', 'ridge',
-  'db', 'csv', 'notebook', 'log',
-  'event', 'contact', 'mail', 'env',
-  'html', 'binary', 'loading', 'font'
+// Showcase 16 standout multi-view interactions directly in the Hall of Interactions
+const hallPicks = [
+  ['git-repo', 1, 'Git Changes & Diff'],
+  ['script', 3, 'Git Blame'],
+  ['db', 2, 'SQLite Foreign Keys'],
+  ['csv', 1, 'CSV Bar Chart'],
+  ['log', 1, 'Log Errors Filter'],
+  ['video', 2, 'Video 3×3 Storyboard'],
+  ['audio', 2, 'Audio Spectrogram'],
+  ['audio', 3, 'Edit Tags Dialog'],
+  ['photo', 1, 'Photo RGB Histogram'],
+  ['photo', 3, 'Photo RGBA Channels'],
+  ['svg', 1, 'SVG Layers Tree'],
+  ['compare', 3, 'Image Difference'],
+  ['md', 1, 'Markdown Outline'],
+  ['env', 1, '.env Reveal Secret'],
+  ['binsample', 1, 'Binary Hex & Bytes'],
+  ['folder', 0, 'Folder Sunburst'],
 ];
-hallKeys.forEach(key => {{
+hallPicks.forEach(([key, viewIdx, label]) => {{
   const f = files.find(i => i.key === key);
-  if (!f) return;
+  if (!f || !f.views[viewIdx]) return;
+  const v = f.views[viewIdx];
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'hall-card';
-  card.innerHTML = `<div class="hall-card__media"><img loading="lazy" src="${{f.rightBody}}" alt="${{f.name}}"></div>
-    <div class="hall-card__body"><span class="hall-card__name">${{f.name}}</span><span class="hall-card__tag">${{f.rightAlt}}</span></div>`;
+  card.innerHTML = `<div class="hall-card__media"><img loading="lazy" src="${{v.body}}" alt="${{label}}"></div>
+    <div class="hall-card__body"><span class="hall-card__name">${{label}}</span><span class="hall-card__tag">${{f.views.length}} views</span></div>`;
   card.addEventListener('click', () => {{
     setCategory('all');
     search.value = '';
     filter();
-    select(f.index, true);
+    select(f.index, true, viewIdx);
     openPreview(true);
     find('#studio').scrollIntoView({{ behavior: 'smooth', block: 'start' }});
   }});
@@ -2344,6 +2605,8 @@ hallKeys.forEach(key => {{
 }});
 
 let selected = 0;
+let activeViewIdx = 0;
+let splitEnabled = false;
 let activeCat = 'all';
 let framing = 'body';
 let visible = files;
@@ -2355,23 +2618,66 @@ function makeImg(src, alt) {{
   return img;
 }}
 
-function renderPhotos() {{
-  const f = files[selected];
-  const rightSrc = framing === 'body' ? f.rightBody : f.rightFull;
-  const leftSrc = f.leftBody ? (framing === 'body' ? f.leftBody : f.leftFull) : null;
-  find('#photos').replaceChildren(...(leftSrc ? [makeImg(rightSrc, f.rightAlt), makeImg(leftSrc, f.leftAlt)] : [makeImg(rightSrc, f.rightAlt)]));
+function comparePairIndices(f) {{
+  if (f.views.length < 2) return [0, 0];
+  const rIdx = activeViewIdx;
+  const lIdx = activeViewIdx === 0 ? 1 : 0;
+  return [rIdx, lIdx];
 }}
 
 function split() {{
   const f = files[selected];
-  if (!f.leftBody) return;
+  if (!splitEnabled || f.views.length < 2) return;
+  const [rIdx, lIdx] = comparePairIndices(f);
   find('.pane').style.setProperty('--split', range.value + '%');
-  range.setAttribute('aria-valuetext', `${{range.value}}% ${{f.leftAlt}}, ${{100 - range.value}}% ${{f.rightAlt}}`);
+  range.setAttribute('aria-valuetext', `${{range.value}}% ${{f.views[lIdx].label}}, ${{100 - range.value}}% ${{f.views[rIdx].label}}`);
 }}
 
-function select(index, updateHash = true) {{
+function renderViewTabs() {{
+  const f = files[selected];
+  viewTabs.replaceChildren(...f.views.map((v, i) => {{
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'view-tab';
+    b.textContent = v.label;
+    b.setAttribute('aria-pressed', String(i === activeViewIdx));
+    b.addEventListener('click', () => {{
+      activeViewIdx = i;
+      renderViewTabs();
+      renderPhotos();
+    }});
+    return b;
+  }}));
+}}
+
+function renderPhotos() {{
+  const f = files[selected];
+  const hasMulti = f.views.length >= 2;
+  const useSplit = splitEnabled && hasMulti;
+  const [rIdx, lIdx] = comparePairIndices(f);
+  const vRight = f.views[rIdx];
+  const vLeft = f.views[lIdx];
+  const rightSrc = framing === 'body' ? vRight.body : vRight.full;
+  const leftSrc = framing === 'body' ? vLeft.body : vLeft.full;
+
+  find('#photos').replaceChildren(...(useSplit ? [makeImg(rightSrc, vRight.label), makeImg(leftSrc, vLeft.label)] : [makeImg(rightSrc, vRight.label)]));
+  splitToggle.hidden = !hasMulti;
+  splitToggle.setAttribute('aria-pressed', String(useSplit));
+  splitLabels.hidden = !useSplit;
+  range.hidden = find('.grip').hidden = !useSplit;
+  if (useSplit) {{
+    find('#left').textContent = '◀ ' + vLeft.label;
+    find('#right').textContent = vRight.label + ' ▶';
+    range.setAttribute('aria-label', `${{f.name}}: ${{vLeft.label}} vs ${{vRight.label}}`);
+    split();
+  }}
+}}
+
+function select(index, updateHash = true, viewIdx = 0) {{
   selected = index;
   const f = files[index];
+  activeViewIdx = Math.min(viewIdx, f.views.length - 1);
+  splitEnabled = Boolean(f.defaultSplit && f.views.length >= 2 && viewIdx === 0);
   find('#types').textContent = f.types ? f.types.split(' ').join(' · ') : '';
   if (updateHash && location.hash !== '#' + f.key) history.replaceState(null, '', '#' + f.key);
   const box = f.button.getBoundingClientRect();
@@ -2380,16 +2686,10 @@ function select(index, updateHash = true) {{
   if (box.left < bounds.left || box.right > bounds.right) sampleNav.scrollLeft += box.left - bounds.left - 6;
   files.forEach(item => item.button.setAttribute('aria-pressed', String(item.index === index)));
   find('#closed strong').textContent = f.name;
-  renderPhotos();
-  find('#left').textContent = f.leftAlt || f.name;
-  find('#right').textContent = f.rightAlt;
   find('.desk__stage figcaption').textContent = `${{f.name}} — ${{f.note}}`;
-  range.hidden = find('.grip').hidden = !f.leftBody;
-  if (f.leftBody) {{
-    range.value = 34;
-    range.setAttribute('aria-label', `${{f.name}}: ${{f.leftAlt}} or ${{f.rightAlt}}`);
-    split();
-  }}
+  range.value = 38;
+  renderViewTabs();
+  renderPhotos();
 }}
 
 function openPreview(open) {{
@@ -2407,8 +2707,9 @@ function setCategory(cat) {{
 function filter() {{
   const query = search.value.trim().toLowerCase().replace(/^\\./, '');
   visible = files.filter(f => {{
+    const viewLabels = f.views.map(v => v.label).join(' ');
     const ok = (activeCat === 'all' || f.cat === activeCat)
-      && (!query || [f.name, f.types, f.note].join(' ').toLowerCase().includes(query));
+      && (!query || [f.name, f.types, f.note, viewLabels].join(' ').toLowerCase().includes(query));
     f.button.hidden = !ok;
     return ok;
   }});
@@ -2427,6 +2728,7 @@ findAll('#frameSeg button').forEach(b => b.addEventListener('click', () => {{
   findAll('#frameSeg button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
   renderPhotos();
 }}));
+splitToggle.addEventListener('click', () => {{ splitEnabled = !splitEnabled; renderPhotos(); }});
 findAll('[data-jump]').forEach(link => link.addEventListener('click', e => {{
   const target = files.find(i => i.key === link.dataset.jump);
   if (!target) return;
@@ -2463,6 +2765,13 @@ document.addEventListener('keydown', e => {{
   if (e.key === ' ' || e.key === 'Escape') {{
     e.preventDefault();
     if (!e.repeat) openPreview(e.key === ' ' && preview.hidden);
+  }} else if (e.key >= '1' && e.key <= '9') {{
+    const idx = Number(e.key) - 1;
+    if (idx < files[selected].views.length) {{
+      activeViewIdx = idx;
+      renderViewTabs();
+      renderPhotos();
+    }}
   }} else if (e.target !== range && ['ArrowDown', 'ArrowUp'].includes(e.key)) {{
     e.preventDefault();
     const next = visible.indexOf(files[selected]) + (e.key === 'ArrowDown' ? 1 : -1);
@@ -2518,3 +2827,4 @@ fromLink(Boolean(location.hash && files.some(f => f.key === location.hash.slice(
 if __name__ == "__main__":
     build_linjal()
     build_editorial()
+    print(f"Summary: {TOTAL_SAMPLES} samples, {TOTAL_VIEWS} total views, {MULTI_VIEW_COUNT} multi-view samples")
