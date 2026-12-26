@@ -122,18 +122,16 @@ def program(window, shell, path, data):
         _action(window, shell, path, "Run Program", terminal and [*terminal, "%f"], True)
 
 
-def binary_page(shell, icon, path, mime, data):
+def binary_page(shell, icon, path, mime, data, *, damaged=False):
     """What can be told about a file whose bytes are not text."""
-    from qv.app.window import friendly_time, human_size
+    from qv.app.window import friendly_time
 
     st = os.stat(path)
     fields = {
-        "Size": human_size(st.st_size),
-        "MIME type": mime,
         "Permissions": stat.filemode(st.st_mode),
         "Modified": friendly_time(st.st_mtime),
     }
-    category = "BINARY FILE"
+    category = "UNREADABLE FILE" if damaged else "BINARY FILE"
     if data.startswith(b"\x7fELF") and len(data) >= 20:
         order = "big" if data[5] == 2 else "little"
         kind = int.from_bytes(data[16:18], order)

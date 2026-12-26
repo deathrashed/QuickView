@@ -654,7 +654,11 @@ def remember_position(window):
 
 def syntax_style(settings, dark):
     style = settings.get("code_dark" if dark else "code_light", "auto")
-    return settings["code_style"] if style == "auto" else style
+    if style != "auto":
+        return style
+    if not dark and settings["code_style"] == "one-dark":
+        return "xcode"  # the default style is drawn for dark panels; one the user picked is kept
+    return settings["code_style"]
 
 
 def profiles(raw):

@@ -493,7 +493,7 @@ class DataViews(unittest.TestCase):
             chart = shell.inspector.findChild(q.QWidget, "valueTypes")
             return chart.parts[-1][1]
 
-        self.assertEqual(number_colour('{"x": 2}'), number_colour('{"x": ["a", 2]}'))
+        self.assertEqual(number_colour('{"x": 2, "y": 3}'), number_colour('{"x": ["a", 2]}'))
 
     def test_translation_progress(self):
         data = {

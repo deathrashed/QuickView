@@ -239,7 +239,7 @@ For host file-manager shortcuts, use a native package or install from source.
 
 Use **Ctrl+F** on this page to find an extension such as `.iso`, `.md` or `.xlsx`. In Quick View, use the buttons above the preview to switch views. **Ctrl+U** switches between the preview and its source where available.
 
-**Left** and **Right** browse files even when a view button has focus. To switch views from the keyboard, **Tab** to a view button and press **Space**. In the compact **View** menu, **Up** and **Down** change views.
+**Left** and **Right** browse files even when a view button has focus. To switch views from the keyboard, **Tab** to a view button and press **Space**. **Tab** moves from the title bar to the header, the file, the sidebar and the path; in a table, the arrow keys move between cells. In the compact **View** menu, **Up** and **Down** change views.
 
 [Folders and archives](#folders-archives) · [Code and notes](#code-notes) · [Data](#data-files) · [Documents and books](#documents-books) · [Mail and contacts](#mail-contacts) · [Images and fonts](#images-fonts) · [Creative projects](#creative-projects) · [Video and music](#video-music) · [Compare files](#compare-files)
 
@@ -503,7 +503,7 @@ Enable **Compare Selections** under **Settings → Engines**, select two compati
 
 Buttons that act on the preview sit in the header, left of the view switch. The sidebar holds up to six file actions; **More Actions** and the **…** menu show further options. [Preview tools](docs/guides/previews.md#preview-tools) explains the limits for each action. Quick View asks for a new filename when exporting a transformed copy.
 
-Scripts get a **Run Script** button and executable binaries **Run Program**; both ask before anything runs. Other binary files open on an **Overview** page with the icon, kind, size, permissions and, for programs, the architecture. See-through images have a **Checkerboard** button. **Settings → Button Labels** shows header buttons as icons, text or both.
+Scripts get a **Run Script** button and executable binaries **Run Program**, `.bin` files included; both ask before anything runs. Other binary files open on an **Overview** page with the icon, kind, permissions and, for programs, the architecture. The header gives the size and type and switches between **Overview** and **Hex**. See-through images have a **Checkerboard** button. **Settings → Button Labels** shows header buttons as icons, text or both.
 
 Right-click the preview for actions, or right-click a file in a folder to act on that item. The pin beside **Close** keeps the window open when you switch apps. **New Window** opens a pinned copy you can keep beside another preview. **Presentation** hides the controls while you browse. Press **Esc** to bring them back.
 
@@ -569,7 +569,7 @@ The popup shares your draft with Scratchpad. Formatting buttons insert plain-tex
 
 - **General** controls **Follow Dolphin** and **Close When Inactive**. **Pin Window** keeps a preview open when you switch apps.
 - **Live Reload** watches files for changes. Enable **Preview History** under **General** for **Recent Previews**, or use **Privacy Mode** to stop history, preview logging and caching.
-- **Appearance** starts with **Quick View · Dark**. Choose **Follow System** for your desktop colours. Quick View uses your desktop icon theme by default. Papirus is optional.
+- **Appearance** starts with **Quick View · Dark**. Choose **Follow System** for your desktop’s colours and accent. Code switches to a light style on a light desktop unless you pick one. Quick View uses your desktop icon theme by default. Papirus is optional.
 - **Actions** lets you reorder or hide sidebar buttons. The first actions appear directly, with related pairs kept together when space allows. **More Actions** lists the rest. Use **Ctrl+K** to search actions for the current file.
 - **Diagnostics → Test Preview** opens local samples. For a particular file, open **… → Preview Details** to see which reader supplied the preview when available.
 
@@ -650,5 +650,7 @@ When adding a reader, keep untrusted parsing in a worker. Test malformed input a
 <a href="LICENSE"><img src="resources/documentation/badges/gpl.svg" width="180" alt="GNU GPL"></a>
 
 GPL-3.0-or-later · Based on [Mustapha Alioglou’s QuickView](https://github.com/MustaphaAlioglou/QuickView)
+
+The AppImage and Flatpak builds also bundle [PyMuPDF](https://pymupdf.readthedocs.io/), which is licensed AGPL-3.0-or-later.
 
 </div>

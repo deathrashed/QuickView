@@ -185,6 +185,7 @@ class Settings(QDialog):
             self.search.setAccessibleName("Search Settings")
             self.search.setClearButtonEnabled(True)
             self.search_icon = self.search.addAction(QIcon(), QLineEdit.LeadingPosition)
+            self.search_icon.setText("Search")
             self.search_icon.triggered.connect(self.search.setFocus)
             self.results = QListWidget()
             self.results.setAccessibleName("Search Results")
@@ -307,12 +308,14 @@ class Settings(QDialog):
             self.mark_invalid(error.widget, str(error))
             self.pending.setText("Check Shortcuts" if isinstance(error.widget, QKeySequenceEdit) else "Check Settings")
             self.status.setText(str(error))
+            self.next.setEnabled(True)
             return
         count += sum((self.selection() != self.initial, self.key.currentData() != self.state["shortcut"],
                       self.startup.isChecked() != self.autostart, self.enable_access.isChecked(),
                       getattr(self, "repair_requested", False)))
         label = "1 Unsaved Change" if count == 1 else f"{count} Unsaved Changes"
         self.pending.setText(label if count else "No Changes")
+        self.next.setEnabled(bool(count))
         self.status.clear()
 
     def mark_invalid(self, widget, message):
@@ -1321,7 +1324,7 @@ class Settings(QDialog):
         bar.setStyleSheet(views.STYLE.substitute(colours))
         bar.configure(values, colours)
         bar._icon.setPixmap(QIcon.fromTheme("image-x-generic", layout.format_icon("image", colours)).pixmap(18))
-        bar.set_stats([("Dimensions", "2400 × 1600"), ("Format", "JPEG"), ("Size", "1.8 MiB")])
+        bar.set_stats([("Dimensions", "2400 × 1600"), ("Format", "JPEG"), ("Size", "1.8 MB")])
 
     def preference_pages(self):
         from qv.preview import views

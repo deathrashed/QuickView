@@ -382,7 +382,7 @@ def _print(window, path):
 
 
 def actions(window, path):
-    kind = window.current_kind
+    kind = "other" if window._unreadable else window.current_kind
     ext = Path(path).suffix.lower()
     result = []
 

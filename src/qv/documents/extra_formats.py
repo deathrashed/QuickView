@@ -173,16 +173,18 @@ def _present(window, path, shell, doc, options):
         page = overview(shell, window._file_icon(path), doc["kind"], Path(path).name, dict(doc["rows"]))
         if binary and (data := sample(path)):
             from PySide6.QtGui import QFontDatabase
-            from PySide6.QtWidgets import QPlainTextEdit
-            tabs = git_tabs(window.theme)
-            tabs.addTab(page, "Overview")
+            from PySide6.QtWidgets import QPlainTextEdit, QStackedWidget
+            views_stack = QStackedWidget()
+            views_stack.addWidget(page)
             hex_view = QPlainTextEdit(window._hex_text(data))
             hex_view.setReadOnly(True)
             hex_view.setLineWrapMode(QPlainTextEdit.NoWrap)
             hex_view.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))
-            tabs.addTab(hex_view, "Hex")
+            views_stack.addWidget(hex_view)
+            shell.mode_changed.connect(lambda mode: views_stack.setCurrentIndex(mode == "Hex"))
+            views_stack.setCurrentIndex(shell.current_mode == "Hex")
             window._byte_sample(shell, data)
-            page = tabs
+            page = views_stack
         elif doc.get("resources"):
             tabs = git_tabs(window.theme)
             tabs.addTab(page, "Overview")
@@ -220,10 +222,9 @@ def _present(window, path, shell, doc, options):
 
 
 def show(window, path, **options):
-    from qv.documents import template_packages
+    from qv.documents import binary_headers, template_packages
 
     window.clear_content()
-    shell = window._make_shell(window._file_icon(path))
     mime = window.mime_db.mimeTypeForFile(path).name()
     job = dict(
         op="extra",
@@ -233,6 +234,9 @@ def show(window, path, **options):
         **options,
     )
     kind = _kind(job["name"], mime)
+    # A binary's two views switch from the header, as they do for any other file.
+    views_of_bytes = ("Overview", "Hex") if kind in binary_headers.KINDS.values() else ()
+    shell = window._make_shell(window._file_icon(path), views_of_bytes)
     if kind in ("SQLite", "Parquet"):
         from qv.app.window import SETTINGS
 

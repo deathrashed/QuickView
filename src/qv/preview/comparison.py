@@ -50,6 +50,7 @@ def _button(shell, label, callback):
 
 def _table(headers, rows):
     table = QTableWidget(len(rows), len(headers))
+    table.setTabKeyNavigation(False)
     table.setShowGrid(False)
     table.setHorizontalHeaderLabels(headers)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
@@ -271,6 +272,7 @@ def _visual(shell, kind, doc, images, update):
 
 def show(window, kind):
     from qv.app import window as q
+    from qv.preview import developer
 
     paths = list(window.selection)
     names = [os.path.basename(path) or path for path in paths]
@@ -300,7 +302,8 @@ def show(window, kind):
         if not visual:
             shell.status.set_parts(["Comparing…"])
         job = dict(
-            op="compare", second_path=paths[1], names=names, kind=kind, index=index, style=q.CODE_STYLE
+            op="compare", second_path=paths[1], names=names, kind=kind, index=index,
+            style=developer.syntax_style(q.SETTINGS, QColor(window.theme["bg"]).lightness() < 128),
         )
         frames = []
 

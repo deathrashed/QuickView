@@ -63,8 +63,8 @@ class Columns(Folder):
         self.assertEqual([rows[n].data(1, views.FRACTION_ROLE) for n in ("big", "small", "old")], [1.0, 0.25, 0.0])
         self.assertIsInstance(self.view.itemDelegateForColumn(1), views.SizeBarDelegate)
         colour = lambda name: rows[name].foreground(3).color()
-        self.assertEqual(colour("big"), QColor(theme.SCARLET))
-        self.assertEqual(colour("small"), QColor(theme.BLAZE))
+        self.assertEqual(colour("big"), QColor(theme.AMBER))
+        self.assertEqual(colour("small"), QColor(theme.ORANGE))
         self.assertEqual(colour("old"), QColor(self.w.theme["text_faint"]))
 
 

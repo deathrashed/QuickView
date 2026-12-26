@@ -9,6 +9,15 @@ project has no version tags yet, so entries are dated.
 
 ### Fixed
 
+- **Tab** leaves a table instead of stepping through every cell, and moves through a window from top to bottom.
+- Every button, switch, slider and swatch shows a clear outline when the keyboard reaches it.
+- Code is readable in light themes. The default style switches to a light one; a style you chose is kept.
+- Damaged images, PDFs and other known files say so, and no longer offer edits that cannot work.
+- An empty folder says so in the main view. A missing file offers **Show Folder** in place of **Open**.
+- Chart greys, including the one for documents, show up in light themes.
+- Executable `.bin` files get the program screen with **Run Program**.
+- A window showing a wide table opens wide enough for its columns.
+- Removing Quick View from the AppImage also removes the icons it copied.
 - An empty code file no longer breaks the sidebar, and a busy Dolphin gets a second look before following gives up.
 - `uninstall.sh --purge` also removes the folder history and the Shiki modules.
 - Setup run from the AppImage points menus at the image, not its temporary mount.
@@ -20,6 +29,15 @@ project has no version tags yet, so entries are dated.
 
 ### Changed
 
+- Rendered HTML has the same header, tabs and sidebar as other documents.
+- **Follow System** uses your desktop's accent for tabs, switches and **Apply** as well as selections.
+- Small buttons, tabs and swatches are at least 24 pixels high and wide.
+- Audio without a cover shows a music symbol above its title, and quiet recordings fill the waveform.
+- Dates run from yellow (today) to orange (this month). Red is kept for problems.
+- **Apply** in Settings lights up only when there is something to apply.
+- Sidebars no longer repeat the header, chart a single value, or offer two kinds of Edit.
+- Disk, folder and weekly figures are three labelled bars in place of nested rings.
+- Sizes read the same everywhere (1 kB is 1,000 bytes), and binary files switch views from the header.
 - Recent folders moved from the folder sidebar to the ⋯ menu. Run buttons look like the other header buttons.
 - Image requests now release the display callbacks as soon as the image
   appears. A complete cache entry can still finish after navigation.

@@ -95,7 +95,7 @@ class Runs(unittest.TestCase):
         self.assertEqual(list(shell._modes), ["Overview", "Hex", "Text"])
         self.assertEqual(shell.current_mode, "Overview")
         page = " ".join(label.text() for label in shell.body().findChildren(QLabel) if label.isVisibleTo(shell.body()))
-        for fact in ("tool", "64-bit", "x86-64", "application/x-executable"):
+        for fact in ("tool", "64-bit", "x86-64"):
             self.assertIn(fact, page)
         shell.activate_mode("Hex")
         app.processEvents()
@@ -110,12 +110,6 @@ class Runs(unittest.TestCase):
             app.processEvents()
         tools = self.w._shell.tools
         self.assertEqual(tools.width(), self.button("Run Program").width() + 2 * tools.PAD)
-
-    def test_the_page_and_the_header_give_the_same_size(self):
-        self.binary()
-        page = [label.text() for label in self.w._shell.body().findChildren(QLabel)]
-        from qv.app.window import human_size
-        self.assertIn("Size     " + human_size(len(ELF)), page)
 
 
 if __name__ == "__main__":

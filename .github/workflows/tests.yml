@@ -83,7 +83,7 @@ jobs:
     container: fedora:latest
     steps:
       - name: Install packaging tools
-        run: dnf install -y python3-pyside6 rpm cpio binutils tar gzip zstd findutils curl
+        run: dnf install -y python3-pyside6 rpm cpio binutils tar gzip zstd findutils curl git
 
       - uses: actions/checkout@v5
 

@@ -102,14 +102,14 @@ class BinaryHeaders(unittest.TestCase):
                 b"\x89HDF\r\n\x1a\n\0\0\0\0\0\10\10".ljust(96, b"\0"),
                 "HDF5",
                 "Offset Size",
-                "8 B",
+                "8 bytes",
             ),
             (
                 ".he5",
                 b"\x89HDF\r\n\x1a\n\3\4\4".ljust(48, b"\0"),
                 "HDF5",
                 "Length Size",
-                "4 B",
+                "4 bytes",
             ),
             (
                 ".hdf",

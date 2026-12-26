@@ -104,7 +104,7 @@ class Preview(unittest.TestCase):
         job.done(True, "")
         labels = [label.text() for label in self.w._shell.findChildren(QLabel)]
         self.assertIn("Permissions", labels)
-        self.assertIn("4 B", labels)
+        self.assertIn("4 bytes", labels)
         self.assertIn(self.path, labels)
 
     def test_project_controls_fit_and_change_page(self):

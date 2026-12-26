@@ -135,7 +135,8 @@ class FileFilters(QWidget):
                 border-radius: $radius_btn; padding: 4px 8px; }
             #typeChip { background: $surface; color: $text; border: 1px solid $line;
                 border-radius: $radius_btn; min-height: 22px; font-size: 12px; }
-            #typeChip:hover, #typeChip:focus, #typeChip:checked { background: transparent; border-color: transparent; }
+            #typeChip:hover, #typeChip:checked { background: transparent; border-color: transparent; }
+            #typeChip:focus { border-color: $ring; }
             #typeChip:disabled { color: $text_muted; }
             #filterName:focus { border-color: $ring; }
         """).substitute(window.theme))
@@ -337,7 +338,7 @@ class TreeMap(QWidget):
 
     def paintEvent(self, event):
         from qv.app.window import _guess_mime
-        from qv.preview.views import CATEGORY_COLOUR, category_of, human_size
+        from qv.preview.views import CATEGORY_COLOUR, category_of, human_size, mark
 
         self.tiles = []
         painter = QPainter(self)
@@ -358,7 +359,7 @@ class TreeMap(QWidget):
             label = name or "Other Files"
             size_text = human_size(size)
             self.tiles.append((tile, name, size_text))
-            colour = QColor(CATEGORY_COLOUR[category_of(label, _guess_mime(label))])
+            colour = QColor(mark(CATEGORY_COLOUR[category_of(label, _guess_mime(label))], self.theme))
             painter.fillRect(tile, QColor(self.theme["surface_head"]))
             painter.fillRect(tile.left(), tile.top(), tile.width(), min(4, tile.height()), colour)
             if tile.width() < 40 or tile.height() < metrics.height() + 4:
@@ -419,8 +420,9 @@ def breadcrumbs(window, shell, path):
     c = shell.theme
     bar.setStyleSheet(f"""
         #pathBar {{ border-top: 1px solid {c['line']}; background: {c['bg_alt']}; }}
-        #pathBar > QPushButton {{ background: transparent; color: {c['text_dim']}; padding: 2px 4px; border: none; }}
-        #pathBar > QPushButton:hover, #pathBar > QPushButton:focus {{ color: {c['text']}; background: {c['btn_hover']}; }}
+        #pathBar > QPushButton {{ background: transparent; color: {c['text_dim']}; padding: 2px 3px; border: 1px solid transparent; min-height: 18px; }}
+        #pathBar > QPushButton:hover {{ color: {c['text']}; background: {c['btn_hover']}; }}
+        #pathBar > QPushButton:focus {{ border-color: {c['ring']}; }}
         #pathBar > QPushButton::menu-indicator {{ image: none; width: 0; }}
         #pathBar QLabel {{ color: {c['text']}; }}
     """)
@@ -437,6 +439,7 @@ def breadcrumbs(window, shell, path):
         more = QPushButton("…")
         more.setAccessibleName("Parent Folders")
         more.setToolTip("Parent Folders")
+        more.setMinimumWidth(24)
         menu = QMenu(more)
         menu.setToolTipsVisible(True)
 

@@ -166,6 +166,17 @@ CATEGORIES = (
     ("Archives", "#858585"), ("Folders", "#c2c2c2"), ("Other", "#646464"),
 )
 CATEGORY_COLOUR = dict(CATEGORIES)
+
+
+def mark(colour, panel):
+    """A chart colour for this panel. The greys are drawn for a dark one, so a light one mirrors them."""
+    ink = QColor(colour)
+    if ink.hsvSaturation() or QColor(panel["bg"]).lightness() < 128:
+        return colour
+    grey = 255 - ink.red()
+    return QColor(grey, grey, grey).name()
+
+
 VALUE_COLOUR = {"Object": palette.AMBER, "Array": palette.SCARLET, "Null": "#858585",
                 "Number": palette.BLAZE, "Boolean": palette.ORANGE, "String": "#c2c2c2"}
 
@@ -248,7 +259,7 @@ STYLE = Template(POPUPS + STEPPERS + """
         background-color: $surface; border: 1px solid $line;
         border-radius: $radius_btn;
     }
-    #statCap { color: $text_muted; font-size: 10px; }
+    #statCap { color: $text_muted; font-size: 11px; }
     #statVal { color: $text_bright; font-size: 13px; font-weight: 600; }
     #statSep { background-color: $line; }
     #seg {
@@ -259,13 +270,13 @@ STYLE = Template(POPUPS + STEPPERS + """
     #seg QPushButton {
         background: transparent; color: $text_soft; border: 1px solid transparent;
         border-radius: $radius_btn; padding: 2px 12px; font-size: 12px;
-        font-weight: 500;
+        font-weight: 500; min-height: 18px;
     }
     #seg QPushButton:enabled:hover:!checked:!pressed { background-color: $tint; color: $text_bright; }
     #seg QPushButton:disabled { color: $text_muted; }
     #previewTools QPushButton[compact="true"] { padding: 0; text-align: center; }
     #typeChip { background: transparent; color: $text; border: 1px solid $line; border-radius: $radius_btn;
-        font-size: 11px; padding: 2px 8px; text-align: left; }
+        font-size: 11px; padding: 2px 8px; text-align: left; min-height: 18px; }
     #typeChip:hover, #typeChip:checked { background: $tint; border-color: $tint_line; color: $text_bright; }
     #toolPanel { background: transparent; border: none; }
     #toolRow { background: transparent; color: $text; border: 1px solid transparent; border-radius: $radius_btn;
@@ -282,7 +293,6 @@ STYLE = Template(POPUPS + STEPPERS + """
         border-radius: $radius_btn; padding: 4px 8px; font-size: 12px;
     }
     QComboBox:hover { background: $btn_hover; }
-    QComboBox:focus { border-color: $slider_handle; }
     QComboBox::drop-down { width: 22px; border: none; }
     QComboBox::down-arrow { image: url("@chevron@"); width: 14px; height: 14px; }
     QComboBox#archiveEncoding, QComboBox#viewMode {
@@ -292,13 +302,12 @@ STYLE = Template(POPUPS + STEPPERS + """
     #gallerySize { border-radius: $radius_btn; padding: 1px 3px 1px 6px; }
     #gallerySize::drop-down { width: 16px; }
     #gallerySize::down-arrow { width: 12px; height: 12px; }
-    #zoomTools QPushButton { background: $btn; color: $text; border-radius: $radius_btn; padding: 2px 7px; }
+    #zoomTools QPushButton { background: $btn; color: $text; border-radius: $radius_btn; padding: 1px 7px;
+        border: 1px solid transparent; min-height: 20px; }
     #zoomTools QPushButton:hover { background: $tint; }
     #fontSample { border: 1px solid $line; border-radius: $radius_btn; padding: 9px 12px; background: $bg_alt; color: $text; }
-    #fontSample:focus { border-color: $slider_handle; }
     QSpinBox#freezeCount { min-width: 30px; background: $surface_alt; color: $text;
         border: 1px solid $input_border; border-radius: $radius_btn; }
-    QSpinBox#freezeCount:focus { border-color: $text_dim; }
     #rangeMinimum, #rangeMaximum, #databasePager, #splitSource, #outlineSearch, #keySearch {
         background: $btn; color: $text; border: 1px solid $line;
         border-radius: $radius_btn; padding: 3px 6px;
@@ -307,9 +316,6 @@ STYLE = Template(POPUPS + STEPPERS + """
     #outlineSearch:focus, #keySearch:focus { border-color: $ring; }
     #databasePager:disabled { color: $text_faint; }
     #splitSource:checked { background: $tint; border-color: $tint_line; }
-    #rangeMinimum:focus, #rangeMaximum:focus, #splitSource:focus {
-        border-color: $text_dim;
-    }
     QProgressBar#dataProgress, QProgressBar#installProgress {
         background: $slider_groove; border: none; border-radius: 3px; }
     QProgressBar#installProgress::chunk { background: $ring; border-radius: 3px; }
@@ -338,8 +344,8 @@ STYLE = Template(POPUPS + STEPPERS + """
     #statusBar { background-color: $bg; border-top: 1px solid $line; }
     #statusBar QLabel { color: $text_faint; font-size: 11px; }
     #statusBar QPushButton {
-        background: $btn; color: $text; border: none; border-radius: $radius_btn;
-        padding: 2px 9px; font-size: 11px;
+        background: $btn; color: $text; border: 1px solid transparent; border-radius: $radius_btn;
+        padding: 1px 8px; font-size: 11px;
     }
     #statusBar QPushButton:hover { background: $tint; }
     #statusSep { background-color: $line; }
@@ -347,13 +353,12 @@ STYLE = Template(POPUPS + STEPPERS + """
     #inspector { background-color: $bg_alt; border: none;
                  border-left: 1px solid $line; }
     #inspector QCheckBox { spacing: 0; padding: 3px; border: 1px solid transparent; border-radius: $radius_btn; }
-    #inspector QCheckBox:focus { border-color: $text_dim; }
     #inspBody { background-color: $bg_alt; }
     QLabel#inspCount { color: $text; font-size: 12px; }
     #inspHead { border: 1px solid transparent; border-radius: $radius_btn;
         padding: 0 4px; text-align: left; background: transparent; }
     #distribution { background: transparent; color: $text_bright; font-size: 12px; font-weight: 600;
-        border: none; text-align: left; padding: 3px 4px; }
+        border: none; text-align: left; padding: 3px 4px; min-height: 18px; }
     #logLevel { background: transparent; border: 1px solid $line; border-radius: $radius_btn;
         font-size: 12px; color: $text; padding: 3px 0; }
     #logLevel:checked { background: $tint; border-color: $tint_line; color: $text_bright; font-weight: 600; }
@@ -413,7 +418,10 @@ STYLE = Template(POPUPS + STEPPERS + """
     #inspCopy { background: transparent; border-color: transparent; }
     #applyPermissions:enabled { background: $sel_tree; color: $sel_text; }
     #inspAction:disabled, #addCue:disabled, #applyPermissions:disabled { background: $surface; color: $text_faint; }
-    #seg QPushButton:focus, #barBtn:focus, #applyPermissions:focus { border-color: $text_faint; }
+    #seg QPushButton:focus, #barBtn:focus, #applyPermissions:focus, #inspAction:focus, #addCue:focus, #inspCopy:focus,
+    #typeChip:focus, #toolRow:focus, #logLevel:focus, #zoomTools QPushButton:focus, #inspector QCheckBox:focus,
+    #splitSource:focus, #rangeMinimum:focus, #rangeMaximum:focus, #statusBar QPushButton:focus,
+    QComboBox:focus, #fontSample:focus, QSpinBox#freezeCount:focus { border-color: $ring; }
 """.replace("@chevron@", str(ICONS / "chevron-down.svg"))
    .replace("@drop@", str(ICONS.parent / "qtshadcn/chevron-down.svg")))
 
@@ -1137,7 +1145,7 @@ class Banner(QFrame):
         self.dismiss.setAccessibleName("Dismiss Notice")
         self.dismiss.setToolTip("Dismiss Notice")
         self.dismiss.setIcon(control_icon("x", theme["text"]))
-        self.dismiss.setFixedSize(22, 22)
+        self.dismiss.setFixedSize(24, 24)
         self.dismiss.clicked.connect(self.hide)
         lay.addWidget(self.dismiss)
         self.hide()
@@ -1657,9 +1665,9 @@ class Inspector(QScrollArea):
             self._add(strip)
         else:
             self._row(strip, trailing)
-        strip.setStyleSheet("#seg QPushButton { padding: 1px 2px; }")
+        strip.setStyleSheet("#seg QPushButton { padding: 1px 2px; min-height: 20px; }")
         layout = QHBoxLayout(strip)
-        layout.setContentsMargins(2, 2, 2, 2)
+        layout.setContentsMargins(1, 1, 1, 1)
         layout.setSpacing(2)
         group = QButtonGroup(strip)
         for i, label in enumerate(labels):
@@ -1721,9 +1729,9 @@ class Inspector(QScrollArea):
         button = QPushButton()
         button.setCursor(Qt.PointingHandCursor)
         frame = QFrame(objectName="seg")  # framed like the tabs beside it
-        frame.setStyleSheet("#seg QPushButton { padding: 1px 4px; min-width: 0; }")
+        frame.setStyleSheet("#seg QPushButton { padding: 1px 4px; min-width: 0; min-height: 20px; }")
         QHBoxLayout(frame).addWidget(button)
-        frame.layout().setContentsMargins(2, 2, 2, 2)
+        frame.layout().setContentsMargins(1, 1, 1, 1)
 
         def name_button():
             metric = self._choices.setdefault("Measure", "Size")
@@ -1906,7 +1914,7 @@ class Inspector(QScrollArea):
         layout.setSpacing(1)
         digits = max(len(f"{count:,}") for _, count in rows)
         for i, (name, count) in enumerate(rows):
-            colour = VALUE_COLOUR[name]
+            colour = mark(VALUE_COLOUR[name], self.theme)
             parts.append((count / total, colour))
             descriptions.append(f"{name} {count:,} ({count / total:.1%})")
             action = (lambda value=name: on_select(value)) if on_select else None
@@ -1998,7 +2006,7 @@ class Inspector(QScrollArea):
                     size, count = values[column], values[-1]
                     label = name if metric == "Count" else f"{name}  ·  {count:,}"
                     amount = plural(count, "item") if metric == "Count" or not size else human_size(size)
-                    rows.append((label, size, amount, colour))
+                    rows.append((label, size, amount, mark(colour, self.theme)))
             rows.sort(key=lambda row: -row[1])
             self.stack(rows, chips, by_count=metric == "Count")
 
@@ -2051,7 +2059,7 @@ class Inspector(QScrollArea):
             lay.addWidget(name, 1)
             lay.addWidget(val)
             legend.append(row)
-        if ring and (chips or on_select) and bar.total:
+        if ring and len(rows) > 1 and (chips or on_select) and bar.total:
             ring = ContentsRing(bar, rows, self.theme, by_count)
             bar.setObjectName("shareBar")
             summary = self._row(ring.title, ring.amount)
@@ -2230,7 +2238,7 @@ class Inspector(QScrollArea):
                 toggle.setStyleSheet("QToolButton { border: none; background: transparent; }")
                 toggle.setIcon(control_icon("chevron-down", self.theme["text_faint"]))
                 toggle.setIconSize(QSize(14, 14))
-                toggle.setFixedSize(18, 18)
+                toggle.setFixedSize(24, 24)
                 toggle.toggled.connect(update)
                 lay.addWidget(toggle)
             entries.append((row, level, toggle))
@@ -2285,7 +2293,7 @@ class Inspector(QScrollArea):
         btn.setAccessibleName(title)
         btn.setObjectName("inspCopy")
         btn.setFlat(path)
-        btn.setFixedSize(QSize(22, 22) if path else QSize(26, 24))
+        btn.setFixedSize(QSize(24, 24) if path else QSize(26, 24))
         if path:
             btn.setIconSize(QSize(14, 14))
         btn.setToolTip(btn.accessibleName())

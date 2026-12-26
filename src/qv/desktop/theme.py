@@ -288,7 +288,7 @@ def breeze(palette) -> dict:
     if abs(alt.lightness() - win.lightness()) < 8:
         alt = _shift(win, 8, dark)
     mid = _mix(win, text, 0.16)
-    faint = _mix(win, text, 0.70)
+    faint = _mix(win, text, 0.78)
 
     panel = {
         "bg": _hex(win),
@@ -325,8 +325,8 @@ def breeze(palette) -> dict:
 
         "accent": _hex(highlight),
         "accent_text": accent_ink(_hex(highlight), _hex(highlight_text)),
-        "active": QUICKLOOK["active"],
-        "on_active": QUICKLOOK["on_active"],
+        "active": _hex(highlight),
+        "on_active": accent_ink(_hex(highlight), _hex(highlight_text)),
         "sel_tree": _hex(highlight),
         "sel_table": _hex(highlight),
         "tree_hover": _hex(_mix(alt, highlight, 0.2)),

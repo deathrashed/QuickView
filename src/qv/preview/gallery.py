@@ -93,7 +93,7 @@ def controls(window, shell, settings, photos, chart_modes, chart_mode):
     sizes.setObjectName("gallerySize")
     sizes.ensurePolished()
     sizes.setFixedWidth(max(46, sizes.fontMetrics().horizontalAdvance("XL") + 27))
-    sizes.setFixedHeight(max(22, sizes.fontMetrics().height() + 4))
+    sizes.setFixedHeight(max(24, sizes.fontMetrics().height() + 4))
     sizes.setAccessibleName("Thumbnail Size")
     sizes.setToolTip("Thumbnail Size")
     sizes.addItems(list(SIZES))

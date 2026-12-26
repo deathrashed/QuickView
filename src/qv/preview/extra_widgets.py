@@ -360,7 +360,7 @@ def body(window, shell, doc, options, reload):
             by_cat[cat] = by_cat.get(cat, 0) + size
             largest.append((size, name))
         if by_cat:
-            colours = dict(views.CATEGORIES)
+            colours = {name: views.mark(colour, shell.theme) for name, colour in views.CATEGORIES}
             shell.inspector.section("Contents")
             shell.inspector.stack(sorted(
                 [(cat, amount, views.human_size(amount), colours.get(cat, views.CHART_COLOURS[-1]))
@@ -464,6 +464,7 @@ def body(window, shell, doc, options, reload):
     from qv.preview import data_views, facets
 
     table = QTableWidget(len(rows), len(headers))
+    table.setTabKeyNavigation(False)
     table.setShowGrid(False)
     cell = data_views.NumericItem if kind in ("SQLite", "Parquet", "OFX", "QFX", "DBF") else QTableWidgetItem
     table.setHorizontalHeaderLabels(headers)

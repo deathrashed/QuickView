@@ -10,6 +10,9 @@ NAMES = {"PIL": "pillow", "libarchive": "libarchive-c", "yaml": "pyyaml", "shibo
          "fontTools": "fonttools", "tree_sitter": "tree-sitter"}
 # Comes from the distribution, never from pip.
 SYSTEM = {"gi", "qv"}
+# Imported by bare name from beside the importer. Listed one by one: matching every
+# module's file name would hide a library, as rendering/markdown.py hid `markdown`.
+LOCAL = {"protocol"}
 
 
 def declared(name):
@@ -32,8 +35,7 @@ class Packaging(unittest.TestCase):
                     imported.update(a.name.split(".")[0] for a in node.names)
                 elif isinstance(node, ast.ImportFrom) and not node.level:
                     imported.add(node.module.split(".")[0])
-        local = {p.stem for p in (ROOT / "src/qv").rglob("*.py")}
-        needed = {NAMES.get(n, n).lower() for n in imported - set(sys.stdlib_module_names) - SYSTEM - local}
+        needed = {NAMES.get(n, n).lower() for n in imported - set(sys.stdlib_module_names) - SYSTEM - LOCAL}
         self.assertEqual(sorted(needed - declared("package.in")), [])
 
     def test_portable_builds_install_the_package_requirements(self):

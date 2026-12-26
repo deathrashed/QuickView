@@ -521,6 +521,8 @@ def uninstall():
                            (data_home() / "kio/servicemenus/quickview-servicemenu.desktop", menu_text())]:
         if not path.is_symlink() and generated_entry(path, expected):
             path.unlink()
+    if APPIMAGE:  # only the copy made for setup; inside the image the originals stay
+        shutil.rmtree(resources(), ignore_errors=True)
 
 
 if __name__ == "__main__":

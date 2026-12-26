@@ -28,7 +28,7 @@ class SharedControls(unittest.TestCase):
         shell.show()
         _app.processEvents()
         button = next(b for b in shell.inspector.findChildren(QPushButton) if b.text() == "Size")
-        self.assertLessEqual(button.parentWidget().height(), 27)
+        self.assertLessEqual(button.parentWidget().height(), 28)  # 24 px targets and their margins
         self.assertLessEqual(action.height(), 25)
         self.assertGreaterEqual(action.height(), 24)
         head = shell.inspector.findChild(QPushButton, "inspHead")

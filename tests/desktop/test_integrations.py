@@ -61,6 +61,10 @@ class Setup(unittest.TestCase):
             self.assertNotIn(str(repo), entry.read_text())
         icon = self.data / "icons/hicolor/512x512/apps/quickviewowl.png"
         self.assertTrue(icon.resolve().is_relative_to(self.data) and icon.is_file())
+        subprocess.run([sys.executable, "-c", "from qv.desktop import integrations as fm; fm.uninstall()"],
+                       check=True, env={**os.environ, "APPDIR": str(repo), "APPIMAGE": image,
+                                        "PYTHONPATH": str(repo / "src")})
+        self.assertFalse((self.data / "quickview/resources").exists())
 
     def test_conflict_never_overwrites_another_binding(self):
         original = '<gui><ActionProperties><Action name="other" shortcut="F3; Space"/></ActionProperties></gui>'

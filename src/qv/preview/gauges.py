@@ -331,31 +331,6 @@ class Trend(QWidget):
         p.drawPolyline(QPolygonF(line))
 
 
-class Rings(QWidget):
-    """Nested rings, outermost first: parts of (label, fraction, colour), with the figures beside."""
-
-    def __init__(self, parts, theme):
-        super().__init__(objectName="nestedRings")
-        self.parts, self.colours = parts, theme
-        self.setFixedHeight(92)
-        self.setAccessibleName(" · ".join(f"{name} {part:.0%}" for name, part, _ in parts))
-
-    def paintEvent(self, _event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.Antialiasing)
-        for index, (name, part, colour) in enumerate(self.parts):
-            inset = 5 + index * 12
-            circle = QRectF(inset, inset, 92 - 2 * inset, 92 - 2 * inset)
-            p.setPen(QPen(QColor(self.colours["line"]), 8))
-            p.drawEllipse(circle)
-            p.setPen(QPen(QColor(colour), 8, Qt.SolidLine, Qt.RoundCap))
-            if part > 0:
-                p.drawArc(circle, 90 * 16, -max(1, round(360 * 16 * part)))
-            p.setPen(QColor(colour))
-            p.drawText(QRectF(106, 20 + index * 19, self.width() - 106, 18), Qt.AlignLeft | Qt.AlignVCenter,
-                       f"● {name} {part:.0%}")
-
-
 class LoadingDots(QWidget):
     """Three dots taking turns, beside what is being waited for."""
 

@@ -108,6 +108,18 @@ class FramedButton(QPushButton):
                     gradient.setColorAt(stop, QColor(colour))
                 painter.setPen(QPen(gradient, 1))
             painter.drawRoundedRect(rect, self.radius, self.radius)
+            if self.hasFocus():
+                painter.setBrush(Qt.NoBrush)
+                painter.setPen(QPen(QColor(self._ring()), 1.5))
+                painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), self.radius, self.radius)
+
+    def _ring(self):
+        parent = self.parentWidget()
+        while parent is not None:
+            if isinstance(colours := getattr(parent, "theme", None), dict):
+                return colours["ring"]
+            parent = parent.parentWidget()
+        return theme.AMBER
 
 
 class ActionButton(FramedButton):

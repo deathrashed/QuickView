@@ -68,11 +68,11 @@ class Charts(Folder):
         self.assertEqual(trend.points[-8], 500)
         self.assertIn("this week", trend.accessibleName())
 
-    def test_nested_rings_compare_disk_folder_and_recent_change(self):
+    def test_disk_folder_and_recent_change_are_three_labelled_bars(self):
         panel = self.scanned()
-        rings = panel.findChild(QWidget, "nestedRings")
-        self.assertEqual([name for name, *_ in rings.parts], ["Disk Used", "This Folder", "Changed This Week"])
-        self.assertTrue(all(0 <= part <= 1 for _, part, _ in rings.parts))
+        bars = [bar.accessibleName() for bar in panel.findChildren(views.Bar)]
+        for name in ("Disk Used", "This Folder", "This Week"):
+            self.assertTrue(any(bar.startswith(f"{name} · ") for bar in bars), name)
 
     def test_treemap_is_a_third_chart_style(self):
         with patch.object(config, "CONFIG_FILE", str(self.root / ".qv.conf")), \

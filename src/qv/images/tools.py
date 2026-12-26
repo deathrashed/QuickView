@@ -636,6 +636,7 @@ def raw_mode(window, shell, stack, path, mode):
 
 def _exif_table():
     table = QTableWidget(0, 2)
+    table.setTabKeyNavigation(False)
     table.setEditTriggers(QTableWidget.NoEditTriggers)
     table.setHorizontalHeaderLabels(["Property", "Value"])
     table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
@@ -743,8 +744,8 @@ def palette(insp, shell):
     layout.setSpacing(3)
     for colour, share in tools.shares:  # as wide as its part of the picture
         button = FramedButton(radius=6, tint=False, checkable=True)
-        button.setFixedHeight(22)
-        button.setMinimumWidth(14)
+        button.setFixedHeight(24)
+        button.setMinimumWidth(24)
         button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         buttons.append(button)
         button.setStyleSheet(f"QPushButton {{ background: {colour}; border-radius: 6px; border: 2px solid {insp.theme['bg_alt']}; }}")

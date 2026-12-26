@@ -110,7 +110,7 @@ class DataReaders(unittest.TestCase):
             "waterfall"
         ]
         self.assertIn("Wait 5 ms", rows[0][5])
-        self.assertIn("84 B", rows[0][5])
+        self.assertIn("84 bytes", rows[0][5])
         self.assertNotIn("private", str(rows))
         catalog = {
             "sourceLanguage": "en",

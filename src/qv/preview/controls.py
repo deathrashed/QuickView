@@ -33,6 +33,11 @@ class SeekSlider(QSlider):
     with no special case for which the user meant.
     """
 
+    def sizeHint(self):  # tall enough to hit; the groove stays thin
+        return super().sizeHint().expandedTo(QSize(0, 24))
+
+    minimumSizeHint = sizeHint
+
     def _value_at(self, x: int) -> int:
         opt = QStyleOptionSlider()
         self.initStyleOption(opt)

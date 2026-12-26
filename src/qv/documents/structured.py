@@ -127,7 +127,7 @@ def waterfall(doc):
             details = []
             if type(size) is int and 0 <= size < 2**63:
                 totals[host] = totals.get(host, 0) + size
-                details.append(f"{size:,} B")
+                details.append(f"{size:,} bytes")
             times = entry.get("timings")
             phases = []
             if isinstance(times, dict):
@@ -176,7 +176,7 @@ def waterfall(doc):
             row[0] -= origin
             host, details, phases = row[5:]
             if host in totals:
-                details.append(f"Host total {totals[host]:,} B")
+                details.append(f"Host total {totals[host]:,} bytes")
             row[5:] = [" · ".join([f"Start +{row[0]:,} ms", *details]), phases]
     return rows
 

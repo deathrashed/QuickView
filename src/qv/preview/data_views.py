@@ -7,6 +7,7 @@ from statistics import quantiles
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView,
     QComboBox,
     QGraphicsScene,
@@ -727,6 +728,7 @@ class Frozen(QTableView):
         self.setFocusPolicy(Qt.NoFocus)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setFrameShape(QTableView.NoFrame)
+        self.findChild(QAbstractButton).setAccessibleName("Row Numbers")
         self.setModel(table.model())
         self.setSelectionModel(table.selectionModel())
         self.setItemDelegate(table.itemDelegate())
@@ -978,7 +980,7 @@ def column_trends(inspector, table, columns):
             continue
         step = max(1, len(values) // 60)
         name = table.horizontalHeaderItem(column).text() or f"Column {column + 1}"
-        inspector.note(name)
+        inspector.note(f"{name}, row by row")
         inspector._add(gauges.Trend(values[::step], inspector.theme, f"{name} across {len(values):,} rows",
                                     "columnTrend", 24))
         drawn += 1

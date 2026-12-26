@@ -66,9 +66,10 @@ class SettingsFlow(unittest.TestCase):
         dialog.nav.setCurrentItem(dialog.nav.findItems("Code", Qt.MatchExactly)[0])
         dialog.show()
         app.processEvents()
-        self.assertEqual(dialog.next.grab().toImage().pixelColor(9, 9).name(), "#febb02")
         wrap = dialog.fields["code_wrap"]
+        dialog.fields["code_minimap"].toggle()  # Apply lights up once there is something to apply
         wrap.setChecked(True)
+        self.assertEqual(dialog.next.grab().toImage().pixelColor(9, 9).name(), "#febb02")
         self.assertEqual(wrap.grab().toImage().pixelColor(14, 12).name(), "#febb02")
         self.assertEqual(wrap.y(), dialog.fields["code_minimap"].y())
         size = dialog.fields["code_size"]

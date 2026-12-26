@@ -31,6 +31,7 @@ class AlbumArt(ImageCanvas):
             side = max(5, 160 // self.blur)
             self.backdrop = pix.scaled(side, side, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
         super().setPixmap(pix)
+        self.setMaximumHeight(16777215)  # Qt's "no limit"
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -50,9 +51,25 @@ class AlbumArt(ImageCanvas):
         painter.end()
 
 
+def fill_height(pix):
+    """Stretch a quiet recording's waveform to the height a loud one would have."""
+    image = pix.toImage()
+    middle, rows = image.height() / 2, []
+    for y in range(image.height()):
+        if any(image.pixelColor(x, y).alpha() > 64 for x in range(image.width())):
+            rows.append(y)
+    reach = max((abs(y + 0.5 - middle) + 0.5 for y in rows), default=0)
+    if reach <= 1 or reach >= middle * 0.9:  # silence stays a line
+        return pix
+    top = int(middle - reach)
+    return pix.copy(0, top, pix.width(), image.height() - 2 * top).scaled(
+        pix.size(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+
 def audio_cover(pix, blur, theme):
     art = AlbumArt(pix, blur)
     art.setObjectName("albumArt")
+    art.setMaximumHeight(112)  # until there is a real cover, keep the title beside the symbol
     audio_title = QLabel()
     audio_title.setAlignment(Qt.AlignCenter)
     audio_title.setStyleSheet(
@@ -68,9 +85,11 @@ def audio_cover(pix, blur, theme):
     abox = QVBoxLayout(audio_box)
     abox.setContentsMargins(24, 24, 24, 12)
     abox.setSpacing(8)
+    abox.addStretch()
     abox.addWidget(art, 1)
     abox.addWidget(audio_title)
     abox.addWidget(audio_sub)
+    abox.addStretch()
     return audio_box, art, audio_title, audio_sub
 
 
@@ -528,7 +547,7 @@ class Timeline(_FramePreview):
             self.setPixmap(pix)
             self.raise_()
         else:
-            self.wave = pix
+            self.wave = fill_height(pix)
             self.slider.hide()
         self.show()
 
