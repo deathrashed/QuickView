@@ -76,13 +76,7 @@ APP_IMPORT_BASELINE = {
     "preview/views.py": {"qv.app.window.SETTINGS"},
 }
 
-DIALOG_BASELINE = {
-    "app/reading_settings.py": 1,
-    "media/tools.py": 1,
-    "preview/developer.py": 1,
-    "preview/file_tools.py": 1,
-    "preview/quick_actions.py": 1,
-}
+DIALOG_BASELINE = {}
 
 
 def imports(tree, path):

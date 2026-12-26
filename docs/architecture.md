@@ -70,8 +70,7 @@ Transitive imports and runtime loading require separate tests.
   `APP_IMPORT_BASELINE`. Delete the module entry when its set is empty.
   The test accepts any subset of the recorded targets.
 - Add new UI-free document, image, and rendering modules to `PURE_MODULES`.
-  Mixed UI and parsing modules such as `documents/source_info.py` can join
+  Mixed UI and parsing modules such as `documents/extra_formats.py` can join
   once their widget code is extracted.
-- Use the shared `ThemedDialog` when it is available in `qv.preview.views`.
-  Reduce the per-file `DIALOG_BASELINE` count when a raw `QDialog` call is
-  removed and delete the entry at zero.
+- Use the shared `ThemedDialog` in `qv.preview.views`. `DIALOG_BASELINE` is
+  now empty — zero direct `QDialog(...)` calls are allowed in `src/qv/`.
