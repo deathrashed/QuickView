@@ -1,7 +1,7 @@
 """Shared icons, descriptions and QtShadcn-style action rows."""
 
 from PySide6.QtCore import QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtGui import QColor, QLinearGradient, QPainter, QPen
 from PySide6.QtWidgets import (
     QGridLayout,
     QPushButton,
@@ -118,7 +118,14 @@ class FramedButton(QPushButton):
                     painter.setBrush(tint)
                 painter.setPen(QPen(edge, 1))
             else:
-                painter.setPen(QPen(QColor(colours["tint_line"]), 1))
+                if colours["active"].lower() == theme.AMBER.lower():
+                    gradient = QLinearGradient(rect.topLeft(), rect.topRight())
+                    for stop, colour in ((0, theme.TURBO), (0.35, theme.AMBER),
+                                         (0.70, theme.BLAZE), (1, theme.SCARLET)):
+                        gradient.setColorAt(stop, QColor(colour))
+                    painter.setPen(QPen(gradient, 1))
+                else:
+                    painter.setPen(QPen(QColor(colours["tint_line"]), 1))
             painter.drawRoundedRect(rect, self.radius, self.radius)
             if self.hasFocus():
                 painter.setBrush(Qt.NoBrush)

@@ -197,10 +197,10 @@ def show(window, path):
     nav_row.setContentsMargins(0, 0, 0, 4)
     nav_row.setSpacing(6)
     views.set_theme_style(nav, Template(settings_ui.BUTTON_STYLE + """
-        QPushButton[variant="ghost"] { min-height: 0; padding: 0; }
+        QPushButton[variant="secondary"] { min-height: 0; padding: 0; }
     """), window.theme)
     prev_btn = action_ui.FramedButton(radius=5)
-    prev_btn.setProperty("variant", "ghost")
+    prev_btn.setProperty("variant", "secondary")
     prev_btn.setAccessibleName("Previous Entry")
     prev_btn.setToolTip("Previous Entry")
     prev_btn.setIcon(theme.icon("chevron-left", window.theme["text"]))
@@ -210,7 +210,7 @@ def show(window, path):
     selector.setAccessibleName(first)
     selector.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
     next_btn = action_ui.FramedButton(radius=5)
-    next_btn.setProperty("variant", "ghost")
+    next_btn.setProperty("variant", "secondary")
     next_btn.setAccessibleName("Next Entry")
     next_btn.setToolTip("Next Entry")
     next_btn.setIcon(theme.icon("chevron-right", window.theme["text"]))

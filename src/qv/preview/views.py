@@ -427,7 +427,7 @@ STYLE = Template(POPUPS + STEPPERS + palette.BUTTON_VARIANTS + palette.PRIMITIVE
         border-width: 1px; border-style: solid; border-radius: $radius_btn;
         text-align: left; font-size: 12px; padding: 1px 7px; min-height: 20px;
     }
-    #addCue { background: $surface; color: $text; border: 1px solid $line; }
+    #addCue { background: $surface_alt; color: $text; border: 1px solid $line; }
     #inspAction[popup="true"] {
         background-image: url("@drop@"); background-repeat: no-repeat;
         background-position: right center; background-origin: content;

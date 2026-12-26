@@ -236,7 +236,7 @@ class Checks(QTreeWidget):
 
 
 BUTTON_STYLE = """
-QPushButton { background: $surface; color: $text; border: 1px solid $border;
+QPushButton, QPushButton[variant] { background: $surface; color: $text; border: 1px solid $border;
     border-radius: $radius_btn; min-height: 22px; padding: 2px 10px; }
 QPushButton[variant="outline"] { background: $bg; }
 QPushButton[variant="secondary"] { background: $btn; }
@@ -248,14 +248,14 @@ QPushButton[variant="destructive"]:enabled:hover { background: $bg_alt; }
 QPushButton:checked, QPushButton[variant="default"]:enabled, QPushButton#primary:enabled {
     background: $active; color: $on_active; font-weight: 600; }
 QPushButton#primary { min-width: 60px; }
+QPushButton:disabled { background: $surface_alt; color: $text_muted; border-color: $border; }
 QPushButton:pressed { border-color: $text_bright; }
 QPushButton:focus { border-color: $ring; }
 QPushButton[variant="default"]:enabled:hover, QPushButton#primary:enabled:hover,
 QPushButton[variant="default"]:focus, QPushButton#primary:focus,
 QPushButton:checked:focus { border-color: $on_active; }
-QPushButton[variant="default"]:enabled:pressed, QPushButton#primary:enabled:pressed {
+QPushButton[variant="default"]:pressed, QPushButton#primary:pressed {
     background: $on_active; color: $active; border-color: $active; }
-QPushButton:disabled { background: $surface_alt; color: $text_muted; border-color: $border; }
 """
 
 STYLE = Template("""
@@ -299,7 +299,7 @@ QFrame#choicePopup QListView::item:selected { background: $sel_tree; color: $sel
 QListWidget, QTreeWidget, QPlainTextEdit { background: $bg_alt; alternate-background-color: $surface_alt;
     border-radius: $radius_btn; border: 1px solid $line; color: $text; selection-background-color: $sel_tree;
     selection-color: $sel_text; }
-QPlainTextEdit[codeSample="true"] { padding: 10px; }
+QPlainTextEdit[codeSample="true"] { padding: 4px 8px; }
 QListWidget#nav, QListWidget#results { border: none; outline: none; }
 QListWidget::item { padding: 4px 9px; min-height: 21px; border: 1px solid transparent; border-radius: $radius_btn; }
 QListWidget#nav::item { padding: 0 9px; min-height: 30px; }

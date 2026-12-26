@@ -160,7 +160,7 @@ def attach(window, shell, kind, table, rows):
     search.setAccessibleName(_HINTS[kind])
     search.setClearButtonEnabled(True)
     views.set_theme_style(search, """
-        QLineEdit { background: $surface_alt; color: $text; placeholder-text-color: $text_faint;
+        QLineEdit { background: $btn; color: $text; placeholder-text-color: $text_faint;
                     border: 1px solid $input_border; border-radius: $radius_btn; padding: 4px 8px; }
         QLineEdit:focus { border-color: $ring; }
     """, shell.theme)

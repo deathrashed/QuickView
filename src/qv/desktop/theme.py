@@ -569,7 +569,7 @@ def interface_style(style, values, colours=None):
     import re
 
     if 'qvRole="emptyState"' not in style:
-        style += Template(BUTTON_VARIANTS + PRIMITIVES).substitute(colours or QUICKLOOK)
+        style = Template(BUTTON_VARIANTS + PRIMITIVES).substitute(colours or QUICKLOOK) + "\n" + style
     scale = values.get("ui_scale", 100) / 100
     if scale != 1:
         style = re.sub(r"font-size: (\d+)px", lambda m: f"font-size: {round(int(m[1])*scale)}px", style)

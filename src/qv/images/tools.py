@@ -635,7 +635,10 @@ def raw_mode(window, shell, stack, path, mode):
     shell.raw_jobs.append(job)
 
 
-def _exif_table(colours):
+def _exif_table(colours=None):
+    if colours is None:
+        from qv.desktop import theme
+        colours = theme.QUICKLOOK
     table = QTableWidget(0, 2)
     table.setTabKeyNavigation(False)
     table.setEditTriggers(QTableWidget.NoEditTriggers)
