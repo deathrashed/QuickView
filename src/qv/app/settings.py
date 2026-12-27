@@ -18,7 +18,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QFontDatabase, QIcon, QKeyS
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDialog, QFormLayout,
     QFileDialog, QFrame, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
+    QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
     QSizePolicy, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
@@ -33,6 +33,7 @@ from qv.artcraft import craft
 from qv.desktop.dolphin_follow import desktop_accessibility
 from qv.desktop import integrations as fm
 from qv.preview import engines
+from qv.preview.dialogs import AlertDialog
 from qv.desktop import theme
 from qv.desktop import keycaps, settings_ui
 from qv.desktop.settings_ui import action_button
@@ -304,6 +305,8 @@ class Settings(QDialog):
             self.fields["ui_scale"].valueChanged.connect(self.apply_palette)
         self.nav.currentRowChanged.connect(self.switch)
         self.nav.setCurrentRow(0)
+        if not setup:
+            self.nav.setFocus()
 
     def update_pending(self):
         if self.invalid_field is not None:
@@ -357,8 +360,8 @@ class Settings(QDialog):
             if values["large_controls"] != "on":
                 style += "QListWidget#nav::item { min-height: 18px; padding: 0 8px; }"
             else:
-                style += "QFrame#choices QRadioButton { min-height: 30px; }"
-            style = theme.interface_style(style, values)
+                style += "QFrame#choices QRadioButton { min-height: 30px; max-height: 30px; }"
+            style = theme.interface_style(style, values, c)
             size = QSize(52, 32) if values["large_controls"] == "on" else QSize(42, 26)
             for switch in self.findChildren(settings_ui.Switch):
                 switch.setFixedSize(size)
@@ -687,7 +690,7 @@ class Settings(QDialog):
         if self.setup:
             self.test_dolphin = settings_ui.CheckBox("Test Dolphin Shortcut", self)
         else:
-            self.test_dolphin = action_button("Test Shortcut", "secondary")
+            self.test_dolphin = action_button("Test Shortcut")
             self.test_dolphin.clicked.connect(self.try_dolphin)
             buttons = QHBoxLayout()
             page.addLayout(buttons)
@@ -811,7 +814,7 @@ class Settings(QDialog):
             message = (f"Press {self.key.currentData()} on {sample.name} in the new Dolphin "
                        "window. If Quick View opens, the shortcut works. Press Esc to close the preview.")
         if self.setup:
-            QMessageBox.information(self, "Test Shortcut", "Settings saved. " + message)
+            AlertDialog.information(self, "Test Shortcut", "Settings saved. " + message)
         else:
             self.status.setText(message)
 
@@ -1639,17 +1642,17 @@ class Settings(QDialog):
         page.addLayout(row)
         self.health_summary = note("")
         row.addWidget(self.health_summary, 1)
-        self.missing = action_button("Unavailable", "secondary")
+        self.missing = action_button("Unavailable")
         self.missing.setCheckable(True)
         row.addWidget(self.missing)
-        self.refresh_button = action_button("Refresh", "ghost")
+        self.refresh_button = action_button("Refresh")
         self.refresh_button.clicked.connect(self.refresh)
         self.fields["office_engine"].currentIndexChanged.connect(self.refresh)
         row.addWidget(self.refresh_button)
         self.checks = settings_ui.Checks()
         self.missing.toggled.connect(self.checks.filter_missing)
         if not self.setup:
-            self.copy_report = action_button("Copy Report", "ghost")
+            self.copy_report = action_button("Copy Report")
             self.copy_report.setToolTip("Copy all checks without log entries")
             self.copy_report.clicked.connect(self.copy_checks)
             row.addWidget(self.copy_report)
@@ -1793,7 +1796,7 @@ if __name__ == "__main__":
     try:
         window = Settings(setup="--setup" in sys.argv or not fm.state_file().exists())
     except ERRORS as exc:
-        QMessageBox.warning(None, "Quick View Settings", str(exc))
+        AlertDialog.warning(None, "Quick View Settings", str(exc))
         sys.exit(1)
     from qv.desktop.tray import announce_settings
     window.show()

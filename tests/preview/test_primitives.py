@@ -1,12 +1,13 @@
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QColor, QPalette
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
-from qv.desktop import theme
+from qv.desktop import settings_ui, theme
 from qv.preview import action_ui, views
+from qv.preview.dialogs import AlertDialog, PromptDialog, ShortcutSheet
 from tests.desktop.test_theme import BuildsWindows, contrast
 
 
@@ -23,6 +24,42 @@ def scheme(background, foreground):
 
 
 class Primitives(BuildsWindows, unittest.TestCase):
+    def test_alert_requires_explicit_confirmation_and_preserves_literal_details(self):
+        alert = AlertDialog(None, "Preview Details", "<b>Unavailable</b>")
+        self.addCleanup(alert.deleteLater)
+        detail = next(w for w in alert.findChildren(QLabel) if w.property("qvRole") == "messageDetail")
+        self.assertEqual(detail.textFormat(), Qt.PlainText)
+        alert.action_buttons["OK"].click()
+        self.assertEqual(alert.chosen, "OK")
+        QTimer.singleShot(0, lambda: app.activeModalWidget().reject())
+        self.assertFalse(AlertDialog.question(None, "Remove", "Remove file?", destructive=True))
+
+    def test_profile_prompt_returns_edited_text_and_cancellation(self):
+        def submit():
+            prompt = app.activeModalWidget()
+            prompt.editor.setText("Work")
+            prompt.accept()
+
+        QTimer.singleShot(0, submit)
+        self.assertEqual(PromptDialog.get_text(None, "Duplicate Profile", "Name"), ("Work", True))
+        QTimer.singleShot(0, lambda: app.activeModalWidget().reject())
+        self.assertEqual(PromptDialog.get_text(None, "Duplicate Profile", "Name", "Home"), ("Home", False))
+
+    def test_shortcut_sheet_renders_bindings_and_omits_empty_sections(self):
+        sheet = ShortcutSheet(None, [("Navigation", [("Go To", "Ctrl+G")]), ("Other", [])])
+        self.addCleanup(sheet.deleteLater)
+        self.assertEqual([w.text() for w in sheet.findChildren(QLabel, "section")], ["Navigation"])
+        self.assertEqual([w.text() for w in sheet.findChildren(QLabel, "keycap")], ["Ctrl", "G"])
+        sheet.findChild(QPushButton).click()
+        self.assertEqual(sheet.result(), ShortcutSheet.Accepted)
+
+    def test_settings_tooltips_and_list_indicators_share_the_panel_theme(self):
+        self.assertIn("QToolTip", settings_ui.STYLE.template)
+        self.assertIn(theme.TOOLTIPS, settings_ui.STYLE.template)
+        indicators = theme.checkbox_style(theme.QUICKLOOK)
+        self.assertIn("QListWidget::indicator:checked", indicators)
+        self.assertIn("QListWidget::indicator:unchecked:hover", indicators)
+
     def test_semantic_colours_are_complete_and_legible(self):
         for colours in (theme.QUICKLOOK, theme.breeze(scheme("#202124", "#eeeeee")),
                         theme.breeze(scheme("#fafafa", "#191919")),
@@ -42,6 +79,11 @@ class Primitives(BuildsWindows, unittest.TestCase):
                 self.assertNotIn("$", views.STYLE.substitute(colours))
                 self.assertEqual(colours["popover"], colours["surface"])
                 self.assertEqual(colours["popover_border"], colours["border"])
+                info, warn = QColor(colours["info"]), QColor(colours["warn"])
+                self.assertGreater(info.blue(), info.red())
+                self.assertGreater(warn.red(), warn.blue())
+                for suffix in ("_bg", "_border"):
+                    self.assertNotEqual(colours["info" + suffix], colours["warn" + suffix])
 
     def test_primary_and_destructive_fills_are_visible_in_both_schemes(self):
         for colours in (theme.QUICKLOOK, theme.breeze(scheme("#fafafa", "#191919"))):

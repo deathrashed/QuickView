@@ -127,6 +127,14 @@ QFrame[qvRole="emptyState"] QLabel[qvRole="messageTitle"] { font-size: 13.5px; f
 
 DESTRUCTIVE = BUTTON_VARIANTS + PRIMITIVES
 
+TOOLTIPS = """
+QToolTip {
+    background-color: $popover; color: $text;
+    border: 1px solid $popover_border; border-radius: 6px;
+    padding: 5px 8px; font-size: 11.5px;
+}
+"""
+
 POPUPS = """
 QComboBox { combobox-popup: 0; }
 QComboBox QAbstractItemView {
@@ -288,17 +296,21 @@ def checkbox_style(panel):
         return (ARTWORK / "qtshadcn" / f"check-{ink}.svg").as_posix()
 
     return f"""
-    QCheckBox::indicator {{
+    QCheckBox::indicator, QListWidget::indicator {{
         width: 14px; height: 14px; border-radius: 4px;
-        background: {panel['surface_alt']}; border: 1px solid {panel['text_muted']};
+        background: {panel['surface_alt']}; border: 1px solid {panel['input_border']};
     }}
-    QCheckBox::indicator:unchecked:hover {{ border-color: {panel['text_bright']}; }}
-    QCheckBox::indicator:checked {{
+    QCheckBox::indicator:unchecked:hover, QListWidget::indicator:unchecked:hover {{
+        border-color: {panel['text_bright']};
+    }}
+    QCheckBox::indicator:checked, QListWidget::indicator:checked {{
         background: {panel['active']}; border-color: {panel['active']};
         image: url("{check(panel['active'])}");
     }}
-    QCheckBox::indicator:unchecked:disabled {{ border-color: {panel['line']}; }}
-    QCheckBox::indicator:checked:disabled {{
+    QCheckBox::indicator:unchecked:disabled, QListWidget::indicator:unchecked:disabled {{
+        border-color: {panel['line']};
+    }}
+    QCheckBox::indicator:checked:disabled, QListWidget::indicator:checked:disabled {{
         background: {panel['scroll_handle']}; border-color: {panel['scroll_handle']};
         image: url("{check(panel['scroll_handle'])}");
     }}
@@ -326,8 +338,6 @@ def _accent_tokens(panel):
     lift = _mix(active, QColor(accent_ink(panel["on_active"])), 0.1).name()
     panel.update(ring=readable(panel["active"], panel), active_hover=lift,
                  tint=_mix(sidebar, active, 0.16).name(), tint_line=_mix(sidebar, active, 0.45).name())
-    panel.update(info_bg=panel["tint"], info_border=panel["tint_line"],
-                 info=readable(panel["active"], panel, ("tint",)))
     return panel
 
 
@@ -340,7 +350,8 @@ def _semantic(panel):
     panel.update(muted_fg=readable(panel["text_muted"], panel),
                  badge_fg=readable(panel["text_soft"], panel, ("badge_bg",)))
     base = QColor(panel["bg"])
-    for key in ("warn", "danger", "ok"):
+    panel["info"] = "#5899d8"
+    for key in ("info", "warn", "danger", "ok"):
         tone = QColor(panel[key])
         panel[key + "_bg"] = _mix(base, tone, 0.10).name()
         panel[key + "_border"] = _mix(base, tone, 0.42).name()

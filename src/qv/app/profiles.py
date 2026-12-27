@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QHBoxLayout,
-    QInputDialog,
     QKeySequenceEdit,
     QLineEdit,
     QSpinBox,
@@ -20,6 +19,7 @@ from PySide6.QtWidgets import (
 from qv.desktop import config
 from qv.desktop.settings_ui import action_button
 from qv.preview import developer
+from qv.preview.dialogs import PromptDialog
 from qv.preview.file_tools import LABELS, publish_copy
 
 PRESETS = {
@@ -236,7 +236,7 @@ def page(dialog, note):
         stage(dialog, values)
 
     def duplicate():
-        name, ok = QInputDialog.getText(
+        name, ok = PromptDialog.get_text(
             dialog, "Duplicate Profile", "Name for Current Settings"
         )
         if not ok:

@@ -4,10 +4,9 @@ import importlib.util
 import os
 import shutil
 
-from PySide6.QtWidgets import QMessageBox
-
 from qv.artcraft import craft
 from qv.preview import engines
+from qv.preview.dialogs import AlertDialog
 
 
 def show_diagnostics(window, path, values):
@@ -32,7 +31,7 @@ def show_diagnostics(window, path, values):
         details += "\n\n" + window._outcome.legacy_advice
     if values["privacy_mode"] == "on":
         details += "\n\nPrivacy Mode is on. Preview logging, caching and history are off."
-    QMessageBox.information(window, "Preview Details", details)
+    AlertDialog.information(window, "Preview Details", details)
 
 
 def engine_report(root, shiki):

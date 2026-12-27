@@ -8,10 +8,11 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QButtonGroup, QCheckBox, QComboBox, QDialog, QFileDialog, QFrame,
                                QGridLayout, QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListView,
                                QListWidget, QListWidgetItem, QPushButton, QRadioButton, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout)
+                               QStackedLayout, QTreeWidgetItem, QVBoxLayout)
 
 from qv.desktop import code_themes
 from qv.desktop import keycaps, theme
+from qv.preview.primitives import EmptyState
 
 
 def action_button(text="", variant="outline"):
@@ -299,8 +300,9 @@ QPushButton[variant="secondary"] { background: $btn; }
 QPushButton[variant="ghost"] { background: transparent; border-color: transparent; }
 QPushButton:enabled:hover { background: $btn_hover; }
 QPushButton[variant="outline"]:enabled:hover { background: $surface; }
-QPushButton[variant="destructive"] { background: $bg; color: $text_bright; border-color: $danger; }
-QPushButton[variant="destructive"]:enabled:hover { background: $bg_alt; }
+QPushButton[variant="destructive"] { background: $surface_alt; color: $text; border-color: $border; }
+QPushButton[variant="destructive"]:enabled:hover, QPushButton[variant="destructive"]:enabled:hover:focus {
+    background: $danger_bg; color: $danger; border-color: $danger; }
 QPushButton#reset { background: $surface_alt; color: $text_faint; border: 1px solid $border;
     border-radius: $radius_btn; padding: 0; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; }
 QPushButton#reset:enabled:hover {
@@ -343,11 +345,11 @@ QLabel#status { color: $text; }
 QFrame#choices, QFrame#choicePopup { background: $surface_alt; border: 1px solid $input_border;
     border-radius: $radius_btn; }
 QFrame#choices QRadioButton { background: transparent; color: $text_soft; spacing: 0;
-    padding: 3px 9px; border: 1px solid transparent; border-radius: 4px; }
+    padding: 0 9px; min-height: 18px; max-height: 18px; border: 1px solid transparent; border-radius: 4px; }
 QFrame#choices QRadioButton::indicator { width: 0; height: 0; background: transparent; border: none; }
 QFrame#choices QRadioButton:hover { background: $btn; color: $text; }
-QFrame#choices QRadioButton:checked { background: $sel_tree; color: $sel_text; }
-QFrame#choices QRadioButton:focus { border-color: $text_faint; }
+QFrame#choices QRadioButton:checked { background: $tint; border: 1px solid $tint_line; color: $text_bright; }
+QFrame#choices QRadioButton:focus { border-color: $ring; }
 QFrame#choices QRadioButton:disabled { color: $text_muted; }
 QTabWidget::pane { background: $bg; border: 1px solid $border; border-radius: $radius_btn; }
 QTabBar::tab { background: $surface; color: $text; padding: 5px 12px;
@@ -369,7 +371,8 @@ QListWidget#nav::item { padding: 0 9px; min-height: 30px; }
 QListWidget::item:hover { background: $tree_hover; }
 QListWidget::item:selected, QTreeWidget::item:selected { background: $sel_tree; color: $sel_text; }
 QListWidget#nav::item:selected { border-color: $border; font-weight: 600; }
-QListWidget:focus::item:selected { border-color: $ring; }
+QListWidget:focus, QListWidget#nav::item:selected:focus, QListWidget#results::item:selected:focus {
+    border-color: $ring; }
 QTreeWidget::item { padding: 2px 8px; }
 QHeaderView::section { background: $surface_head; color: $text; border: none; border-bottom: 1px solid $line;
     padding: 6px 9px; font-weight: 600; }
@@ -391,7 +394,7 @@ QCheckBox:focus, QKeySequenceEdit QLineEdit:focus, QLineEdit#search:focus, QPlai
 QLineEdit#search[invalid="true"], QKeySequenceEdit QLineEdit[invalid="true"] { border-color: $danger; }
 QPushButton#demo { font-size: 18px; min-height: 200px; max-height: 260px; border-radius: $radius_panel; background: $bg_alt; }
 QPushButton#demo:checked { background: $bg; color: $text; }
-""" + BUTTON_STYLE + keycaps.STYLE)
+""" + BUTTON_STYLE + keycaps.STYLE + theme.TOOLTIPS)
 
 
 class ThemeBrowser(QDialog):
@@ -417,7 +420,16 @@ class ThemeBrowser(QDialog):
         layout.addLayout(row)
         self.list = QListWidget()
         self.list.setAccessibleName("Themes")
-        layout.addWidget(self.list, 1)
+        colours = getattr(parent, "control_colours", theme.QUICKLOOK)
+        self.hint = EmptyState("Find Themes", icon_name="search", colours=colours,
+                               description="Search VS Code themes on Open VSX or import a local file.")
+        self.no_matches = EmptyState("No Matching Themes", icon_name="search", colours=colours,
+                                     description="Try another search or import a local file.")
+        self.results = QStackedLayout()
+        self.results.addWidget(self.hint)
+        self.results.addWidget(self.no_matches)
+        self.results.addWidget(self.list)
+        layout.addLayout(self.results, 1)
         self.status = QLabel("Search sends your query to Open VSX. Only theme colours are imported.")
         self.status.setObjectName("note")
         self.status.setWordWrap(True)
@@ -454,6 +466,7 @@ class ThemeBrowser(QDialog):
         if self.job.state() != QProcess.NotRunning:
             return
         self.searching = action == "search"
+        self.results.setCurrentWidget(self.hint)
         self.list.clear()
         self.choose.setEnabled(False)
         self.status.setText("Searching Open VSX…" if self.searching else "Reading themes…")
@@ -477,10 +490,13 @@ class ThemeBrowser(QDialog):
             item = QListWidgetItem(title, self.list)
             item.setData(Qt.UserRole, value)
         self.list.setCurrentRow(0)
+        self.results.setCurrentWidget(self.list if rows else self.no_matches)
         self.choose.setEnabled(bool(rows))
         self.choose.setText("Download" if self.searching else "Use Theme")
-        if self.searching:
-            self.status.setText("Choose a pack to see its variants." if rows else "No matching themes.")
+        if not rows:
+            self.status.setText("Only theme colours are imported.")
+        elif self.searching:
+            self.status.setText("Choose a pack to see its variants.")
         else:
             self.status.setText("Choose a variant to preview. Apply saves it locally.")
 

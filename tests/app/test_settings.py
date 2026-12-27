@@ -270,7 +270,7 @@ class SettingsFlow(unittest.TestCase):
         self.assertFalse(dialog.test_dolphin.isChecked())
         dialog.key.setCurrentIndex(dialog.key.findData("Ctrl+Shift+Space"))
         dialog.test_dolphin.setChecked(True)
-        with patch("qv.app.settings.subprocess.Popen") as launch, patch("qv.app.settings.QMessageBox.information") as info:
+        with patch("qv.app.settings.subprocess.Popen") as launch, patch("qv.app.settings.AlertDialog.information") as info:
             def during_test(*_):
                 path = Path(launch.call_args.args[0][-1])
                 self.assertFalse(QImage(str(path)).isNull())

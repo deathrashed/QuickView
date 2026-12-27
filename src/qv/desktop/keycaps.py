@@ -11,7 +11,7 @@ QLabel#keycap { background: $bg_alt; color: $text; border: 1px solid $input_bord
     border-radius: 4px; padding: 0 4px; font-size: 11px; font-weight: 600; }
 QMenu#optionsMenu QFrame#keycaps { background: transparent; border: none; }
 QMenu#optionsMenu QLabel#keycap { background: transparent; color: $muted_fg; border: none;
-    padding: 0 2px; font-size: 11px; font-weight: 500; }
+    padding: 0; font-size: 11px; font-weight: 500; }
 """
 
 
@@ -34,7 +34,7 @@ class Keycaps(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setAlignment(Qt.AlignCenter)
-        layout.setSpacing(3)
+        layout.setSpacing(4 if action is not None else 3)
         self.set_sequence(sequence)
         parent.installEventFilter(self)
 
@@ -75,12 +75,12 @@ def decorate_editor(editor):
 
 
 def decorate_menu(menu):
+    menu.setObjectName("optionsMenu")
     width = 0
     for action in menu.actions():
         if not action.shortcut().isEmpty():
             action.setShortcutVisibleInContextMenu(False)
             caps = Keycaps(menu, action.shortcut(), action)
             width = max(width, caps.sizeHint().width())
-    menu.setObjectName("optionsMenu")
     menu.setStyleSheet("QMenu#optionsMenu { menu-scrollable: 1; }"
                        f"QMenu#optionsMenu::item {{ padding-right: {width + 24}px; }}")
