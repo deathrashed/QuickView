@@ -1727,7 +1727,7 @@ def capture(folder):
         q.apply_settings({**q.SETTINGS, "panel_theme": "breeze", "close_on_blur": "off"})
         w.theme_name = "breeze"
         w.theme = q.theme.load("breeze", app.palette(), accent=q.SETTINGS["accent"])
-        w._apply_panel_style()
+        w._style_panel()
         w.show_files([str(folder / "Trail.patch")])
         ready()
         shot("light")
@@ -1735,7 +1735,7 @@ def capture(folder):
         q.apply_settings({**q.SETTINGS, "panel_theme": "quicklook", "close_on_blur": "off"})
         w.theme_name = "quicklook"
         w.theme = q.theme.load("quicklook", app.palette(), accent=q.SETTINGS["accent"])
-        w._apply_panel_style()
+        w._style_panel()
         w.show_files([str(folder / "Trail.patch")])
         ready()
         shot("light-alt")

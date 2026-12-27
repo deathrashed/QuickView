@@ -9,6 +9,9 @@ project has no version tags yet, so entries are dated.
 
 ### Fixed
 
+- Dolphin reopen and navigation: exact-match retry and startup stale-selection guard keep Quick View on the selected file instead of jumping to the top item, grid-column navigation measures real item extents, fallback sorting matches Dolphin's natural folders-first/hidden-last order, and pressing **Space** reliably toggles Quick View closed while following Dolphin.
+- Settings controls (`QSpinBox`, `QComboBox`, `QPushButton`, `QKeySequenceEdit`, `ChoiceGroup`) hold a uniform **26 px** height under KDE Breeze, with wider spinboxes for `Reading Speed`, `Grid Size`, and `Database Page Size`, contained `#choicePopup` filter popups with themed scrollbars, neutral icon-only **Reset Section** (red frame on hover only), calm-until-hover destructive buttons in Settings, amber-checked `Sidebar Actions` checkboxes, and styled Settings tooltips.
+- SQLite opens the largest non-internal table by default instead of the first alphabetical table; CSV charts sit inside a resizable splitter; `.env` switches cleanly between **Environment** and **Source** tabs; audio cue points persist across file steps within a session with **Copy Cues**; video storyboards surface bounded FFmpeg errors with a **Retry** button and `t=0` fallback; folder search runs incrementally without blocking the UI and honours parent `.gitignore` rules; UTF-16 `.log` files support paginated filtering and density bars.
 - **Tab** leaves a table instead of stepping through every cell, and moves through a window from top to bottom.
 - Every button, switch, slider and swatch shows a clear outline when the keyboard reaches it.
 - Code is readable in light themes. The default style switches to a light one; a style you chose is kept.
@@ -62,6 +65,10 @@ project has no version tags yet, so entries are dated.
 
 ### Added
 
+- Upgraded **Ctrl+K** Command Palette (`ActionSearch`) with leading search icon, fuzzy ranking, right-aligned shortcut keycaps, session-recent actions pinned at the top, and an empty-state placeholder.
+- Upgraded **Ctrl+F** Find bar with uniform 26 px controls, a live `current / total` match counter badge, and **Aa** (case-sensitive) and **.*** (regex) toggle chips.
+- Compact, sub-grouped **⋯ Options** menu (`Open With`, `Copy`, `View`, `Appearance`, `Developer`, `Recent Folders`) including a live **Appearance** switcher for panel theme, density, and inspector width without leaving the preview.
+- Contextual **Keyboard Shortcuts** sheet (**?** / **Ctrl+/**) and themed Shadcn-style **AlertDialog** and **PromptDialog** modals replacing all native `QMessageBox` and `QInputDialog` dialogs across the app, plus optional inline action buttons on toasts.
 - One **Contents** section for folders with **Kind**, **Age** and **Type** tabs and a
   single **Size**/**Count** button, in place of three sections.
 - Click an extension under **Type** to list every file of that type below the folder.
