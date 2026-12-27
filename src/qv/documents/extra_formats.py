@@ -382,17 +382,14 @@ def install_font(path, digest, directory):
 
 def _confirm_install(window, path, digest):
     from PySide6.QtCore import QStandardPaths
-    from PySide6.QtWidgets import QMessageBox
+    from qv.preview.dialogs import AlertDialog
 
     directory = (
         Path(QStandardPaths.writableLocation(QStandardPaths.GenericDataLocation))
         / "fonts"
     )
-    if (
-        QMessageBox.question(
-            window, "Install Font", "Install this font for your account?"
-        )
-        != QMessageBox.Yes
+    if not AlertDialog.question(
+        window, "Install Font", "Install this font for your account?", confirm_label="Yes", cancel_label="No"
     ):
         return
     try:

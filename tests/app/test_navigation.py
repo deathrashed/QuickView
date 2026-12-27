@@ -140,7 +140,7 @@ class Navigation(unittest.TestCase):
         w.selection.append(self.file("blue.png"))
         for label in ("Compare Images", "Change Background", "Copy Colour"):
             with self.subTest(label=label), patch(
-                "qv.images.tools.QInputDialog.getItem", return_value=("White", True)
+                "qv.images.tools.PromptDialog.get_item", return_value=("White", True)
             ):
                 shell.activate_mode("Histogram")
                 dict(q.image_tools.actions(w, path))[label]()

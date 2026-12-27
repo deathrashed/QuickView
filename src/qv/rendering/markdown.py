@@ -19,6 +19,7 @@ from qv.rendering.pages import (
 from qv.rendering.text import text_stats
 
 
+# Explicit reading presets override the panel palette for the document itself.
 READING_THEMES = {
     "github": ("#ffffff","#1f2328","#1f2328","#59636e","system-ui","#0969da"),
     "obsidian": ("#222128","#dcd9e7","#c7abff","#a5a1b6","system-ui","#c5a6fc"),

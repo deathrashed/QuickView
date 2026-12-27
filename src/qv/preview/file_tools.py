@@ -2,8 +2,6 @@
 
 import errno
 import os
-from qv.artcraft import craft
-from qv.preview import engines
 import shutil
 import subprocess
 import tempfile
@@ -16,12 +14,14 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
     QFileDialog,
     QHBoxLayout,
-    QInputDialog,
-    QMessageBox,
     QPlainTextEdit,
     QTableWidget,
     QVBoxLayout,
 )
+
+from qv.artcraft import craft
+from qv.preview import engines
+from qv.preview.dialogs import AlertDialog, PromptDialog
 
 
 def _rename_new(source, destination):
@@ -316,7 +316,7 @@ def _run(window, path, action):
                 )
                 + 1
             )
-        page, ok = QInputDialog.getInt(
+        page, ok = PromptDialog.get_int(
             window, action, "Page", current, 1, max(1, len(window._pdf_labels))
         )
         if not ok:
@@ -369,9 +369,8 @@ def _run(window, path, action):
 
 
 def _print(window, path):
-    if (
-        QMessageBox.question(window, "Print", "Print this PDF on the default printer?")
-        != QMessageBox.Yes
+    if not AlertDialog.question(
+        window, "Print", "Print this PDF on the default printer?", confirm_label="Yes", cancel_label="No"
     ):
         return
     try:
@@ -429,14 +428,14 @@ def actions(window, path):
         if isinstance(table, QTableWidget):
 
             def filter_table():
-                query, ok = QInputDialog.getText(window, "Filter Rows", "Contains (empty shows all)")
+                query, ok = PromptDialog.get_text(window, "Filter Rows", "Contains (empty shows all)")
                 if ok:
                     filter_rows(table, query)
 
             def copy_as():
                 choices = [f"{scope} · {fmt}" for scope in ("Visible Rows", "Column")
                            for fmt in ("CSV", "JSON", "Markdown")]
-                choice, ok = QInputDialog.getItem(window, "Copy As", "Selection", choices, 0, False)
+                choice, ok = PromptDialog.get_item(window, "Copy As", "Selection", choices)
                 if ok:
                     scope, fmt = choice.split(" · ")
                     column = max(0, table.currentColumn()) if scope == "Column" else None
@@ -470,7 +469,7 @@ def actions(window, path):
             except OSError as exc:
                 window.notify(str(exc), "error")
                 return
-            QMessageBox.information(
+            AlertDialog.information(
                 window, "Permissions", f"{stat.filemode(mode)}   ({stat.S_IMODE(mode):04o})"
             )
 

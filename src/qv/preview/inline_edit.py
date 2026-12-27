@@ -7,9 +7,10 @@ import stat
 
 from PySide6.QtCore import QIODevice, QSaveFile, QStorageInfo, Qt, QTimer, Signal
 from PySide6.QtGui import QFontDatabase, QKeySequence, QShortcut, QSyntaxHighlighter
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QVBoxLayout, QWidget
 
 from qv.desktop.theme import set_theme_style
+from qv.preview.dialogs import AlertDialog
 from qv.preview.primitives import Button
 
 
@@ -278,16 +279,11 @@ class InlineEditor(QWidget):
     def confirm_close(self):
         if not self.dirty:
             return True
-        prompt = QMessageBox(QMessageBox.Question, "Unsaved Changes",
-                             "Save your changes before leaving the editor?",
-                             QMessageBox.Save | QMessageBox.Discard | QMessageBox.Cancel, self)
-        prompt.setDefaultButton(QMessageBox.Cancel)
-        discard = prompt.button(QMessageBox.Discard)
-        discard.setProperty("variant", "destructive")
-        discard.style().polish(discard)
-        choice = prompt.exec()
-        prompt.deleteLater()
-        return choice == QMessageBox.Discard or (choice == QMessageBox.Save and self._save())
+        choice = AlertDialog.ask(
+            self, "Unsaved Changes", "Save your changes before leaving the editor?",
+            choices=[("Discard", "destructive", False), ("Cancel", "outline", True), ("Save", "default", False)],
+        )
+        return choice == "Discard" or (choice == "Save" and self._save())
 
     def cancel(self):
         if self.confirm_close():

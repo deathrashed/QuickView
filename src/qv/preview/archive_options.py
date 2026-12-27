@@ -3,8 +3,9 @@
 import re
 from pathlib import Path
 
-from PySide6.QtWidgets import QComboBox, QInputDialog, QLineEdit
+from PySide6.QtWidgets import QComboBox
 
+from qv.preview.dialogs import PromptDialog
 from qv.preview.navigation import FileFilters
 
 VOLUME = re.compile(r"(?i)(?:\.(?:7z|zip|tar)\.\d{3,5}|\.part\d{1,5}\.rar|\.[zr]\d\d)$")
@@ -99,8 +100,8 @@ def unlock_listing(window, path, mime):
 def ask_password(window, job):
     data = window._archive_data
     path = window.current_path
-    password, accepted = QInputDialog.getText(
-        window, "Encrypted File", "Archive Password", QLineEdit.Password
+    password, accepted = PromptDialog.get_text(
+        window, "Encrypted File", "Archive Password", password=True
     )
     if (
         not accepted

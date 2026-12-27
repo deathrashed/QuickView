@@ -498,7 +498,7 @@ class PreviewTools(unittest.TestCase):
         source.write_bytes(b"original")
         with (
             patch("PySide6.QtWidgets.QFileDialog.getSaveFileName", return_value=(str(source), "")),
-            patch("PySide6.QtWidgets.QMessageBox.warning"),
+            patch("qv.preview.dialogs.AlertDialog.warning"),
         ):
             self.assertFalse(file_tools.save_copy(self.w, str(source), "copy.txt", b"changed"))
         self.assertEqual(source.read_bytes(), b"original")

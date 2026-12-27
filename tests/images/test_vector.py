@@ -128,7 +128,7 @@ class Vector(unittest.TestCase):
             export = next(b for b in shell.findChildren(QPushButton) if b.text() == "Export")
             choices = {a.text(): a for a in export.menu().actions()}
             self.assertIn("Export PNG", choices)
-            with patch("qv.images.tools.QInputDialog.getInt", return_value=(180, True)):
+            with patch("qv.images.tools.PromptDialog.get_int", return_value=(180, True)):
                 choices["Export JPEG"].trigger()
             job = w._action_job.request
             self.assertEqual(job["op"], "image_export")

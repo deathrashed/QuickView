@@ -5,7 +5,6 @@ owns the format. The one action, running a make target, is explicit and
 confirmed.
 """
 
-import html
 import json
 import os
 import re
@@ -13,8 +12,9 @@ import shlex
 from shutil import which
 from xml.parsers import expat
 
-from PySide6.QtWidgets import QMenu, QMessageBox
+from PySide6.QtWidgets import QMenu
 
+from qv.preview.dialogs import AlertDialog
 from qv.preview.launch import _identity, _terminal
 
 MAX_CHARS = 512_000
@@ -637,17 +637,16 @@ def _run_targets(window, shell, path, targets):
             window.notify("make or a terminal was not found", "failure")
             return
         shown = shlex.join(["make", "-C", directory, "-f", base, "--", target])
-        answer = QMessageBox.question(
+        answer = AlertDialog.ask(
             window,
             "Run Make Target",
-            f"<p>Run this in a terminal?</p><p><code>{html.escape(shown)}</code></p>"
-            f"<p>Directory: <b>{html.escape(directory)}</b></p>"
-            "<p>This runs outside the preview sandbox with your account’s permissions. "
-            "The target’s recipe can do anything. Only run makefiles you trust.</p>",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
+            f"Run this in a terminal?\n\n{shown}\n\nDirectory: {directory}\n\n"
+            "This runs outside the preview sandbox with your account’s permissions. "
+            "The target’s recipe can do anything. Only run makefiles you trust.",
+            choices=[("No", "outline", True), ("Yes", "destructive", False)],
+            tone="danger",
         )
-        if answer != QMessageBox.Yes:
+        if answer != "Yes":
             return
         if window._shell is not shell or original != _identity(window, path):
             window.notify("File changed. Reopen the preview first.", "failure")

@@ -10,12 +10,12 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
-    QInputDialog,
     QListWidget,
     QStackedWidget,
 )
 from qv.artcraft import craft
 from qv.preview import views
+from qv.preview.dialogs import PromptDialog
 
 
 def _preview_pixmap(encoded):
@@ -238,7 +238,7 @@ def _export(window, path, app, label, suffix):
             return
         job["merge_path"] = other
     elif label == "Split PDF":
-        pages, ok = QInputDialog.getText(window, label, "Pages (1,3,5-8)")
+        pages, ok = PromptDialog.get_text(window, label, "Pages (1,3,5-8)")
         if not ok:
             return
         job["pages"] = pages.strip()
@@ -246,7 +246,7 @@ def _export(window, path, app, label, suffix):
         for noun in ("Frame", "Layer", "Page", "Artboard", "Slide"):
             if noun in label:
                 current = getattr(window._shell, "project_index", 0)
-                number, ok = QInputDialog.getInt(
+                number, ok = PromptDialog.get_int(
                     window, label, noun, current + 1, 1, 10000
                 )
                 if not ok:

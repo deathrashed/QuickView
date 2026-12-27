@@ -6,6 +6,7 @@ from unittest.mock import patch
 from PySide6.QtWidgets import QPushButton, QWidget
 
 from qv.app import window as q
+from qv.preview.dialogs import AlertDialog
 from tests.support.qt import Job, app
 
 
@@ -202,8 +203,6 @@ class Interactive(unittest.TestCase):
             )
 
     def test_script_run_and_outline(self):
-        from PySide6.QtWidgets import QMessageBox
-
         path = self.root / "foo; touch bar.sh"
         path.write_text("#!/bin/bash\nfoo() { :; }")
         with (
@@ -218,10 +217,10 @@ class Interactive(unittest.TestCase):
                 self.w._shell.findChild(q.QLabel, "inspBadge").toolTip(), "Function"
             )
             run = self.button("Run Script")
-            with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+            with patch.object(AlertDialog, "ask", return_value="No"):
                 run.click()
             launch.assert_not_called()
-            with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+            with patch.object(AlertDialog, "ask", return_value="Yes"):
                 run.click()
                 path.write_text("changed")
                 run.click()
@@ -530,7 +529,7 @@ class Interactive(unittest.TestCase):
         self.assertEqual(self.root.stat().st_mode, mode)
 
     def test_permission_edit_checks_identity(self):
-        from PySide6.QtWidgets import QCheckBox, QMessageBox
+        from PySide6.QtWidgets import QCheckBox
 
         self.w.show_files([str(self.root)])
         app.processEvents()
@@ -542,7 +541,7 @@ class Interactive(unittest.TestCase):
             if b.accessibleName() == "Other Read"
         )
         box.click()
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+        with patch.object(AlertDialog, "ask", return_value="Yes"):
             self.button("Apply Permissions").click()
             self.assertEqual(self.root.stat().st_mode & 7, 4)
             box.click()
@@ -572,7 +571,7 @@ class Interactive(unittest.TestCase):
     @patch("qv.preview.launch._terminal", new=lambda: ["xdg-terminal-exec", "--"])
     def test_project_install_confirm_progress_and_terminal(self):
         from PySide6.QtTest import QTest
-        from PySide6.QtWidgets import QMessageBox, QProgressBar
+        from PySide6.QtWidgets import QProgressBar
 
         script = self.root / "install.sh"
         script.write_text("#!/bin/bash\nprintf 'done\\n'\n")
@@ -580,11 +579,11 @@ class Interactive(unittest.TestCase):
             self.w.show_files([str(self.root)])
             pool.globalInstance().start.call_args.args[0]()
         app.processEvents()
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+        with patch.object(AlertDialog, "ask", return_value="No"):
             self.button("Install Here").click()
             self.assertIsNone(getattr(self.w, "_install_process", None))
         with (
-            patch.object(QMessageBox, "question", return_value=QMessageBox.Yes),
+            patch.object(AlertDialog, "ask", return_value="Yes"),
             patch.object(self.w, "_launch") as run,
         ):
             self.button("Install in Terminal").click()

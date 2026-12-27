@@ -85,7 +85,7 @@ class MediaPreferences(unittest.TestCase):
             controls["state"]["position"] = 2400
             return 2, True
 
-        with patch("qv.media.tools.QInputDialog.getInt", side_effect=choose), \
+        with patch("qv.media.tools.PromptDialog.get_int", side_effect=choose), \
              patch("qv.media.tools._export") as export:
             dict(media_tools.actions(w, w.current_path))["Create GIF"]()
             self.assertEqual(export.call_args.args[-1], 300)
@@ -203,7 +203,7 @@ class Scrubbing(unittest.TestCase):
         owner.current_path = self.path
         target = self.root / "cancelled.webm"
         with patch("qv.media.tools.QFileDialog.getSaveFileName", return_value=(str(target), "")), \
-                patch("PySide6.QtWidgets.QMessageBox.warning") as warning, patch("sys.excepthook") as errors:
+                patch("qv.preview.dialogs.AlertDialog.warning") as warning, patch("sys.excepthook") as errors:
             media_tools._export(owner, self.path, media_tools.command(q.find_bwrap(), q.sandbox_flags),
                                 "Convert", "webm", ["-map", "0:v:0", "-f", "webm"])
             owner.deleteLater()
@@ -217,7 +217,7 @@ class Scrubbing(unittest.TestCase):
         from qv.media import tools as media_tools
         target = self.root / name
         with patch("qv.media.tools.QFileDialog.getSaveFileName", return_value=(str(target), "")), \
-             patch("PySide6.QtWidgets.QMessageBox.warning") as warning:
+             patch("qv.preview.dialogs.AlertDialog.warning") as warning:
             dict(media_tools.actions(w, self.path))[action]()
             for i in range(200):
                 if target.exists() or warning.called:
@@ -237,18 +237,18 @@ class Scrubbing(unittest.TestCase):
         self.assertEqual(app.clipboard().text(), "00:00:01.234")
         frame = self.export(w, "Save Frame", "snapshot.png")
         self.assertEqual(q.QImage(str(frame)).width(), 96)
-        with patch("qv.media.tools.QInputDialog.getInt", return_value=(1, True)):
+        with patch("qv.media.tools.PromptDialog.get_int", return_value=(1, True)):
             gif = self.export(w, "Create GIF", "sample.gif")
             self.assertTrue(gif.read_bytes().startswith(b"GIF"))
-        with patch("qv.media.tools.QInputDialog.getItem", return_value=("WAV", True)):
+        with patch("qv.media.tools.PromptDialog.get_item", return_value=("WAV", True)):
             audio = self.export(w, "Extract Audio", "sample.wav")
             self.assertTrue(audio.read_bytes().startswith(b"RIFF"))
         self.assertEqual(Path(self.path).read_bytes(), original)
         with patch("qv.media.tools.QFileDialog.getSaveFileName", return_value=(str(frame), "")), \
-             patch("PySide6.QtWidgets.QMessageBox.warning") as warning:
+             patch("qv.preview.dialogs.AlertDialog.warning") as warning:
             dict(media_tools.actions(w, self.path))["Save Frame"]()
             warning.assert_not_called()
-            self.assertIn("#fe9702", w.toast.styleSheet())
+            self.assertEqual(w.toast.ink, w.theme["toast_followup"])
             self.assertIn("new filename", w.toast.accessibleName())
 
     def test_copy_tags_convert_and_retag(self):
@@ -257,7 +257,7 @@ class Scrubbing(unittest.TestCase):
         w._media_controls["info"] = {"artist": "Band", "title": "Song"}
         dict(media_tools.actions(w, self.path))["Copy Tags"]()
         self.assertIn("Artist: Band", app.clipboard().text())
-        with patch("qv.media.tools.QInputDialog.getItem", return_value=("FLAC", True)):
+        with patch("qv.media.tools.PromptDialog.get_item", return_value=("FLAC", True)):
             audio = self.export(w, "Convert", "converted.flac")
             self.assertTrue(audio.read_bytes().startswith(b"fLaC"))
         w.current_path = str(audio)
@@ -270,7 +270,7 @@ class Scrubbing(unittest.TestCase):
 
     def test_embedded_art_and_video_conversion(self):
         video = self.show(True)
-        with patch("qv.media.tools.QInputDialog.getItem", return_value=("WebM", True)):
+        with patch("qv.media.tools.PromptDialog.get_item", return_value=("WebM", True)):
             result = self.export(video, "Convert", "converted.webm")
         self.assertTrue(result.read_bytes().startswith(bytes.fromhex("1a45dfa3")))
         track = str(self.root / "song.flac")

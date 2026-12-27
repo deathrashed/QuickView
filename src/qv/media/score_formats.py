@@ -21,6 +21,7 @@ KINDS = {
 }
 MIB = 1 << 20
 AUP3_MAX_BYTES = 128 * MIB
+# Track colours and the piano roll background are baked into the score preview PNG.
 COLORS = ("#72bae5", "#f6bc70", "#a4d393", "#ba9ae1", "#ef8d99")
 PITCHES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
 

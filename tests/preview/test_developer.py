@@ -108,6 +108,12 @@ class Preview(unittest.TestCase):
         self.assertTrue(pills["Errors"].isChecked())
         self.assertIn("4", pills["All"].text())
         self.assertIn("1", pills["Warnings"].text())
+        self.w.theme_name = "breeze"
+        colours = dict(self.w.theme, warn="#8c5300", danger="#ad1734")
+        with patch.object(self.w, "_resolve_theme", side_effect=lambda: setattr(self.w, "theme", colours)):
+            self.w._refresh_theme()
+        self.assertIn(colours["warn"], pills["Warnings"].styleSheet())
+        self.assertIn(colours["danger"], pills["Errors"].styleSheet())
         self.assertIn("1 error on this page", [w.text() for w in shell.inspector.findChildren(q.QLabel)])
         pills["Debug"].click()
         self.assertEqual(self.w._render_job.request["log_page"], {"start": 0, "level": "Debug"})
@@ -181,7 +187,7 @@ class Preview(unittest.TestCase):
             self.frame(text, lexer="Python", folds=[[1, 121]], outline=[["F", "run", 1, 0]])
             edit = self.w._code_view
             edit.fold(1)
-            with patch("PySide6.QtWidgets.QInputDialog.getInt", return_value=(75, True)):
+            with patch("qv.preview.dialogs.PromptDialog.get_int", return_value=(75, True)):
                 developer.go_to(self.w)
             app.processEvents()
             self.assertEqual(edit.textCursor().blockNumber(), 74)
@@ -316,7 +322,7 @@ class Preview(unittest.TestCase):
         developer.open_as(self.w, "", "extension")
 
     def test_language_server_decline_and_private_guards(self):
-        from PySide6.QtWidgets import QMessageBox
+        from qv.preview.dialogs import AlertDialog
 
         from qv.preview import language_server
 
@@ -326,12 +332,12 @@ class Preview(unittest.TestCase):
             patch.object(language_server.os, "access", return_value=True),
             patch.object(q, "find_bwrap", return_value="bwrap"),
             patch.object(language_server, "Session") as launch,
-            patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel) as confirm,
+            patch.object(AlertDialog, "ask", return_value="Cancel") as confirm,
         ):
             language_server.start(self.w)
             self.assertIn(str(self.root / "app.py"), confirm.call_args.args[2])
             launch.assert_not_called()
-            confirm.return_value = QMessageBox.Yes
+            confirm.return_value = "Yes"
             with patch.dict(q.SETTINGS, privacy_mode="on"):
                 language_server.start(self.w)
                 launch.assert_not_called()

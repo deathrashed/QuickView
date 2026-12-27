@@ -9,9 +9,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from PySide6.QtWidgets import QMessageBox, QPushButton
+from PySide6.QtWidgets import QPushButton
 
 from qv.app import window as q
+from qv.preview.dialogs import AlertDialog
 from qv.preview import build_inspector as bi
 from qv.preview.launch import _identity
 from tests.support.qt import Job, app
@@ -575,7 +576,7 @@ class Attach(unittest.TestCase):
         calls, _ = self.recorded("Makefile", "a:\n\ttrue\n", build_identity=None)
         self.assertIn("Run Target", [s[0] for s in self.sections(calls)])
 
-    def run_target(self, argv_terminal=("xdg-terminal-exec", "--hold", "--"), answer=QMessageBox.Yes):
+    def run_target(self, argv_terminal=("xdg-terminal-exec", "--hold", "--"), answer="Yes"):
         shell, path = self.shell("Makefile", "all:\n\t@echo hi\n")
         text = "all:\n\t@echo hi\n"
         bi.attach(self.w, shell, path, text, Mock())
@@ -585,7 +586,7 @@ class Attach(unittest.TestCase):
         ask = Mock(return_value=answer)
         with patch("qv.preview.build_inspector._terminal", return_value=list(argv_terminal)), \
                 patch("qv.preview.build_inspector.which", return_value="/usr/bin/make"), \
-                patch.object(QMessageBox, "question", ask):
+                patch.object(AlertDialog, "ask", ask):
             self.rows(shell)["Run all"].click()
         return launch, ask, path
 
@@ -597,9 +598,10 @@ class Attach(unittest.TestCase):
         message = ask.call_args.args[2]
         self.assertIn(shlex.join(["make", "-C", str(self.root), "-f", "Makefile", "--", "all"]), message)
         self.assertIn(str(self.root), message)
+        self.assertIn(("No", "outline", True), ask.call_args.kwargs["choices"])
 
     def test_declined_confirmation_never_launches(self):
-        launch, _ask, _path = self.run_target(answer=QMessageBox.No)
+        launch, _ask, _path = self.run_target(answer="No")
         launch.assert_not_called()
 
     def test_changed_file_blocks_the_run(self):
@@ -611,7 +613,7 @@ class Attach(unittest.TestCase):
         (self.root / "Makefile").write_text("all:\n\t@rm -rf nothing\n")
         with patch("qv.preview.build_inspector._terminal", return_value=["t", "--"]), \
                 patch("qv.preview.build_inspector.which", return_value="/usr/bin/make"), \
-                patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                patch.object(AlertDialog, "ask", return_value="Yes"):
             self.rows(shell)["Run all"].click()
         launch.assert_not_called()
 

@@ -6,8 +6,8 @@ from unittest.mock import patch
 
 from PySide6.QtGui import QContextMenuEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QMessageBox
 from qv.app import window as q
+from qv.preview.dialogs import AlertDialog
 from tests.support.qt import Job, app
 
 
@@ -94,7 +94,7 @@ class Session(unittest.TestCase):
         toast = self.w.toast
         self.assertTrue(toast.isVisible())
         self.assertEqual(toast.text(), "Path copied")
-        self.assertIn("#fee801", toast.styleSheet())
+        self.assertEqual(toast.ink, self.w.theme["ok"])
         self.assertAlmostEqual(toast.geometry().center().x(), self.w.panel.rect().center().x(), delta=1)
         self.assertLess(toast.y(), self.w.panel.height() // 2)
         self.assertTrue(toast.testAttribute(q.Qt.WA_TransparentForMouseEvents))
@@ -118,13 +118,13 @@ class Session(unittest.TestCase):
     def test_toast_outcomes_replace_and_clear_on_navigation(self):
         self.w._launch(["/missing/quickview-test-program"], str(self.a))
         toast = self.w.toast
-        self.assertIn("#fc3401", toast.styleSheet())
+        self.assertEqual(toast.ink, self.w.theme["toast_failure"])
         self.w._copy_image(str(self.root / "missing.png"))
-        self.assertIn("#fd6f01", toast.styleSheet())
-        for outcome, colour in (("followup", "#fe9702"), ("info", "#febb02")):
+        self.assertEqual(toast.ink, self.w.theme["warn"])
+        for outcome, token in (("followup", "toast_followup"), ("info", "ring")):
             self.w.notify("<b>" + "long " * 100, outcome)
             self.assertEqual(toast.textFormat(), q.Qt.PlainText)
-            self.assertIn(colour, toast.styleSheet())
+            self.assertEqual(toast.ink, self.w.theme[token])
             self.assertTrue(self.w.panel.rect().contains(toast.geometry()))
         self.w.show_files([str(self.b)])
         self.assertFalse(toast.isVisible())
@@ -247,23 +247,23 @@ class Session(unittest.TestCase):
         self.addCleanup(self._discard_draft)
         self.a.write_text("other writer")
         QTest.qWait(400)
-        with patch.object(QMessageBox, "warning") as modal:
+        with patch.object(AlertDialog, "warning") as modal:
             QTest.keyClick(edit, q.Qt.Key_S, q.Qt.ControlModifier)
             modal.assert_not_called()
         self.assertIn("Save As", self.w.toast.text())
-        self.assertIn("#fe9702", self.w.toast.styleSheet())
-        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Cancel):
+        self.assertEqual(self.w.toast.ink, self.w.theme["toast_followup"])
+        with patch.object(AlertDialog, "ask", return_value="Cancel"):
             self.w.show_files([str(self.b)])
             self.w.close()
         self.assertEqual(self.w.current_path, str(self.a))
         self.assertTrue(edit.isVisible())
         self.assertIn("draft", edit.toPlainText())
-        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Discard):
+        with patch.object(AlertDialog, "ask", return_value="Discard"):
             QTest.keyClick(edit, q.Qt.Key_Escape)
         self.assertEqual(self.a.read_text(), "other writer")
 
     def _discard_draft(self):
-        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Discard):
+        with patch.object(AlertDialog, "ask", return_value="Discard"):
             self.w.dismiss()
 
     def test_save_as_can_copy_unchanged_text_and_avoids_a_late_collision(self):
@@ -383,12 +383,12 @@ class Session(unittest.TestCase):
         self.choose("Edit Inline")
         QTest.keyClicks(self.w.focusWidget(), "draft")
         other = self.w.new_window(str(self.b))
-        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Cancel), \
+        with patch.object(AlertDialog, "ask", return_value="Cancel"), \
                 patch.object(app, "quit") as quit:
             other._quit()
             quit.assert_not_called()
         other.close()
-        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Discard):
+        with patch.object(AlertDialog, "ask", return_value="Discard"):
             self.w.dismiss()
 
     def test_live_reload_survives_delete_then_late_recreation(self):

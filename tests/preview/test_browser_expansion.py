@@ -628,6 +628,8 @@ class BrowserExpansion(unittest.TestCase):
             self.assertTrue(preview.isVisible())
 
     def test_encrypted_sibling_requires_password(self):
+        from PySide6.QtCore import QTimer
+
         archive = self.root / "private.zip"
         archive.touch()
         self.w.show_files([str(archive)])
@@ -641,11 +643,18 @@ class BrowserExpansion(unittest.TestCase):
         self.w._render_job.frame(b"a")
         self.w._render_job.done(True, "")
         app.processEvents()
-        with patch(
-            "qv.preview.archive_options.QInputDialog.getText",
-            return_value=("example", True),
-        ):
-            self.assertTrue(self.w._step_member(1))
+        modes = []
+
+        def unlock():
+            dialog = app.activeModalWidget()
+            field = dialog.findChild(QLineEdit)
+            modes.append(field.echoMode())
+            field.setText("example")
+            dialog.accept()
+
+        QTimer.singleShot(0, unlock)
+        self.assertTrue(self.w._step_member(1))
+        self.assertEqual(modes, [QLineEdit.Password])
         self.assertEqual(self.w._render_job.request.get("password"), "example")
 
     def test_locked_listing_only_offers_unlock(self):

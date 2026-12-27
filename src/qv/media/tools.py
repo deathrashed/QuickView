@@ -8,12 +8,14 @@ import tempfile
 from PySide6.QtCore import QEvent, QPoint, QProcess, QRect, QTime, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QInputDialog, QLabel,
-    QHBoxLayout, QLineEdit, QProgressDialog, QPushButton, QSizePolicy, QTimeEdit, QToolTip, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QLabel,
+    QHBoxLayout, QLineEdit, QProgressDialog, QSizePolicy, QTimeEdit, QToolTip, QVBoxLayout, QWidget,
 )
 
 from qv.preview import views
+from qv.preview.dialogs import PromptDialog
 from qv.preview.image_views import ImageCanvas
+from qv.preview.primitives import Button
 
 
 def subtitle_style(size, colour, opacity):
@@ -334,14 +336,7 @@ class Analysis(_FramePreview):
         self.resolve_command = resolve_command
         self.setTextFormat(Qt.PlainText)
         self.setWordWrap(True)
-        self.retry_button = QPushButton("Retry")
-        self.retry_button.setProperty("variant", "outline")
-        views.set_theme_style(self.retry_button, Template("""
-            QPushButton {background: $btn; color: $text; border: 1px solid $line;
-                border-radius: $radius_btn; padding: 5px 14px;}
-            QPushButton:hover {background: $btn_hover;}
-            QPushButton:focus {border-color: $ring;}
-        """), shell.theme)
+        self.retry_button = Button("Retry", variant="outline", colours=shell.theme)
         self.retry_button.clicked.connect(self.retry)
         self.retry_button.hide()
         layout = QVBoxLayout(self)
@@ -545,9 +540,7 @@ class ClipRange(QWidget):
             QTimeEdit:focus {border-color: $ring;}
         """), theme)
         self.shell = window._shell
-        button = self.button = QPushButton("Clip", objectName="openBtn")
-        button.setProperty("variant", "outline")
-        button.setCheckable(True)
+        button = self.button = Button("Clip", object_name="openBtn", variant="outline", checkable=True, colours=theme)
         button.setToolTip("Drag on the waveform or enter start and end times")
         controls.insertWidget(4, button)
         row = QHBoxLayout(self)
@@ -562,10 +555,9 @@ class ClipRange(QWidget):
             row.addWidget(field)
             if field is self.start:
                 row.addWidget(QLabel("–"))
-        self.play = QPushButton("Play Clip", objectName="openBtn")
-        self.save = QPushButton("Save Clip", objectName="openBtn")
+        self.play = Button("Play Clip", object_name="openBtn", variant="outline", colours=theme)
+        self.save = Button("Save Clip", object_name="openBtn", variant="outline", colours=theme)
         for action in (self.play, self.save):
-            action.setProperty("variant", "outline")
             row.addWidget(action)
         row.addStretch()
         self.hide()
@@ -887,7 +879,7 @@ def actions(window, path):
 
     def gif():
         position = start()
-        duration, ok = QInputDialog.getInt(window, "Create GIF", "Seconds From Here", 3, 1, 15)
+        duration, ok = PromptDialog.get_int(window, "Create GIF", "Seconds From Here", 3, 1, 15)
         if ok:
             _export(window, path, cmd, "Create GIF", "gif", [
                 "-map", "0:V:0", "-t", str(duration), "-vf", "fps=12,scale='min(640,iw)':-1",
@@ -897,7 +889,7 @@ def actions(window, path):
         title = "Extract Audio" if extract else "Convert"
         audio = extract or not video
         formats = list(AUDIO_CODECS) if audio else ["MP4", "WebM"]
-        fmt, ok = QInputDialog.getItem(window, title, "Format", formats, 0, False)
+        fmt, ok = PromptDialog.get_item(window, title, "Format", formats)
         if not ok:
             return
         ext = fmt.lower()

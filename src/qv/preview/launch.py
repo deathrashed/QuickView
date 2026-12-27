@@ -11,13 +11,13 @@ from pathlib import Path
 from PySide6.QtCore import QMimeDatabase, Qt
 from PySide6.QtWidgets import (
     QLabel,
-    QMessageBox,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
 from qv.preview import action_ui, views
+from qv.preview.dialogs import AlertDialog, PromptDialog
 
 
 def _identity(window, path):
@@ -44,21 +44,16 @@ def _action(window, shell, path, label, argv, confirm=False):
         return
 
     interpreter = argv[-2] if not argv[-2].startswith("-") else ""
-    how = f" with {html.escape(interpreter)}" if interpreter else ""
+    how = f" with {interpreter}" if interpreter else ""
 
     def start():
-        if (
-            confirm
-            and QMessageBox.question(
-                window,
-                label,
-                f"<p>Run <b>{html.escape(path)}</b>{how} in a terminal?</p>"
-                "<p>This runs outside the preview sandbox with your account’s permissions. Only run scripts you trust.</p>",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            != QMessageBox.Yes
-        ):
+        if confirm and AlertDialog.ask(
+            window, label,
+            f"Run {path}{how} in a terminal?\n\n"
+            "This runs outside the preview sandbox with your account’s permissions. Only run scripts you trust.",
+            choices=[("No", "outline", True), ("Yes", "destructive", False)],
+            tone="danger",
+        ) != "Yes":
             return
         if window._shell is not shell or original != _identity(window, os.path.realpath(path)):
             window.notify("File changed. Reopen the preview first.", "failure")
@@ -429,14 +424,13 @@ def _confirm(window, shell, cmd, cwd, warning):
     if getattr(window, "_install_process", None):
         window.notify("Another installation or download is running.", "info")
         return False
-    approved = QMessageBox.question(
+    approved = AlertDialog.ask(
         window,
         "Review Command",
-        f"{warning}<p>Working folder<br><b>{html.escape(str(cwd))}</b></p><pre>{html.escape(shlex.join(cmd))}</pre>",
-        QMessageBox.Yes | QMessageBox.No,
-        QMessageBox.No,
+        f"{warning}\n\nWorking folder\n{cwd}\n\n{shlex.join(cmd)}",
+        choices=[("No", "outline", True), ("Yes", "default", False)],
     )
-    return approved == QMessageBox.Yes and window._shell is shell
+    return approved == "Yes" and window._shell is shell
 
 
 def _run(window, shell, cmd, cwd, dest=None, *, page=None, method=""):
@@ -579,8 +573,6 @@ def install_controls(window, shell, path, inline, terminal):
 
 
 def project_actions(window, shell, path):
-    from PySide6.QtWidgets import QInputDialog
-
     folder = Path(path)
     if (
         window._snapshot
@@ -591,7 +583,7 @@ def project_actions(window, shell, path):
         return None, None
 
     def clone():
-        url, ok = QInputDialog.getText(
+        url, ok = PromptDialog.get_text(
             window, "Clone Repository", "HTTPS Repository URL"
         )
         if not ok:

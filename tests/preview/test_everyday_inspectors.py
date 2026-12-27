@@ -31,8 +31,8 @@ class EverydayInspectors(unittest.TestCase):
         self.button("150 PPI").click()
         app.sendPostedEvents(None, QEvent.DeferredDelete)
         self.assertIn("508 × 254 mm", [label.text() for label in shell.inspector.findChildren(QLabel)])
-        with (patch.object(tools.QInputDialog, "getItem", return_value=("JPEG", True)),
-              patch.object(tools.QInputDialog, "getInt", return_value=(600, True))):
+        with (patch.object(tools.PromptDialog, "get_item", return_value=("JPEG", True)),
+              patch.object(tools.PromptDialog, "get_int", return_value=(600, True))):
             self.button("Export As…").click()
         self.assertEqual(self.w._action_job.request, {
             "op": "image_export", "action": "Export As…", "format": "JPEG", "width": 600,
@@ -72,7 +72,7 @@ class EverydayInspectors(unittest.TestCase):
             group.child(1).child(0).setSelected(True)
             self.button("Copy Artwork").click()
             self.assertEqual(self.w._action_job.request["layers"], [1, 3])
-            with patch.object(tools.QInputDialog, "getInt", return_value=(300, True)):
+            with patch.object(tools.PromptDialog, "get_int", return_value=(300, True)):
                 self.button("Export Layers…").click()
             self.assertEqual(self.w._action_job.request["layers"], [1, 3])
             self.assertEqual(self.w._action_job.request["width"], 300)

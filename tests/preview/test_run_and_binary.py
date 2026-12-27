@@ -4,8 +4,9 @@ import struct
 import unittest
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QLabel, QMessageBox, QPushButton
+from PySide6.QtWidgets import QLabel, QPushButton
 
+from qv.preview.dialogs import AlertDialog
 from tests.preview import test_developer
 from tests.support.qt import app
 
@@ -39,7 +40,7 @@ class Runs(unittest.TestCase):
 
     def launched(self, button):
         with patch.object(self.w, "_launch") as launch, \
-                patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                patch.object(AlertDialog, "ask", return_value="Yes"):
             button.click()
         return launch.call_args.args[0]
 
@@ -71,7 +72,7 @@ class Runs(unittest.TestCase):
         self.w._render_job.frame(json.dumps({"text": real.read_text(), "lexer": "Bash"}).encode())
         app.processEvents()
         with patch.object(self.w, "_launch") as launch, \
-                patch.object(QMessageBox, "question", return_value=QMessageBox.Yes):
+                patch.object(AlertDialog, "ask", return_value="Yes"):
             self.button("Run Script").click()
         self.assertEqual(launch.call_args.args[:2], (["konsole", "--hold", "-e", "%f"], str(link)))
 
@@ -80,7 +81,7 @@ class Runs(unittest.TestCase):
         self.binary()
         button = self.button("Run Program")
         with patch.object(self.w, "_launch") as launch, \
-                patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+                patch.object(AlertDialog, "ask", return_value="No"):
             button.click()
         launch.assert_not_called()
         self.assertEqual(self.launched(button), ["konsole", "--hold", "-e", "%f"])

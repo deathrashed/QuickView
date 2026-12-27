@@ -247,7 +247,7 @@ class ImageTools(unittest.TestCase):
         self.assertEqual(shell.findChild(QWidget, "histogram").channels[0][255], 71)
 
     def test_background_choice_and_filmstrip_navigate(self):
-        with patch.object(tools.QInputDialog, "getItem", return_value=("Checkerboard", True)):
+        with patch.object(tools.PromptDialog, "get_item", return_value=("Checkerboard", True)):
             self.actions()["Change Background"]()
         self.assertFalse(self.view.backgroundBrush().texture().isNull())
         other = Path(self.path).with_name("2.png")
@@ -286,18 +286,18 @@ class ImageTools(unittest.TestCase):
 
     def test_failed_export_replaces_progress_with_failure(self):
         self.actions()["Remove Metadata"]()
-        self.assertIn("#febb02", self.w.toast.styleSheet())
-        with patch("PySide6.QtWidgets.QMessageBox.warning") as modal:
+        self.assertEqual(self.w.toast.ink, self.w.theme["ring"])
+        with patch("qv.preview.dialogs.AlertDialog.warning") as modal:
             self.jobs[-1].done(False, "Could not read this image")
             modal.assert_not_called()
-        self.assertIn("#fc3401", self.w.toast.styleSheet())
+        self.assertEqual(self.w.toast.ink, self.w.theme["toast_failure"])
         self.assertIn("Could not read", self.w.toast.accessibleName())
 
     def test_abandon_export_if_preview_changed_while_choosing_size(self):
         def navigate(*args):
             self.w._shell = None
             return 100, True
-        with patch.object(tools.QInputDialog, "getInt", side_effect=navigate):
+        with patch.object(tools.PromptDialog, "get_int", side_effect=navigate):
             self.actions()["Resize"]()
         self.assertFalse(self.jobs)
 

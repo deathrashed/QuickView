@@ -54,17 +54,22 @@ def status(code):
     }.get(code.strip(), "Modified")
 
 
-COLOURS = {
-    "Added": "#62cc94",
-    "Deleted": "#ff8585",
-    "Conflict": "#ff8585",
-    "Modified": "#e6ba71",
-    "Untracked": "#86b9f5",
-    "Renamed": "#bb9bf7",
-    "Copied": "#62cc94",
-    "Type Changed": "#bb9bf7",
-    "Clean": "#62cc94",
-}
+def _status_colours(panel):
+    return {
+        "Added": panel["ok"],
+        "Deleted": panel["danger"],
+        "Conflict": panel["danger"],
+        "Modified": panel["warn"],
+        "Untracked": panel["ring"],
+        "Renamed": panel["info"],
+        "Copied": panel["ok"],
+        "Type Changed": panel["info"],
+        "Clean": panel["ok"],
+    }
+
+
+# Gallery badges always sit on a dark overlay.
+COLOURS = _status_colours(theme.QUICKLOOK)
 
 
 class GitText(QSyntaxHighlighter):
@@ -74,7 +79,7 @@ class GitText(QSyntaxHighlighter):
         super().__init__(edit.document())
         self.kind = kind
         self.styles = {}
-        for name, colour in COLOURS.items():
+        for name, colour in _status_colours(panel).items():
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(theme.readable(colour, panel)))
             fmt.setFontWeight(QFont.DemiBold)
@@ -359,6 +364,7 @@ def _resources(window, root, groups, panel):
 def overview(window, shell, doc):
     root = window.current_path
     panel = shell.theme
+    colours = _status_colours(panel)
     tabs = SectionTabs(panel, overflow_only=True)
     tabs.setAccessibleName("Git Repository")
     tree = QTreeWidget()
@@ -382,7 +388,7 @@ def overview(window, shell, doc):
             item = QTreeWidgetItem(head, [str(key), str(value)])
             item.setForeground(0, QColor(panel["text_faint"]))
             if key in ("Branch", "Changes", "Diff"):
-                colour = COLOURS[
+                colour = colours[
                     "Modified" if key != "Branch" and doc["changes"] else "Clean"
                 ]
                 item.setForeground(1, QColor(theme.readable(colour, panel)))
@@ -432,7 +438,7 @@ def overview(window, shell, doc):
         label = status(code)
         by_status.setdefault(label, []).append(listing.count())
         item = QListWidgetItem(window._file_icon(path), f"{label}   {path}", listing)
-        item.setForeground(QColor(theme.readable(COLOURS[label], panel)))
+        item.setForeground(QColor(theme.readable(colours[label], panel)))
         item.setToolTip(f"{code}  {path}".replace("<", "&lt;"))
     if not doc["changes"]:
         listing.addItem("Clean")
@@ -479,10 +485,10 @@ def overview(window, shell, doc):
             item = QTreeWidgetItem(worktrees, [path, branch, state])
             item.setToolTip(0, path.replace("<", "&lt;"))
             item.setIcon(0, window._file_icon(path, True))
-            item.setForeground(1, QColor(theme.readable("#87bafa", panel)))
+            item.setForeground(1, QColor(panel["ring"]))
             item.setForeground(
                 2,
-                QColor(theme.readable(COLOURS.get(state, panel["text_faint"]), panel)),
+                QColor(theme.readable(colours.get(state, panel["text_faint"]), panel)),
             )
         tabs.addTab(worktrees, "Worktrees")
     if doc.get("readme_path"):
@@ -525,7 +531,7 @@ def overview(window, shell, doc):
 
         shell.inspector.section("Working Tree", hint="Select a status to visit the next changed file")
         shell.inspector.stack(
-            [(label, len(rows), str(len(rows)), theme.readable(COLOURS[label], panel))
+            [(label, len(rows), str(len(rows)), theme.readable(colours[label], panel))
              for label, rows in by_status.items()],
             on_select=jump,
         )

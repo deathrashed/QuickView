@@ -6,14 +6,16 @@ import os
 from pathlib import Path
 from string import Template
 
-from qv.preview import gauges, views
+from qv.desktop import theme
+from qv.preview import gauges
+from qv.preview.dialogs import PromptDialog
 from qv.preview.image_views import ImageView
 from PySide6.QtCore import QBuffer, QEvent, QIODevice, QObject, QLineF, QPointF, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QBrush, QColor, QIcon, QImage, QImageWriter, QPainter, QPen, QPixmap, QTransform,
 )
 from PySide6.QtWidgets import (
-    QCheckBox, QColorDialog, QGraphicsItem, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QListWidget, QSizePolicy,
+    QCheckBox, QColorDialog, QGraphicsItem, QGridLayout, QHBoxLayout, QLabel, QListWidget, QSizePolicy,
     QListWidgetItem, QTableWidget, QTableWidgetItem, QWidget,
 )
 
@@ -131,7 +133,7 @@ def _save(window, path, action, edits=None, *, width=None, layers=None, digest=N
     elif action == "Resize" or (action in VECTOR_EXPORTS and not copy):
         tools = getattr(window._shell, "image_tools", None)
         width = int(tools.view.sceneRect().width()) if tools else 1024
-        job["width"], ok = QInputDialog.getInt(
+        job["width"], ok = PromptDialog.get_int(
             window, "Export Layers" if layers is not None else action,
             "Width in pixels (keep proportions)", min(width, 16384), 1, 16384)
         if not ok:
@@ -139,23 +141,23 @@ def _save(window, path, action, edits=None, *, width=None, layers=None, digest=N
     elif action in ("Convert", "Export As…"):
         formats = {bytes(f).decode().upper() for f in QImageWriter.supportedImageFormats()}
         choices = [f for f in ("PNG", "JPEG", "WEBP", "TIFF", "BMP") if f in formats]
-        fmt, ok = QInputDialog.getItem(window, action, "Format", choices, 0, False)
+        fmt, ok = PromptDialog.get_item(window, action, "Format", choices)
         if not ok:
             return
         job["format"] = fmt
         if action == "Export As…":
-            job["width"], ok = QInputDialog.getInt(
+            job["width"], ok = PromptDialog.get_int(
                 window, action, "Width in pixels (keeps proportions)", min(width, 16384), 1, 16384)
             if not ok:
                 return
     elif action == "Rotate":
         angles = {"90° Right": 90, "90° Left": -90, "180°": 180}
-        choice, ok = QInputDialog.getItem(window, action, "Rotation", list(angles), 0, False)
+        choice, ok = PromptDialog.get_item(window, action, "Rotation", list(angles))
         if not ok:
             return
         job["angle"] = angles[choice]
     elif action == "Flip":
-        job["axis"], ok = QInputDialog.getItem(window, action, "Axis", ["Horizontal", "Vertical"], 0, False)
+        job["axis"], ok = PromptDialog.get_item(window, action, "Axis", ["Horizontal", "Vertical"])
         if not ok:
             return
 
@@ -311,6 +313,7 @@ def attach(window, shell, view, path):
 class _Histogram(QWidget):
     """RGB distribution of a bounded sample of the already decoded preview."""
 
+    # These swatches identify the actual RGB channels on both light and dark panels.
     labels = (("Red", "#f16d73"), ("Green", "#4dc790"), ("Blue", "#62a7ff"))
 
     def __init__(self, view, theme):
@@ -424,7 +427,7 @@ class InspectorHistogram(_Histogram):
             button.setAccessibleName(label + " Channel")
             button.setToolTip(button.accessibleName())
             button.setChecked(True)
-            views.set_theme_style(button, Template("QCheckBox { color: $text; }"), insp.theme)
+            theme.set_theme_style(button, Template("QCheckBox { color: $text; }"), insp.theme)
             button.toggled.connect(self.describe)
             layout.insertWidget(0 if label == "Luma" else layout.count(), button)
             self.buttons.append(button)
@@ -472,7 +475,6 @@ class InspectorHistogram(_Histogram):
 
     def paintEvent(self, event):
         from PySide6.QtGui import QLinearGradient, QPainterPath
-        from qv.desktop import theme
 
         with QPainter(self) as p:
             p.setRenderHint(QPainter.Antialiasing)
@@ -637,14 +639,13 @@ def raw_mode(window, shell, stack, path, mode):
 
 def _exif_table(colours=None):
     if colours is None:
-        from qv.desktop import theme
         colours = theme.QUICKLOOK
     table = QTableWidget(0, 2)
     table.setTabKeyNavigation(False)
     table.setEditTriggers(QTableWidget.NoEditTriggers)
     table.setHorizontalHeaderLabels(["Property", "Value"])
     table.horizontalHeader().setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
-    views.set_theme_style(table, Template("""
+    theme.set_theme_style(table, Template("""
         QTableWidget { background: $bg; color: $text; border: 1px solid $border;
             border-radius: $radius_btn; selection-background-color: $active; selection-color: $on_active; }
         QTableWidget::item { padding: 4px 10px; }
@@ -745,7 +746,7 @@ def palette(insp, shell):
 
     insp.switch("Copy Colour As", ("HEX", "RGB", "HSL"), switch, tools.colour_format)
     sample.setProperty("variant", "secondary")
-    views.set_theme_style(sample, Template("""
+    theme.set_theme_style(sample, Template("""
         #colourSample { background: $surface; color: $text; border-radius: $radius_btn;
             border: 1px solid $border; font-size: 12px; padding: 0; }
         #colourSample:hover { background: $btn_hover; }
@@ -762,7 +763,7 @@ def palette(insp, shell):
         button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         buttons.append(button)
         button.setProperty("variant", "outline")
-        views.set_theme_style(button, Template(f"""
+        theme.set_theme_style(button, Template(f"""
             QPushButton {{ background: {colour}; border-radius: $radius_btn; border: 2px solid $bg_alt; }}
             QPushButton:focus {{ border-color: $ring; }}
         """), insp.theme)
@@ -770,7 +771,7 @@ def palette(insp, shell):
         layout.addWidget(button, max(1, round(share * 100)))
     pick = FramedButton("Pick", radius=4)
     pick.setProperty("variant", "outline")
-    views.set_theme_style(pick, Template("""
+    theme.set_theme_style(pick, Template("""
         QPushButton { min-width: 0; padding: 3px 7px; background: $bg; color: $text;
             border: 1px solid $border; border-radius: $radius_btn; }
         QPushButton:hover { background: $btn_hover; }
@@ -908,7 +909,7 @@ class _ImageTools(QObject):
         self.photo_label.setObjectName("photoOverlay")
         self.photo_label.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.photo_label.setTextFormat(Qt.PlainText)
-        views.set_theme_style(self.photo_label, Template("""
+        theme.set_theme_style(self.photo_label, Template("""
             #photoOverlay { background: $surface; color: $text; padding: 6px 10px;
                 border: 1px solid $border; border-radius: $radius_btn; }
         """), window.theme)
@@ -938,7 +939,7 @@ class _ImageTools(QObject):
 
     def background(self):
         choices = ["Panel", "Checkerboard", "White", "Black", "Custom"]
-        choice, ok = QInputDialog.getItem(self.window, "Change Background", "Background", choices, 0, False)
+        choice, ok = PromptDialog.get_item(self.window, "Change Background", "Background", choices)
         if not ok or self.window._shell is not self.shell:
             return
         if choice == "Custom":
@@ -953,6 +954,7 @@ class _ImageTools(QObject):
     def set_background(self, key):
         from qv.app.window import SETTINGS
         side = SETTINGS["checker_size"]
+        # The transparency reference follows the chosen checker preset independently of the panel.
         a, b = {"neutral": ("#cccccc", "#ffffff"), "dark": ("#232323", "#404040"),
                 "light": ("#ececec", "#ffffff")}[SETTINGS["checker_theme"]]
         tile = QPixmap(2 * side, 2 * side)
