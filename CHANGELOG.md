@@ -1,11 +1,10 @@
 # Changelog
 
-Notable changes to QuickView. Format follows [Keep a Changelog][kac]; the
-project has no version tags yet, so entries are dated.
+Notable changes to QuickView. Format follows [Keep a Changelog][kac].
 
 [kac]: https://keepachangelog.com/en/1.1.0/
 
-## Unreleased
+## [v0.1.0] - 2026-12-27
 
 ### Fixed
 

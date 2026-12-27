@@ -156,7 +156,7 @@ The editor replaces the outline with **Cancel**, **Save As…** and **Save** con
 
 ## <img src="resources/icons/peek/integrations.png" width="32" align="middle" alt=""> Install
 
-Quick View runs on **Linux with Wayland or X11**. The `v0.1.0-rc.1` pre-release is **not published yet**. Install from source now or review the planned [x86_64 packages](#release-packages).
+Quick View runs on **Linux with Wayland or X11**. Install from source or download the [v0.1.0 x86_64 release packages](#release-packages).
 
 ### Install from source
 
@@ -186,15 +186,14 @@ Run `./uninstall.sh` from the checkout to restore managed integrations and remov
 
 ### Release packages
 
-> [!NOTE]
-> `v0.1.0-rc.1` is a local candidate, not yet published. Until the files appear on [GitHub Releases](https://github.com/deathrashed/QuickView/releases), [install from source](#install-from-source).
+Download prebuilt x86_64 packages from [GitHub Releases (`v0.1.0`)](https://github.com/deathrashed/QuickView/releases/tag/v0.1.0) or use the quick installer below.
 
 **Quick install · Fedora, Debian, Ubuntu and Arch Linux (x86_64)**
 
 In an empty directory, download the installer and read it before running it:
 
 ```bash
-curl -fL -o install-quickview.sh https://github.com/deathrashed/QuickView/releases/download/v0.1.0-rc.1/install-quickview.sh &&
+curl -fL -o install-quickview.sh https://github.com/deathrashed/QuickView/releases/download/v0.1.0/install-quickview.sh &&
   less install-quickview.sh
 ```
 
@@ -237,7 +236,7 @@ Continue only if **your package** shows `OK`. This checks for a damaged download
 **Flatpak is experimental.** It uses `org.freedesktop.Platform//25.08` and has been tested with plain text inside the sandbox. Formats that need a separate Bubblewrap worker may be unavailable. To open a text file through the desktop document portal, replace the path below with your own:
 
 ```bash
-flatpak run --user --file-forwarding org.quickview.QuickView//v0.1.0-rc.1 @@ "$HOME/example.txt" @@
+flatpak run --user --file-forwarding org.quickview.QuickView//v0.1.0 @@ "$HOME/example.txt" @@
 ```
 
 For host file-manager shortcuts, use a native package or install from source.

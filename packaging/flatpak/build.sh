@@ -7,7 +7,7 @@ if [[ $# -gt 1 || $out != /* ]]; then
     exit 2
 fi
 id=org.quickview.QuickView
-version=v0.1.0-rc.1
+version=v0.1.0
 mkdir -p "$out"
 work=$(mktemp -d "$out/.flatpak.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT

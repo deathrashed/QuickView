@@ -34,7 +34,7 @@ Name=QuickView
 Exec=quickview %F
 Icon=quickview
 Categories=Utility;Viewer;
-X-AppImage-Version=0.1.0-rc.1
+X-AppImage-Version=0.1.0
 EOF
 
 runtime=$work/runtime/runtime-x86_64
