@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QSlider,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QStyledItemDelegate,
@@ -953,6 +954,13 @@ def table_controls(inspector, table, col=0):
             )
 
 
+class ColumnChip(action_ui.FramedButton):
+    def initStyleOption(self, option):
+        super().initStyleOption(option)
+        # Keep the full button text for accessibility while the layout draws both cells.
+        option.text = ""
+
+
 def column_types(inspector, table, columns):
     """A chip for each column, saying what it holds; pressing one goes to it."""
     if len(columns) < 2:
@@ -966,9 +974,19 @@ def column_types(inspector, table, columns):
     # shortcut: the first 30 columns, a wider table has the header and Columns menu for the rest.
     for column, stats in enumerate(columns[:30]):
         name = table.horizontalHeaderItem(column).text() or f"Column {column + 1}"
-        chip = action_ui.FramedButton(f"{name} · {stats.get('type') or 'Text'}".replace("&", "&&"),
-                                      objectName="typeChip", checkable=True,
-                                      tint=False)  # the style sheet tints it
+        kind = stats.get("type") or "Text"
+        nulls = stats.get("empty", stats.get("nulls"))
+        if isinstance(nulls, int) and nulls > 0:
+            kind += f" · {views.plural(nulls, 'null')}"
+        chip = ColumnChip(f"{name} · {kind}".replace("&", "&&"), objectName="typeChip",
+                          checkable=True, tint=False)
+        chip.setToolTip(html.escape(f"{name} · {kind}"))
+        row = QHBoxLayout(chip)
+        row.setContentsMargins(8, 3, 8, 3)
+        label = QLabel(name, textFormat=Qt.PlainText)
+        label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        row.addWidget(label, 1)
+        row.addWidget(views.Badge(kind))
         chip.setChecked(column == table.currentColumn())
         chip.clicked.connect(lambda _=False, c=column: go(c))
         inspector._add(chip)
@@ -992,6 +1010,7 @@ def column_trends(inspector, table, columns):
             continue
         step = max(1, len(values) // 60)
         name = table.horizontalHeaderItem(column).text() or f"Column {column + 1}"
+        inspector._section_layout.addSpacing(8)
         inspector.note(f"{name}, row by row")
         inspector._add(gauges.Trend(values[::step], inspector.theme, f"{name} across {len(values):,} rows",
                                     "columnTrend", 24))
@@ -1102,10 +1121,10 @@ def model_controls(shell, mesh, doc, settings):
             swatch.setText(
                 color.name().upper() if color.isValid() else "No embedded colour"
             )
-            swatch.setStyleSheet(
+            views.set_theme_style(swatch,
                 f"border-left: 14px solid {color.name()}; padding-left: 6px;"
                 if color.isValid()
-                else ""
+                else "", inspector.theme
             )
 
         picker.currentIndexChanged.connect(choose)

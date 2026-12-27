@@ -2,16 +2,17 @@
 
 import os
 from pathlib import Path
+from string import Template
 
 from PySide6.QtCore import QEvent, QSize, Qt
 from PySide6.QtGui import QImageWriter
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
-    QDialog,
     QDialogButtonBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -27,12 +28,28 @@ from PySide6.QtWidgets import (
 
 from qv.desktop import keycaps, theme
 from qv.preview import action_ui, file_tools
+from qv.preview.views import EmptyState, ThemedDialog
 
 
-class ActionSearch(QDialog):
+class ActionSearch(ThemedDialog):
+    margin = 0
+    STYLE = Template(ThemedDialog.STYLE.template + """
+        #commandFrame { background: $popover; border: 1px solid $popover_border; border-radius: 10px; }
+        #commandHeader { border: none; border-bottom: 1px solid $line; }
+        #actionSearch { background: transparent; border: none; padding: 0 4px; min-height: 32px; max-height: 32px; }
+        #actionResults { background: transparent; border: none; outline: none; padding: 4px; }
+        #actionResults::item { padding: 5px 9px; border-radius: 5px; }
+        #actionResults::item:disabled { color: $muted_fg; background: transparent; }
+        #actionResults::item:selected { color: $sel_text; background: $sel_tree; }
+        #actionResults QLabel#keycap { background: $bg_alt; color: $muted_fg; border: 1px solid $line;
+            border-radius: 4px; padding: 0 4px; font-size: 11px; }
+        #commandHelp { border-top: 1px solid $line; padding: 7px 12px; color: $muted_fg; font-size: 11px; }
+    """)
+
     def __init__(self, window):
-        super().__init__(window)
-        self.setWindowTitle("Quick Actions")
+        super().__init__(window, "Quick Actions")
+        self.setWindowFlag(Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.resize(430, 360)
         self.window_owner = window
@@ -42,13 +59,7 @@ class ActionSearch(QDialog):
             "Preview Details": window._show_preview_details,
             "Quick View Settings": window.open_settings,
         }
-        self.shortcuts = {
-            "Fullscreen": window._keys["fullscreen_key"],
-            "Unpin Window" if window._pinned else "Pin Window": window._keys["pin_key"],
-            "Scratchpad": window._keys["scratchpad_key"],
-        }
-        if window._search_target() is not None:
-            self.shortcuts["Find"] = window._keys["find_key"]
+        self.shortcuts = window.preview_shortcuts()
         for label, shortcut in self.shortcuts.items():
             preview[label] = shortcut.activated.emit
         files = {"Copy Path": lambda: window._copy_path(self.source)}
@@ -59,31 +70,36 @@ class ActionSearch(QDialog):
             for mode in self.shell.available_modes:
                 modes["View " + mode] = lambda m=mode: self.shell.activate_mode(m)
         self.groups = {"File": files, "Views": modes, "Preview": preview}
+        self.commands = {**files, **modes, **preview}
         colours = window.theme
-        self.setStyleSheet(f"""
-            #actionSearch {{ padding: 7px 10px; border-radius: 6px; }}
-            #actionSearch:focus {{ border-color: {colours['ring']}; }}
-            #actionResults::item {{ padding: 5px 9px; border-radius: 5px; }}
-            #actionResults::item:disabled {{ color: {colours['text_muted']}; background: transparent; }}
-            #actionResults::item:selected {{ color: {colours['sel_text']}; background: {colours['sel_tree']}; }}
-            #commandHelp {{ border-top: 1px solid {colours['line']}; padding-top: 7px;
-                color: {colours['text_muted']}; font-size: 11px; }}
-        """)
-        layout = QVBoxLayout(self)
+        root = QVBoxLayout(self)
+        frame = QFrame(objectName="commandFrame")
+        root.addWidget(frame)
+        layout = QVBoxLayout(frame)
+        layout.setContentsMargins(1, 1, 1, 1)
+        layout.setSpacing(0)
+        header = QFrame(objectName="commandHeader")
+        line = QHBoxLayout(header)
+        line.setContentsMargins(12, 4, 8, 4)
+        line.setSpacing(4)
+        icon = QLabel()
+        icon.setPixmap(theme.icon("search", colours["muted_fg"]).pixmap(16))
+        line.addWidget(icon)
+        layout.addWidget(header)
         self.search = QLineEdit()
         self.search.setClearButtonEnabled(True)
         self.search.setObjectName("actionSearch")
         self.search.setPlaceholderText("Find an action or view")
         self.search.setAccessibleName("Find an Action")
         self.search.installEventFilter(self)
-        layout.addWidget(self.search)
+        self.search.setFixedHeight(32)
+        line.addWidget(self.search, 1)
         self.results = QListWidget()
         self.results.setObjectName("actionResults")
         self.results.setIconSize(QSize(16, 16))
         self.results.setAccessibleName("Available Actions")
         layout.addWidget(self.results, 1)
-        self.empty = QLabel("No Results")
-        self.empty.setAlignment(Qt.AlignCenter)
+        self.empty = EmptyState("No Results", description="No matching actions", icon_name="search", colours=colours)
         layout.addWidget(self.empty, 1)
         layout.addWidget(QLabel("↑ ↓  Navigate     Enter  Run     Esc  Close", objectName="commandHelp"))
         self.search.textChanged.connect(self.filter)
@@ -95,8 +111,24 @@ class ActionSearch(QDialog):
         words = text.casefold().split()
         self.results.clear()
         first = None
-        for name, group in self.groups.items():
-            labels = [label for label in group if all(w in label.casefold() for w in words)]
+        groups = self.groups
+        actions = self.commands
+        recent = {}
+        if words:
+            def rank(label):
+                text = label.casefold()
+                if all(word in text for word in words):
+                    return 0 if text.startswith(words[0]) else 1
+                chars = iter(text)
+                return 2 if all(c in chars for word in words for c in word) else 3
+
+            matches = sorted((rank(label), label) for label in actions)
+            groups = {"Matches": {label: actions[label] for score, label in matches if score < 3}}
+        else:
+            recent = {label: actions[label] for label in self.window_owner._recent_actions if label in actions}
+            groups = {"Recent": recent, **groups}
+        for name, group in groups.items():
+            labels = [label for label in group if group is recent or label not in recent]
             if not labels:
                 continue
             if not words:
@@ -145,11 +177,17 @@ class ActionSearch(QDialog):
         if not item or not item.flags() & Qt.ItemIsSelectable:
             return
         action = item.data(Qt.UserRole)
+        label = item.text()
         self.accept()
         if (
             self.source == self.window_owner.current_path
             and self.window_owner._shell is self.shell
         ):
+            recent = self.window_owner._recent_actions
+            if label in recent:
+                recent.remove(label)
+            recent.insert(0, label)
+            del recent[3:]
             action()
 
 
@@ -173,7 +211,6 @@ def plan_images(paths, directory, suffix):
 
 def batch_images(window):
     from qv.app.window import SandboxJob
-    from qv.preview.views import ThemedDialog
 
     paths = [Path(name) for name in window.selection]
     shell = window._shell

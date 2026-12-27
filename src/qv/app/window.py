@@ -30,6 +30,7 @@ different file switches the preview.
 
 import base64
 import collections
+import configparser
 import faulthandler
 import html
 import json
@@ -87,7 +88,7 @@ from qv.rendering.renderers import (
 )
 
 from PySide6.QtCore import (
-    Qt, QUrl, QEvent, QPoint, QRect, QSize, QObject, QFileSystemWatcher,
+    Qt, QUrl, QEvent, QPoint, QRect, QSize, QObject, QFileSystemWatcher, QRegularExpression, QPersistentModelIndex,
     QThreadPool, QTimer, QFileInfo, QMimeDatabase, QStandardPaths, QSignalBlocker, Signal,
 )
 from PySide6.QtGui import (
@@ -860,6 +861,7 @@ class QuickView(QWidget):
         self._toc_body = None     # layout it lives in, for a late arrival
         self._toc_open = False    # sidebar shown? remembered across files
         self._toc_request = PreviewRequest(self, optional=True)
+        self._media_controls = None
         self._page_scroll = None  # the page column, for scroll-to-page
         self._page_size = None    # panel size without the sidebar
         self._web_profile = None  # lazy; one hardened profile for all pages
@@ -974,12 +976,15 @@ class QuickView(QWidget):
                 (Qt.Key_Return, self._activate_button_or_preview),
                 (Qt.Key_Enter, self._activate_button_or_preview),
                 (Qt.Key_Backspace, self.go_back),
+                (Qt.Key_Question, self.show_shortcuts),
             )
         ]
         self._page_keys = [sc for sc in self._nav_shortcuts
                            if sc.key() in (QKeySequence(Qt.Key_Left), QKeySequence(Qt.Key_Right))]
         self._goto_key = QShortcut(QKeySequence(config.secondary_key(SETTINGS, "Ctrl+G")), self, activated=lambda: developer.go_to(self))
+        self._recent_actions = primary._recent_actions if primary else []
         self._actions_key = QShortcut(QKeySequence(config.secondary_key(SETTINGS, "Ctrl+K")), self, activated=self.show_actions)
+        QShortcut(QKeySequence("Ctrl+/"), self, activated=self.show_shortcuts)
         self._menu_key = QShortcut(QKeySequence(Qt.Key_Menu), self, activated=self.show_options_menu)
 
         QShortcut(
@@ -1052,13 +1057,13 @@ class QuickView(QWidget):
         # without replacing content or losing the selection/scroll position.
         views.set_theme_style(widget, template, self.theme)
 
-    def _refresh_theme(self):
-        if self.theme_name != "breeze":
+    def _refresh_theme(self, *, force=False):
+        if not force and self.theme_name != "breeze":
             return
         previous = self.theme
         self._resolve_theme()
         values = self.theme
-        if values == previous:
+        if not force and values == previous:
             return
         self.titlebar.place_controls()
         self._style_panel()
@@ -1365,6 +1370,9 @@ class QuickView(QWidget):
             # Qt can keep the initial child styles if replaced before the first show.
             self.ensurePolished()
             self.theme_name = values["panel_theme"]
+            self._read_kdeglobals = self.theme_name == "breeze" and not theme.qt_follows_desktop()
+            if self._read_kdeglobals and self._scheme_watcher is None:
+                self._watch_colour_scheme()
             self._resolve_theme()
             self.titlebar.place_controls()
             self._style_panel()
@@ -2128,6 +2136,8 @@ class QuickView(QWidget):
             self._build_preview(path, **options)
         if not self._fullscreen:
             self.fit_overlay()
+        if not self.isVisible():
+            self.setFocus(Qt.OtherFocusReason)
         self.show()
         if activate:
             self.raise_()
@@ -3863,7 +3873,7 @@ class QuickView(QWidget):
         if self._find_bar is None:
             if self._search_target() is None:
                 return
-            self._find_bar = self._build_find_bar()
+            self._find_bar = self._build_find_bar(local=True)
             self._find_input.setPlaceholderText("Find in preview…")
             host = self._shell or self.content.currentWidget()
             host.layout().insertWidget(1 if self._shell else 0, self._find_bar)
@@ -3886,9 +3896,19 @@ class QuickView(QWidget):
         self._find_of = None
         self._find_at = -1
         self._paint_matches()
-        self._find_label.setText("")
+        self._set_find_count("")
 
-    def _build_find_bar(self) -> QWidget:
+    def _set_find_count(self, text, *, empty=False):
+        self._find_label.setText(text)
+        self._find_label.setVisible(bool(text))
+        field = self._find_input
+        if field.property("empty") != empty:
+            field.setProperty("empty", empty)
+            field.style().unpolish(field)
+            field.style().polish(field)
+            field.update()
+
+    def _build_find_bar(self, *, local=False) -> QWidget:
         from qv.preview import action_ui
 
         bar = QWidget()
@@ -3896,14 +3916,16 @@ class QuickView(QWidget):
         row.setContentsMargins(14, 8, 14, 0)
         row.setSpacing(6)
         self._find_input = QLineEdit()
+        self._find_input.setFixedHeight(26)
         self._find_input.setClearButtonEnabled(True)
         self._find_input.setPlaceholderText("Find in document…")
         self._find_input.setAccessibleName("Find in Document")
         self._set_theme_style(self._find_input, Template(
             "QLineEdit { background:$surface_alt; color:$text;"
             " border:1px solid $input_border; border-radius:$radius_btn;"
-            " padding:5px 8px; }"
+            " padding:0 8px; min-height:24px; max-height:24px; }"
             "QLineEdit:focus { border-color:$ring; }"
+            'QLineEdit[empty="true"] { border-color:$danger; }'
         ))
         # The nav shortcuts are single keys and outrank this field's own key
         # events, so they are off precisely while it holds focus.
@@ -3917,8 +3939,12 @@ class QuickView(QWidget):
         self._find_input.keyPressEvent = self._find_keys(
             self._find_input.keyPressEvent
         )
-        self._find_label = QLabel("")
-        self._set_theme_style(self._find_label, Template("color:$text_faint;"))
+        self._find_label = views.Badge("", object_name="findCount")
+        self._set_theme_style(self._find_label, Template(
+            "#findCount { background:$badge_bg; color:$muted_fg; border:1px solid $line;"
+            " border-radius:$radius_btn; padding:2px 6px; font-size:11px; }"
+        ))
+        self._find_label.hide()
         prev_btn = action_ui.FramedButton(radius=4)
         next_btn = action_ui.FramedButton(radius=4)
         close_btn = action_ui.FramedButton(radius=4)
@@ -3929,7 +3955,7 @@ class QuickView(QWidget):
         ):
             b.setAccessibleName(name)
             b.setToolTip(name)
-            b.setIcon(theme.icon(icon_name, self.theme["text"]))
+            b.set_theme_icon(icon_name, self.theme)
             b.setIconSize(QSize(14, 14))
             b.setFixedSize(26, 26)
             self._set_theme_style(b, Template(
@@ -3942,6 +3968,15 @@ class QuickView(QWidget):
             b.clicked.connect(fn)
         row.addWidget(self._find_input, 1)
         row.addWidget(self._find_label)
+        if local:
+            self._find_case = views.Button("Aa", variant="ghost", size="xs", checkable=True, tooltip="Match Case")
+            self._find_regex = views.Button(".*", variant="ghost", size="xs", checkable=True, tooltip="Regular Expression")
+            for chip in (self._find_case, self._find_regex):
+                chip.setAccessibleName(chip.toolTip())
+                chip.setFixedSize(30, 26)
+                chip.setFocusPolicy(Qt.TabFocus)
+                chip.toggled.connect(self._find_submit)
+                row.addWidget(chip)
         row.addWidget(prev_btn)
         row.addWidget(next_btn)
         row.addWidget(close_btn)
@@ -3979,22 +4014,55 @@ class QuickView(QWidget):
             original(event)
         return handler
 
+    def _local_matches(self, view, query):
+        if not query or view is None:
+            return
+        case = self._find_case.isChecked()
+        regex = self._find_regex.isChecked()
+        if not case and not regex:
+            yield from navigation.matches(view, query)
+            return
+        pattern = QRegularExpression(query if regex else QRegularExpression.escape(query))
+        if not case:
+            pattern.setPatternOptions(QRegularExpression.CaseInsensitiveOption)
+        if not pattern.isValid():
+            self._set_find_count("Invalid Regex", empty=True)
+            return
+        if hasattr(view, "document"):
+            # Match offsets and QTextCursor positions both count UTF-16 units.
+            matches = pattern.globalMatch(view.toPlainText())
+            while matches.hasNext():
+                match = matches.next()
+                if match.capturedLength():
+                    cursor = QTextCursor(view.document())
+                    cursor.setPosition(match.capturedStart())
+                    cursor.setPosition(match.capturedEnd(), QTextCursor.KeepAnchor)
+                    yield cursor
+        else:
+            model = view.model()
+            flags = Qt.MatchRegularExpression
+            if isinstance(view, QTreeWidget):
+                flags |= Qt.MatchRecursive
+            for column in range(model.columnCount()):
+                for index in model.match(model.index(0, column), Qt.DisplayRole, pattern, -1, flags):
+                    if not isinstance(view, QTableWidget) or not view.isRowHidden(index.row()):
+                        yield QPersistentModelIndex(index)
+
     def _find_submit(self):
         query = self._find_input.text()
         if self._find_op == "local":
             from itertools import islice
-            view = self._search_target()
             self._find_of = query
-            self._find_hits = list(islice(navigation.matches(view, query), 1000)) if view else []
+            self._set_find_count("0 / 0" if query else "", empty=bool(query))
+            self._find_hits = list(islice(self._local_matches(self._search_target(), query), 1000))
             self._find_at = -1
             self._find_loose = False
-            self._find_label.setText("No Matches" if query else "")
             if self._find_hits:
                 self._find_step(1)
             return
         if not query or self._find_path is None or self._find_job is not None:
             return
-        self._find_label.setText("…")
+        self._set_find_count("…")
         self._find_of = query
         got = {"blob": None}
 
@@ -4011,7 +4079,7 @@ class QuickView(QWidget):
             self._find_hits = payload.get("matches", [])
             self._find_at = 0 if self._find_hits else -1
             if not self._find_hits:
-                self._find_label.setText("no matches")
+                self._set_find_count("0 / 0", empty=True)
             else:
                 self._find_scroll_to(self._find_at)
             self._paint_matches()
@@ -4040,7 +4108,7 @@ class QuickView(QWidget):
         # come from the spaces-ignored fallback — the reader should know the
         # match is the renderer's best guess, not a literal one.
         mark = " ≈" if self._find_loose else ""
-        self._find_label.setText(f"{self._find_at + 1} / {total}{mark}")
+        self._set_find_count(f"{self._find_at + 1} / {total}{mark}")
 
     def _find_step(self, delta: int):
         if not self._find_hits:
@@ -4667,8 +4735,14 @@ class QuickView(QWidget):
         if str(path).lower().endswith((".srt", ".vtt")):
             cards.subtitles(self, insp, text)
         if info.get("log_page"):
-            from qv.preview.developer import log_controls
-            log_controls(self, shell, edit, path, info["log_page"])
+            developer.log_controls(self, shell, edit, path, info["log_page"])
+            for pill in insp.findChildren(QPushButton, "logLevel"):
+                pill.setText(pill.text().replace("\n", " "))
+                pill.setFixedHeight(26)
+            for button in insp.findChildren(QPushButton, "inspAction"):
+                if button.accessibleName() in ("Previous Error", "Next Error"):
+                    button.setProperty("emphasis", False)
+                    button.setProperty("variant", "outline")
         outline = info["outline"]
         facts = info.get("facts")
         facts = facts if isinstance(facts, dict) else {}
@@ -5221,130 +5295,202 @@ class QuickView(QWidget):
                     return
         self.show_options_menu(pos)
 
+    def preview_shortcuts(self):
+        shortcuts = {
+            "Fullscreen": self._keys["fullscreen_key"],
+            "Unpin Window" if self._pinned else "Pin Window": self._keys["pin_key"],
+            "Scratchpad": self._keys["scratchpad_key"],
+        }
+        if self._find_bar is not None or self._search_target() is not None or (
+                self._shell and isinstance(self._shell.body(), navigation.TreeMap)):
+            shortcuts["Find"] = self._keys["find_key"]
+        if self._shell and (self._code_view or self._media_controls or self._page_scroll):
+            shortcuts["Go To"] = self._goto_key
+        if self._rendered_mode() or (self.current_kind == "text" and self._shell and "Source" in self._shell.available_modes):
+            shortcuts["Show Rendered" if self._showing_source else "Show Source"] = self._keys["source_key"]
+        return shortcuts
+
+    def show_shortcuts(self):
+        from qv.preview.dialogs import ShortcutSheet
+
+        if self._editor:
+            return
+        bindings = [(name, shortcut.key()) for name, shortcut in self.preview_shortcuts().items()
+                    if not shortcut.key().isEmpty()]
+        navigation_keys = [(name, key.key()) for name, key in zip(("Previous File", "Next File"), self._page_keys)]
+        sheet = ShortcutSheet(self, [
+            ("Preview", [("Quick Actions", self._actions_key.key()), *bindings]),
+            ("Navigation", [*navigation_keys, ("Open", "Return"), ("Close", "Esc")]),
+        ])
+        sheet.setAttribute(Qt.WA_DeleteOnClose)
+        sheet.open()
+
     def show_actions(self):
         if self.current_path and self.current_kind and not self._editor:
             from qv.preview.quick_actions import ActionSearch
             ActionSearch(self).open()
 
+    def _change_appearance(self, key, value):
+        try:
+            config.save({key: value}, config.CONFIG_FILE)
+        except (OSError, ValueError, configparser.Error) as exc:
+            self.notify(f"Could not save appearance: {exc}", "failure")
+            return
+        owner = self._primary or self
+        owner._pending_settings = dict(getattr(owner, "_pending_settings", None) or SETTINGS, **{key: value})
+        for window in [owner, *owner._windows]:
+            window._apply_pending_settings()
+            shell = window._shell
+            if key == "panel_theme":
+                window._refresh_theme(force=True)
+            elif shell and key == "density":
+                shell.apply_density(SETTINGS)
+            elif shell and key == "sidebar_width":
+                shell.initial_width = value
+                shell.set_side_width(value)
+
+    def _appearance_menu(self, parent):
+        menu = parent.addMenu("Appearance")
+
+        def choices(target, key, options):
+            current = self._shell.side_width if key == "sidebar_width" and self._shell else SETTINGS[key]
+            for label, value in options:
+                action = target.addAction(label)
+                action.setCheckable(True)
+                action.setChecked(value == current)
+                action.triggered.connect(lambda _, v=value: self._change_appearance(key, v))
+
+        choices(menu, "panel_theme", [("Quick View Dark", "quicklook"), ("Follow System", "breeze")])
+        menu.addSeparator()
+        choices(menu, "density", [(name.title(), name) for name in ("compact", "comfortable", "spacious")])
+        menu.addSeparator()
+        choices(menu.addMenu("Inspector Width"), "sidebar_width",
+                [("Narrow", 280), ("Default", 344), ("Wide", 420)])
+
     def show_options_menu(self, pos=None):
+        from qv.preview import action_ui, history
+
         path = self.current_path
         if not path or self.current_kind is None or self._editor:
             return
         kind = self.current_kind
         menu = QMenu(self)
         add = menu.addAction
-
-        # The view's own actions first.
+        shortcuts = self.preview_shortcuts()
         if isinstance(pos, QPoint) and self._code_view and self._code_view.isVisible():
             if self._code_view.textCursor().hasSelection():
                 add("Copy", self._code_view.copy)
             add("Select All", self._code_view.selectAll)
             menu.addSeparator()
-        if self._rendered_mode() or (kind == "text" and self._shell and "Source" in self._shell.available_modes):
-            add("Show Rendered" if self._showing_source else "Show Source",
-                self._toggle_source_if_any).setShortcut(
-                    self._keys["source_key"].key())
+        for label in ("Show Source", "Show Rendered", "Find", "Go To"):
+            if label in shortcuts:
+                key = shortcuts[label]
+                add("Find…" if label == "Find" else label, key.activated.emit).setShortcut(key.key())
         if kind == "office" and self._office_doc and self._office_doc[0] == path:
-            add("Show Pages" if self._office_text else "Show Text",
-                self.toggle_mode)
-        if self._shell:
-            if self._code_view or self._media_controls or self._page_scroll:
-                add("Go To", lambda: developer.go_to(self)).setShortcut(self._goto_key.key())
-            focus = add("Focus Mode", self.toggle_focus)
-            focus.setCheckable(True)
-            focus.setChecked(self._focus_mode)
-        full = add("Fullscreen", self.toggle_fullscreen)
-        full.setCheckable(True)
-        full.setChecked(self._fullscreen)
-        full.setShortcut(self._keys["fullscreen_key"].key())
-        pin = add("Pin Window")
-        pin.setShortcut(self._keys["pin_key"].key())
-        pin.setCheckable(True)
-        pin.setChecked(self._pinned)
-        pin.toggled.connect(self.set_pinned)
-        presentation = add("Presentation", self.toggle_presentation)
-        presentation.setCheckable(True)
-        presentation.setChecked(self._presentation)
-        if path not in self._member_of:
-            add("New Window", lambda: self.new_window())
-            add("Reload", self._live.reload)
-        if self._history:
-            session.history_menu(menu, self)
-        if (self._find_bar is not None or self._search_target() is not None
-                or (self._shell and isinstance(self._shell.body(), navigation.TreeMap))):
-            add("Find…", self.open_find).setShortcut(
-                self._keys["find_key"].key())
-        if self._toc_entries:
-            toc = add("Contents Sidebar", self.toggle_toc)
-            toc.setCheckable(True)
-            toc.setChecked(self.titlebar.toc_btn.isChecked())
-        edit = self._text_view()
-        if edit is not None:
-            wrap = add("Wrap Long Lines", self._toggle_wrap)
-            wrap.setCheckable(True)
-            wrap.setChecked(self._word_wrap)
-        if isinstance(edit, views.CodeView):
-            map_action = add("Minimap")
-            map_action.setCheckable(True)
-            map_action.setChecked(not edit.minimap.isHidden())
-            map_action.toggled.connect(edit.show_minimap)
+            add("Show Pages" if self._office_text else "Show Text", self.toggle_mode)
         if kind == "archive":
             tree = self._archive_tree
             item = tree.currentItem() if tree is not None else None
             if item is not None and item.data(0, Qt.UserRole):
                 add(f"Preview “{item.text(0)}”",
                     lambda: self._open_member(item))
-            if tree is not None:
-                add("Expand All", tree.expandAll)
-                add("Collapse All", tree.collapseAll)
-        if kind in ("video", "audio") and getattr(self, "_media_controls", None):
-            mc = self._media_controls
-            st_m = mc["state"]
-            add("Pause" if st_m["playing"] else "Play", mc["toggle"])
-            loop_act = add("Loop", mc["toggle_loop"])
-            loop_act.setCheckable(True)
-            loop_act.setChecked(st_m["loop"])
-            mute_act = add("Unmute" if st_m["muted"] else "Mute",
-                           mc["toggle_mute"])
-            mute_act.setCheckable(True)
-            mute_act.setChecked(st_m["muted"])
-            spd = menu.addMenu("Playback Speed")
-            for rate in PLAYBACK_RATES:
-                r_act = spd.addAction(f"{rate:g}×")
-                r_act.setCheckable(True)
-                r_act.setChecked(st_m["rate"] == rate)
-                r_act.triggered.connect(
-                    lambda _=False, r=rate: mc["set_rate"](r))
+        mc = self._media_controls if kind in ("video", "audio") else None
+        if mc:
+            add("Pause" if mc["state"]["playing"] else "Play", mc["toggle"])
         if self._member_of.get(path):
             add("Back To Archive", self.back_to_archive).setShortcut(
                 QKeySequence(Qt.Key_Backspace))
         if not menu.isEmpty():
             menu.addSeparator()
 
-        # Things to do with the file.
         if kind != "missing":
             add("Open", self.open_externally).setShortcut(QKeySequence(Qt.Key_Return))
             menu.addMenu(self._open_with_menu(menu, path))
+        copy = menu.addMenu("Copy")
+        copy.addAction("Copy Path", lambda: self._copy_path(path))
+        view = menu.addMenu("View")
+
+        def toggle(label, active, callback):
+            action = view.addAction(label)
+            action.setCheckable(True)
+            action.setChecked(active)
+            action.triggered.connect(callback)
+            return action
+
+        if self._shell:
+            toggle("Focus Mode", self._focus_mode, self.toggle_focus)
+        toggle("Fullscreen", self._fullscreen, self.toggle_fullscreen).setShortcut(self._keys["fullscreen_key"].key())
+        toggle("Pin Window", self._pinned, self.set_pinned).setShortcut(self._keys["pin_key"].key())
+        toggle("Presentation", self._presentation, self.toggle_presentation)
+        if self._toc_entries:
+            toggle("Contents Sidebar", self.titlebar.toc_btn.isChecked(), self.toggle_toc)
+        edit = self._text_view()
+        if edit is not None:
+            toggle("Wrap Long Lines", self._word_wrap, self._toggle_wrap)
+        if isinstance(edit, views.CodeView):
+            toggle("Minimap", not edit.minimap.isHidden(), edit.show_minimap)
+        if kind == "archive" and tree is not None:
+            view.addAction("Expand All", tree.expandAll)
+            view.addAction("Collapse All", tree.collapseAll)
+        if mc:
+            state = mc["state"]
+            toggle("Loop", state["loop"], mc["toggle_loop"])
+            toggle("Unmute" if state["muted"] else "Mute", state["muted"], mc["toggle_mute"])
+            spd = view.addMenu("Playback Speed")
+            for rate in PLAYBACK_RATES:
+                r_act = spd.addAction(f"{rate:g}×")
+                r_act.setCheckable(True)
+                r_act.setChecked(state["rate"] == rate)
+                r_act.triggered.connect(
+                    lambda _=False, r=rate: mc["set_rate"](r))
+        view.addSeparator()
+        if path not in self._member_of:
+            view.addAction("New Window", lambda: self.new_window())
+            view.addAction("Reload", self._live.reload)
+        view.addAction("Preview Details", self._show_preview_details)
+        view.addAction("Scratchpad", self.open_scratchpad).setShortcut(self._keys["scratchpad_key"].key())
+        self._appearance_menu(menu)
+        tools = None
+        if kind != "missing":
+            tools = QMenu("Developer" if self._code_view or kind in ("text", "html", "json") else "File", menu)
             for group in self._file_actions(path):
-                if group:
-                    menu.addSeparator()
-                    for label, callback in group:
-                        add(label, callback)
-        add("Copy Path", lambda: self._copy_path(path))
-        from qv.preview import history
+                for label, callback in group:
+                    target = copy if label.startswith("Copy ") else tools
+                    target.addAction(label, callback)
+            if not tools.isEmpty():
+                menu.addMenu(tools)
+        if self._history:
+            session.history_menu(menu, self)
         if folders := history.recent(path, SETTINGS):
             recent = menu.addMenu("Recent Folders")
             for folder in folders:
                 recent.addAction(os.path.basename(folder) or folder,
-                                 lambda folder=folder: self._open_recent(folder))
+                                 lambda _=False, folder=folder: self._open_recent(folder))
         menu.addSeparator()
         add("Quick Actions", self.show_actions).setShortcut(self._actions_key.key())
-        add("Preview Details", self._show_preview_details)
-        add("Scratchpad", self.open_scratchpad).setShortcut(self._keys["scratchpad_key"].key())
-        add("Quick View Settings…", self.open_settings)
-        from qv.preview import action_ui
-        action_ui.decorate(menu, self.theme)
-        keycaps.decorate_menu(menu)
+        add("Keyboard Shortcuts", self.show_shortcuts).setShortcut(QKeySequence("?"))
+        add("Settings", self.open_settings)
+
+        ink = "light" if QColor(self.theme["popover"]).lightness() < 128 else "dark"
+        check = QIcon(str(theme.ARTWORK / "qtshadcn" / f"check-{ink}.svg"))
+        symbols = {"Appearance": "palette", "Developer": "code-xml", "File": "file-text",
+                   "Keyboard Shortcuts": "keyboard", "Settings": "settings-2"}
+        for group in [menu, *menu.findChildren(QMenu)]:
+            action_ui.decorate(group, self.theme)
+            for action in group.actions():
+                if action.isChecked():
+                    action.setIcon(check)
+                elif action.text() in symbols:
+                    action.setIcon(theme.icon(symbols[action.text()], self.theme["text"], self.theme["sel_text"]))
+            keycaps.decorate_menu(group)
+        # Keep direct action lookup for clients of the old flat menu.
+        direct = {"Copy Path", "Pin Window", "Presentation", "New Window", "Preview Details", "Edit Inline"}
+        for group in (copy, view, tools):
+            if group is None:
+                continue
+            for action in group.actions():
+                if action.text() in direct:
+                    add(action.text(), action.trigger).setVisible(False)
         btn = self.titlebar.menu_btn
         if not isinstance(pos, QPoint):
             pos = btn.mapToGlobal(QPoint(btn.width() - menu.sizeHint().width(), btn.height() + 4))
@@ -5497,12 +5643,8 @@ class QuickView(QWidget):
                 from qv.preview import language_server
                 name = "Stop Language Server" if getattr(self._code_view, "server", None) else "Language Server"
                 add(name, lambda: language_server.start(self))
-        if shutil.which("dolphin"):
-            add("Show Location", lambda: self._launch(
-                ["dolphin", "--select", "%f"], real))
-        elif kind != "folder":
-            add("Show Location", lambda: QDesktopServices.openUrl(
-                QUrl.fromLocalFile(os.path.dirname(real))))
+        if kind != "folder" or shutil.which("dolphin"):
+            add("Show Location", lambda: self._show_location(real))
         terminal = next((t for t in ("konsole", "ghostty", "kitty")
                          if shutil.which(t)), None)
         if terminal:
@@ -5555,8 +5697,8 @@ class QuickView(QWidget):
                 else QPlainTextEdit.NoWrap
             )
 
-    def notify(self, note, outcome="success"):
-        self.toast.display(note, outcome, self.theme)
+    def notify(self, note, outcome="success", action=None, *, tone=None):
+        self.toast.show_message(note, tone or outcome, action)
 
     def _launch(self, argv: list, path: str, dismiss: bool = True,
                 note: str = None):
@@ -5584,6 +5726,12 @@ class QuickView(QWidget):
         self._keep_member(path)
         self._copy_text(path, "Path copied")
 
+    def _show_location(self, path):
+        if shutil.which("dolphin"):
+            self._launch(["dolphin", "--select", "%f"], path)
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.dirname(path)))
+
     def _copy_file(self, path: str):
         """The file itself, the way a file manager copies it: paste into
         Dolphin to get a copy, into a chat to attach it."""
@@ -5596,7 +5744,7 @@ class QuickView(QWidget):
         data.setData("x-special/gnome-copied-files",
                      b"copy\n" + url.toEncoded())
         QApplication.clipboard().setMimeData(data)
-        self.notify("File copied")
+        self.notify("File copied", action=("Reveal", lambda: self._show_location(path)))
 
     def _copy_image(self, path: str):
         """The image's own bytes under its own type, plus the file URL.

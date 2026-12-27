@@ -76,6 +76,11 @@ class Toast(QLabel):
         super().__init__(panel)
         self.symbol = QIcon()
         self.outcome = None
+        self.action_button = Button(variant="outline", size="xs")
+        self.action_button.setParent(self)
+        self.action_button.hide()
+        self.action_button.clicked.connect(self._run_action)
+        self._action = None
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.setTextFormat(Qt.PlainText)
         self.setAlignment(Qt.AlignCenter)
@@ -99,17 +104,36 @@ class Toast(QLabel):
         self.symbol = QIcon() if self.outcome == "busy" else control_icon(symbol, self.ink)
         self.update()
 
-    def display(self, note, outcome, theme):
+    def show_message(self, text, tone="info", action=None):
+        self.display(text, tone, getattr(self.window(), "theme", palette.QUICKLOOK), action)
+
+    def _run_action(self):
+        callback = self._action
+        self.hide()
+        if callback:
+            callback()
+
+    def display(self, note, outcome, theme, action=None):
         from PySide6 import QtGui
         self.setAccessibleName(note)
         self.setAccessibleDescription("Follow Up" if outcome == "followup" else outcome.title())
         busy = outcome == "busy"
         self.outcome = outcome
         self.refresh_icon(theme)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, action is None)
+        self._action = action[1] if action else None
+        button = self.action_button
+        button.setVisible(action is not None)
+        if action:
+            button.setText(action[0].replace("&", "&&"))
+            button.setAccessibleName(action[0])
+            button.adjustSize()
+        self._extra = button.width() + 8 if action else 0
         set_theme_style(self, Template(
-            "background: $popover; color: $text_bright;"
-            "border: 1px solid $popover_border; border-radius: 8px;"
-            "padding: 8px 14px 8px 36px; font-size: 12.5px; font-weight: 500;"), theme)
+            "QLabel { background: $popover; color: $text_bright;"
+            " border: 1px solid $popover_border; border-radius: $radius_btn;"
+            f" border-left: 2px solid ${self.tones[outcome]};"
+            f" padding: 8px {14 + self._extra}px 8px 36px; font-size: 12.5px; font-weight: 500; }}"), theme)
         from qv.app.window import SETTINGS
 
         self.drop.stop()
@@ -126,7 +150,7 @@ class Toast(QLabel):
             self.spin.start()
         else:
             self.spin.stop()
-            self.timer.start(4500 if outcome in ("error", "failure", "followup") else 2300)
+            self.timer.start(4500 if action or outcome in ("error", "failure", "followup") else 2300)
         if hasattr(QtGui, "QAccessibleAnnouncementEvent") and QtGui.QAccessible.isActive():
             QtGui.QAccessible.updateAccessibility(QtGui.QAccessibleAnnouncementEvent(
                 self, f"{self.accessibleDescription()}. {note}"))
@@ -144,19 +168,23 @@ class Toast(QLabel):
             painter.drawArc(box, -self.angle * 16, 250 * 16)
 
     def hideEvent(self, event):
+        self._action = None
         self.spin.stop()
         super().hideEvent(event)
 
     def _position(self):
         panel = self.parentWidget()
         text = " ".join(self.accessibleName().splitlines())
-        available = max(1, panel.width() - 98)
+        available = max(1, panel.width() - 98 - self._extra)
         metrics = self.fontMetrics()
         wrap = metrics.horizontalAdvance(text) > available
         self.setWordWrap(wrap)
         self.setText(metrics.elidedText(text, Qt.ElideRight, 2 * available))
-        width = available + 58 if wrap else self.sizeHint().width()
+        width = available + 58 + self._extra if wrap else self.sizeHint().width()
         self.resize(width, self.heightForWidth(width) if wrap else self.sizeHint().height())
+        if self._action:
+            button = self.action_button
+            button.move(width - button.width() - 8, (self.height() - button.height()) // 2)
         top = 0
         shell = getattr(self.window(), "_shell", None)
         titlebar = getattr(self.window(), "titlebar", None)
@@ -392,7 +420,7 @@ STYLE = Template(POPUPS + STEPPERS + palette.BUTTON_VARIANTS + palette.PRIMITIVE
     #distribution { background: transparent; color: $text_bright; font-size: 12px; font-weight: 600;
         border: none; text-align: left; padding: 3px 4px; min-height: 18px; }
     #logLevel { background: transparent; border: 1px solid $line; border-radius: $radius_btn;
-        font-size: 12px; color: $text; padding: 3px 0; }
+        font-size: 11px; color: $text; padding: 0; min-height: 24px; }
     #logLevel:checked { background: $tint; border-color: $tint_line; color: $text_bright; font-weight: 600; }
     #inspTitle { color: $text_bright; font-size: 13px; font-weight: 600; }
     #inspTitle[nested="true"] { font-size: 12px; }
@@ -465,6 +493,7 @@ STYLE = Template(POPUPS + STEPPERS + palette.BUTTON_VARIANTS + palette.PRIMITIVE
 
 
 class ThemedDialog(QDialog):
+    margin = 18
     STYLE = Template("""
         QDialog { background: $bg; color: $text; }
         QLineEdit { background: $surface_alt; color: $text; border: 1px solid $input_border;
@@ -489,7 +518,7 @@ class ThemedDialog(QDialog):
     def event(self, event):
         if event.type() == QEvent.Polish:
             if layout := self.layout():
-                layout.setContentsMargins(18, 18, 18, 18)
+                layout.setContentsMargins(self.margin, self.margin, self.margin, self.margin)
                 layout.setSpacing(12)
             variants = {QDialogButtonBox.AcceptRole: "default", QDialogButtonBox.ActionRole: "ghost",
                         QDialogButtonBox.DestructiveRole: "destructive"}
@@ -778,11 +807,10 @@ class PreviewTools(QWidget):
         self.pill.installEventFilter(self)
         self.stash = QWidget(self)  # buttons waiting in the menu
         self.stash.hide()
-        self.more = QPushButton(self.pill, objectName="barBtn")
-        self.more.setIcon(control_icon("ellipsis", theme["text"]))
+        self.more = Button(variant="ghost", size="sm", icon="ellipsis", colours=theme,
+                           object_name="barBtn", tooltip="More Buttons")
+        self.more.setParent(self.pill)
         self.more.setFixedSize(30, 28)
-        self.more.setToolTip("More Buttons")
-        self.more.setAccessibleName("More Buttons")
         self.more.clicked.connect(self.show_panel)
         self.more.hide()
         self.panel = None
@@ -791,7 +819,7 @@ class PreviewTools(QWidget):
         self.presenting = False
         self._arranging = False
         set_theme_style(self.pill, Template(
-            "#previewTools { border: none; background: transparent; }"), theme)
+            "#previewTools { border: none; background: transparent; border-radius: $radius_btn; }"), theme)
         self.more.installEventFilter(self)
         self.hide()
 
@@ -927,8 +955,8 @@ class PreviewTools(QWidget):
         for action in menu.actions():
             if action.isSeparator() or not action.isVisible():
                 continue
-            row = QPushButton(action.text(), content, objectName="toolRow")
-            row.setIcon(action.icon())
+            row = Button(action.text().replace("&&", "&"), variant="ghost", size="sm",
+                         icon=action.icon(), object_name="toolRow", colours=self.colours)
             row.setEnabled(action.isEnabled())
             row.setCheckable(action.isCheckable())
             row.setChecked(action.isChecked())
@@ -1254,6 +1282,7 @@ class Banner(QFrame):
         lay.addWidget(self._note)
         self.dismiss = Button(variant="ghost", size="xs", icon="x", colours=theme,
                               object_name="dismissInfo", tooltip="Dismiss Notice")
+        self.dismiss.set_theme_icon("x", theme, "muted_fg")
         self.dismiss.setFixedSize(24, 24)
         self.dismiss.clicked.connect(self.hide)
         lay.addWidget(self.dismiss)
@@ -1273,7 +1302,7 @@ class Banner(QFrame):
 
     def refresh_icon(self, colours):
         self.theme = colours
-        name, ink = ("circle-alert", "warn") if self.property("kind") == "warn" else ("info", "info")
+        name, ink = ("circle-alert", "warn") if self.property("kind") == "warn" else ("info", "muted_fg")
         self._icon.setPixmap(control_icon(name, colours[ink]).pixmap(16, 16))
 
 
@@ -2510,13 +2539,10 @@ class Shell(QWidget):
         self.theme = theme
         prefs = preferences or {}
         self.duration = 0 if prefs.get("reduced_motion") == "on" else prefs.get("animation_ms", 0)
-        set_theme_style(self, interface_style(STYLE.template, prefs, theme), theme)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         outer.setSpacing(0)
         self.bar = InfoBar(icon_name)
-        self.bar.configure(prefs, theme)
-        density = prefs.get("density", "comfortable")
         outer.addWidget(self.bar)
         self.banner = Banner(theme)
         outer.addWidget(self.banner)
@@ -2560,7 +2586,7 @@ class Shell(QWidget):
             self.segmented.picker.addItems(modes)
             self.set_mode(mode if mode in self._modes else modes[0])
         self.inspector = Inspector(theme)
-        self.inspector._lay.setSpacing({"compact": 3, "spacious": 10}.get(density, 6))
+        self.apply_density(prefs)
         self.initial_width = self.side_width = SIDE_WIDTH
         self._side = self.inspector
         self._side_lay.addWidget(self.inspector)
@@ -2580,12 +2606,16 @@ class Shell(QWidget):
 
     def refresh_icon(self, colours):
         self.theme = self.bar.theme = self.tools.colours = colours
-        self.tools.more.setIcon(control_icon("ellipsis", colours["text"]))
         if self.side_btn:
             self.side_btn.setIcon(control_icon("panel-right", colours["text"]))
         for name, button in self._modes.items():
             if name in MODE_ICONS:
                 button.setIcon(control_icon(MODE_ICONS[name], colours["text"]))
+
+    def apply_density(self, prefs):
+        set_theme_style(self, interface_style(STYLE.template, prefs, self.theme), self.theme)
+        self.bar.configure(prefs, self.theme)
+        self.inspector._lay.setSpacing({"compact": 3, "spacious": 10}.get(prefs.get("density"), 6))
 
     def set_side_width(self, width):
         self.side_width = max(250, min(460, int(width)))
