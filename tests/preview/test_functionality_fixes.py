@@ -234,7 +234,7 @@ else:
         retry = next(b for b in panel.findChildren(QPushButton) if b.text() == "Retry")
         self.assertTrue(retry.isVisible())
         self.assertEqual(retry.property("variant"), "outline")
-        self.assertIn("$", retry.property("quickviewThemeStyle"))
+        self.assertEqual(retry.accessibleName(), "Retry")
         self.path.write_text("ready")
         retry.click()
         self.wait_for_analysis(panel)

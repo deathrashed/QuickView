@@ -37,7 +37,9 @@ class ActionSearch(ThemedDialog):
         #commandFrame { background: $popover; border: 1px solid $popover_border; border-radius: 10px; }
         #commandHeader { border: none; border-bottom: 1px solid $line; }
         #actionSearch { background: transparent; border: none; padding: 0 4px; min-height: 32px; max-height: 32px; }
-        #actionResults { background: transparent; border: none; outline: none; padding: 4px; }
+        #actionResults { background: $popover; border: none; outline: none; padding: 4px; }
+        #actionResults QScrollBar:vertical, #actionResults QScrollBar::add-page:vertical,
+        #actionResults QScrollBar::sub-page:vertical { background: $popover; }
         #actionResults::item { padding: 5px 9px; border-radius: 5px; }
         #actionResults::item:disabled { color: $muted_fg; background: transparent; }
         #actionResults::item:selected { color: $sel_text; background: $sel_tree; }

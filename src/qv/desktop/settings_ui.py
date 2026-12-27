@@ -300,8 +300,12 @@ QPushButton[variant="secondary"] { background: $btn; }
 QPushButton[variant="ghost"] { background: transparent; border-color: transparent; }
 QPushButton:enabled:hover { background: $btn_hover; }
 QPushButton[variant="outline"]:enabled:hover { background: $surface; }
-QPushButton[variant="destructive"] { background: $surface_alt; color: $text; border-color: $border; }
+QPushButton[variant="destructive"] { background: $danger_bg; color: $danger; border-color: $danger; }
 QPushButton[variant="destructive"]:enabled:hover, QPushButton[variant="destructive"]:enabled:hover:focus {
+    background: $danger_bg; color: $danger; border-color: $text_bright; }
+QDialog#preferences QPushButton[variant="destructive"] { background: $surface_alt; color: $text; border-color: $border; }
+QDialog#preferences QPushButton[variant="destructive"]:enabled:hover,
+QDialog#preferences QPushButton[variant="destructive"]:enabled:hover:focus {
     background: $danger_bg; color: $danger; border-color: $danger; }
 QPushButton#reset { background: $surface_alt; color: $text_faint; border: 1px solid $border;
     border-radius: $radius_btn; padding: 0; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; }
