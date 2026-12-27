@@ -45,13 +45,15 @@ class Reader(unittest.TestCase):
                 text = chunk["text"] + text
             self.assertEqual(text, "🦉" * 70)
 
-    def test_utf16_log_preserves_original_decoder(self):
+    def test_utf16_log_decodes_bom_and_unterminated_record(self):
         from qv.rendering.log_page import read_page
 
         with tempfile.TemporaryFile() as f:
             f.write("ERROR café".encode("utf-16"))
             f.flush()
-            self.assertIsNone(read_page(f.fileno(), 1024))
+            page = read_page(f.fileno(), 1024)
+            self.assertEqual(page["text"], "ERROR café")
+            self.assertEqual(page["errors"], [1])
 
 
 class Preview(unittest.TestCase):
@@ -78,7 +80,7 @@ class Preview(unittest.TestCase):
         return self.w._shell
 
     def click(self, label):
-        next(b for b in self.w._shell.findChildren(QPushButton) if b.text() == label).click()
+        next(b for b in self.w._shell.findChildren(QPushButton) if label in (b.text(), b.accessibleName())).click()
 
     def test_make_targets_only_run_for_the_reviewed_file(self):
         text = "test:\n\t@echo testing\n"
@@ -91,7 +93,7 @@ class Preview(unittest.TestCase):
         self.assertIn("Run test", [button.accessibleName() for button in shell.findChildren(QPushButton)])
         target = next(b for b in shell.inspector.findChildren(QPushButton) if b.accessibleName() == "test")
         self.assertIn("Target", target.accessibleDescription())
-        run = next(button for button in shell.bar.findChildren(QPushButton) if button.text() == "Run Target")
+        run = next(button for button in shell.findChildren(QPushButton) if button.text() == "Run Target")
         self.assertEqual([entry.text() for entry in run.menu().actions()], ["test"])
 
     def test_severity_counts_cover_the_whole_page_while_filtered(self):
@@ -106,6 +108,12 @@ class Preview(unittest.TestCase):
         self.assertTrue(pills["Errors"].isChecked())
         self.assertIn("4", pills["All"].text())
         self.assertIn("1", pills["Warnings"].text())
+        self.w.theme_name = "breeze"
+        colours = dict(self.w.theme, warn="#8c5300", danger="#ad1734")
+        with patch.object(self.w, "_resolve_theme", side_effect=lambda: setattr(self.w, "theme", colours)):
+            self.w._refresh_theme()
+        self.assertIn(colours["warn"], pills["Warnings"].styleSheet())
+        self.assertIn(colours["danger"], pills["Errors"].styleSheet())
         self.assertIn("1 error on this page", [w.text() for w in shell.inspector.findChildren(q.QLabel)])
         pills["Debug"].click()
         self.assertEqual(self.w._render_job.request["log_page"], {"start": 0, "level": "Debug"})
@@ -179,7 +187,7 @@ class Preview(unittest.TestCase):
             self.frame(text, lexer="Python", folds=[[1, 121]], outline=[["F", "run", 1, 0]])
             edit = self.w._code_view
             edit.fold(1)
-            with patch("PySide6.QtWidgets.QInputDialog.getInt", return_value=(75, True)):
+            with patch("qv.preview.dialogs.PromptDialog.get_int", return_value=(75, True)):
                 developer.go_to(self.w)
             app.processEvents()
             self.assertEqual(edit.textCursor().blockNumber(), 74)
@@ -314,7 +322,7 @@ class Preview(unittest.TestCase):
         developer.open_as(self.w, "", "extension")
 
     def test_language_server_decline_and_private_guards(self):
-        from PySide6.QtWidgets import QMessageBox
+        from qv.preview.dialogs import AlertDialog
 
         from qv.preview import language_server
 
@@ -324,12 +332,12 @@ class Preview(unittest.TestCase):
             patch.object(language_server.os, "access", return_value=True),
             patch.object(q, "find_bwrap", return_value="bwrap"),
             patch.object(language_server, "Session") as launch,
-            patch.object(QMessageBox, "question", return_value=QMessageBox.Cancel) as confirm,
+            patch.object(AlertDialog, "ask", return_value="Cancel") as confirm,
         ):
             language_server.start(self.w)
             self.assertIn(str(self.root / "app.py"), confirm.call_args.args[2])
             launch.assert_not_called()
-            confirm.return_value = QMessageBox.Yes
+            confirm.return_value = "Yes"
             with patch.dict(q.SETTINGS, privacy_mode="on"):
                 language_server.start(self.w)
                 launch.assert_not_called()

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-base=https://github.com/deathrashed/QuickView/releases/download/v0.1.0-rc.1
+base=https://github.com/deathrashed/QuickView/releases/download/v0.1.0
 . /etc/os-release
 case "$(uname -m):${ID:-}" in
     x86_64:fedora) asset=quickview.rpm; manager=(dnf install) ;;

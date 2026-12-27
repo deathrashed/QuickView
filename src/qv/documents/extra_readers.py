@@ -102,12 +102,25 @@ def _sqlite(fd, table, page, page_size):
                 name
                 for (name,) in db.execute(
                     "SELECT name FROM pragma_table_list WHERE type='table' AND schema='main' "
-                    "AND name NOT LIKE 'sqlite_%' ORDER BY name LIMIT 200"
+                    "AND lower(name) NOT GLOB 'sqlite_*' ORDER BY name LIMIT 200"
                 )
             ]
             if not tables:
                 raise ValueError("No readable data tables in this database.")
+            counts = {}
+
+            def row_count(name):
+                if name not in counts:
+                    identifier = name.replace('"', '""')
+                    counts[name] = db.execute(f'SELECT count(*) FROM "{identifier}"').fetchone()[0]
+                return counts[name]
+
             current = table if table in tables else tables[0]
+            if table is None and len(tables) > 1:
+                migrations = {"alembic_version", "schema_migrations", "_migrations",
+                              "django_migrations", "flyway_schema_history"}
+                candidates = (name for name in tables if name.casefold() not in migrations and row_count(name))
+                current = max(candidates, key=row_count, default=current)
             quoted = current.replace('"', '""')
             result = db.execute(f'SELECT * FROM "{quoted}" LIMIT ? OFFSET ?', (page_size + 1, page * page_size))
             headers = [item[0][:100] for item in result.description[:40]]
@@ -133,11 +146,7 @@ def _sqlite(fd, table, page, page_size):
             sample = tables[:8]
             if current not in sample:
                 sample[-1] = current
-            sizes = []
-            for name in sample:
-                identifier = name.replace('"', '""')
-                count, = db.execute(f'SELECT count(*) FROM "{identifier}"').fetchone()
-                sizes.append([name, count])
+            sizes = [[name, row_count(name)] for name in sample]
             indexed = {r[0] for r in db.execute(
                 "SELECT i.name FROM pragma_index_list(?) l JOIN pragma_index_info(l.name) i "
                 "WHERE i.name IS NOT NULL UNION SELECT name FROM pragma_table_info(?) WHERE pk > 0",
@@ -472,6 +481,81 @@ def _command(args, fd):
     ).stdout.decode("utf-8", "replace")
 
 
+def _appimage_metadata(command, fd, paths):
+    import base64
+    import configparser
+    import select
+    import subprocess
+    import time
+
+    def read(member, limit):
+        with subprocess.Popen([*command, member], pass_fds=(fd,), stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, bufsize=0) as process:
+            deadline = time.monotonic() + 1
+            data = bytearray()
+            try:
+                stream = process.stdout
+                while len(data) <= limit:
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0 or not select.select([stream], [], [], remaining)[0]:
+                        return b""
+                    chunk = os.read(stream.fileno(), min(64 << 10, limit + 1 - len(data)))
+                    if not chunk:
+                        remaining = max(0, deadline - time.monotonic())
+                        try:
+                            return bytes(data) if process.wait(timeout=remaining) == 0 else b""
+                        except subprocess.TimeoutExpired:
+                            return b""
+                    data.extend(chunk)
+            finally:
+                if process.poll() is None:
+                    process.kill()
+        return b""
+
+    result = {}
+    desktop = next((name for name in paths if "/" not in name and name.endswith(".desktop")), None)
+    icon_name = ""
+    if desktop:
+        parser = configparser.ConfigParser(interpolation=None, strict=False)
+        try:
+            parser.read_string(read(desktop, 32 << 10).decode("utf-8", "replace"))
+            entry = parser["Desktop Entry"]
+            if name := entry.get("Name", "").strip():
+                result["app_name"] = name[:120]
+            icon_name = Path(entry.get("Icon", "")).stem
+        except (configparser.Error, KeyError):
+            pass
+
+    candidates = [".DirIcon"]
+    if icon_name:
+        candidates.extend(path for path in paths if Path(path).stem == icon_name
+                          and path.lower().endswith((".png", ".svg", ".xpm")))
+    from PySide6.QtCore import QBuffer, QIODevice
+    from PySide6.QtGui import QImageReader
+
+    for member in dict.fromkeys(candidates[:8]):
+        data = read(member, MIB)
+        if not data:
+            continue
+        buffer = QBuffer()
+        buffer.setData(data)
+        buffer.open(QIODevice.ReadOnly)
+        reader = QImageReader(buffer)
+        size = reader.size()
+        if not size.isEmpty() and max(size.width(), size.height()) <= 4096:
+            from PySide6.QtCore import Qt
+
+            size.scale(128, 128, Qt.KeepAspectRatio)
+            reader.setScaledSize(size)
+            image = reader.read()
+            output = QBuffer()
+            output.open(QIODevice.WriteOnly)
+            if not image.isNull() and image.save(output, "PNG"):
+                result["app_icon"] = base64.b64encode(bytes(output.data())).decode("ascii")
+                break
+    return result
+
+
 def _package(fd, ext):
     src = f"/proc/self/fd/{fd}"
     if ext == ".deb":
@@ -525,10 +609,14 @@ def _package(fd, ext):
                     if line.startswith("squashfs-root/")
                 ]
                 if paths:
+                    metadata = _appimage_metadata(
+                        ["/usr/bin/unsquashfs", "-o", str(match.start()), "-no-wildcards", "-cat", src],
+                        fd, paths)
                     return {
                         "headers": ["Contents"],
                         "rows": [[p] for p in paths[:1000]],
                         "notice": "Up to 1,000 paths from the embedded SquashFS. The app was not run.",
+                        **metadata,
                     }
             except FileNotFoundError:
                 raise ValueError("Install squashfs-tools to list AppImages.") from None

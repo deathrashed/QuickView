@@ -1,17 +1,21 @@
 """Sandboxed audio and video tools. FFmpeg sees only the inherited media descriptor."""
+from collections import OrderedDict
 import os
 from pathlib import Path
+from string import Template
 import tempfile
 
 from PySide6.QtCore import QEvent, QPoint, QProcess, QRect, QTime, QTimer, Qt, Signal
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QInputDialog, QLabel,
-    QHBoxLayout, QLineEdit, QProgressDialog, QPushButton, QSizePolicy, QTimeEdit, QToolTip, QVBoxLayout, QWidget,
+    QApplication, QComboBox, QDialogButtonBox, QFileDialog, QFormLayout, QLabel,
+    QHBoxLayout, QLineEdit, QProgressDialog, QSizePolicy, QTimeEdit, QToolTip, QVBoxLayout, QWidget,
 )
 
-
+from qv.preview import views
+from qv.preview.dialogs import PromptDialog
 from qv.preview.image_views import ImageCanvas
+from qv.preview.primitives import Button
 
 
 def subtitle_style(size, colour, opacity):
@@ -31,6 +35,7 @@ class AlbumArt(ImageCanvas):
             side = max(5, 160 // self.blur)
             self.backdrop = pix.scaled(side, side, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation)
         super().setPixmap(pix)
+        self.setMaximumHeight(16777215)  # Qt's "no limit"
 
     def paintEvent(self, event):
         painter = QPainter(self)
@@ -50,17 +55,31 @@ class AlbumArt(ImageCanvas):
         painter.end()
 
 
+def fill_height(pix):
+    """Stretch a quiet recording's waveform to the height a loud one would have."""
+    image = pix.toImage()
+    middle, rows = image.height() / 2, []
+    for y in range(image.height()):
+        if any(image.pixelColor(x, y).alpha() > 64 for x in range(image.width())):
+            rows.append(y)
+    reach = max((abs(y + 0.5 - middle) + 0.5 for y in rows), default=0)
+    if reach <= 1 or reach >= middle * 0.9:  # silence stays a line
+        return pix
+    top = int(middle - reach)
+    return pix.copy(0, top, pix.width(), image.height() - 2 * top).scaled(
+        pix.size(), Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+
+
 def audio_cover(pix, blur, theme):
     art = AlbumArt(pix, blur)
     art.setObjectName("albumArt")
+    art.setMaximumHeight(112)  # until there is a real cover, keep the title beside the symbol
     audio_title = QLabel()
     audio_title.setAlignment(Qt.AlignCenter)
-    audio_title.setStyleSheet(
-        f"color: {theme['text_bright']}; font-size: 15px; font-weight: 600;")
+    views.set_theme_style(audio_title, Template("color: $text_bright; font-size: 15px; font-weight: 600;"), theme)
     audio_sub = QLabel("")
     audio_sub.setAlignment(Qt.AlignCenter)
-    audio_sub.setStyleSheet(
-        f"color: {theme['text_faint']}; font-size: 12px;")
+    views.set_theme_style(audio_sub, Template("color: $text_faint; font-size: 12px;"), theme)
     for label in (audio_title, audio_sub):
         label.setTextFormat(Qt.PlainText)
         label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
@@ -68,9 +87,11 @@ def audio_cover(pix, blur, theme):
     abox = QVBoxLayout(audio_box)
     abox.setContentsMargins(24, 24, 24, 12)
     abox.setSpacing(8)
+    abox.addStretch()
     abox.addWidget(art, 1)
     abox.addWidget(audio_title)
     abox.addWidget(audio_sub)
+    abox.addStretch()
     return audio_box, art, audio_title, audio_sub
 
 
@@ -87,41 +108,101 @@ def _stamp(ms):
     return f"{ms // 60000}:{ms // 1000 % 60:02}.{ms // 100 % 10}"
 
 
+_session_cues = OrderedDict()
+
+
 class CuePoints(QWidget):
-    """Named positions scoped to one audio preview, even when the stream changes."""
+    """Named positions retained for unchanged files during this session."""
 
     changed = Signal()
 
-    def __init__(self, slider, theme):
+    def __init__(self, slider, theme, path=None, notify=None):
         from qv.preview import action_ui
 
         super().__init__()
         self.slider = slider
         self.points = {}
+        self.notify = notify
+        self.header = self.key = None
+        if path is not None:
+            try:
+                path = os.path.realpath(path)
+                st = os.stat(path)
+                self.key = (path, st.st_mtime_ns, st.st_size)
+            except OSError:
+                pass
+        self.pending = _session_cues.get(self.key, {})
         self.clip = None
         self.theme = theme
         self.rows = QVBoxLayout(self)
         self.rows.setContentsMargins(0, 0, 0, 0)
         self.add = action_ui.button("Add Cue", theme, "plus")
         self.add.setObjectName("addCue")
-        self.add.setToolTip("Mark the current time for this preview only")
+        self.add.setToolTip("Mark the current time for this session")
         self.add.clicked.connect(lambda: self.mark(slider.value()))
-        self.rows.addWidget(self.add)
-        self.setStyleSheet(
-            f"QPushButton#jumpCue, QPushButton#removeCue {{color: {theme['text']}; background: {theme['btn']};"
-            f" border: 1px solid transparent; border-radius: 5px; padding: 3px 6px;}}"
-            f" QLineEdit {{background: {theme['bg']}; color: {theme['text']};"
-            f" border: 1px solid {theme['line']}; border-radius: 5px; padding: 3px 6px;}}"
-            f" QLineEdit:focus {{border-color: {theme['ring']};}}")
-        self.add.setEnabled(bool(slider.maximum()))
+        self.copy = action_ui.button("Copy Cues", theme, "copy")
+        self.copy.setObjectName("copyCues")
+        self.copy.clicked.connect(self._copy)
+        actions = QHBoxLayout()
+        for button in (self.add, self.copy):
+            button.setProperty("variant", "outline")
+            actions.addWidget(button)
+        self.rows.addLayout(actions)
+        views.set_theme_style(self, Template("""
+            QPushButton#jumpCue, QPushButton#removeCue {color: $text; background: $btn;
+                border: 1px solid transparent; border-radius: $radius_btn; padding: 3px 6px;}
+            QLineEdit {background: $bg; color: $text; border: 1px solid $line;
+                border-radius: $radius_btn; padding: 3px 6px;}
+            QLineEdit:focus {border-color: $ring;}
+        """), theme)
+        self.changed.connect(self._refresh)
+        self.changed.connect(self._save)
+        self._refresh()
         slider.rangeChanged.connect(self._bound)
+        self._bound(slider.minimum(), slider.maximum())
 
     def attach(self, inspector):
-        inspector.section("Cue Points", "temporary", hint="Shift-click the waveform or add the current position")
+        inspector.section("Cue Points", "session")
+        self.header = inspector._sections[-1]
+        self._refresh()
         inspector._add(self)
+
+    def _refresh(self):
+        count = len(self.points)
+        self.copy.setEnabled(bool(count))
+        self.copy.setToolTip(f"Copy {views.plural(count, 'cue')} as timestamped chapters")
+        if self.header:
+            self.header.findChild(QLabel, "inspNote").setText(f"{count} · session")
+            hint = f"{views.plural(count, 'cue')} this session. Shift-click the waveform or add the current position."
+            self.header.setToolTip(hint)
+            self.header.setAccessibleDescription(hint)
+
+    def _copy(self):
+        lines = [f"{_stamp(pos)} {field.text().strip() or f'Cue {i}'}"
+                 for i, (pos, field) in enumerate(sorted(self.points.items()), 1)]
+        QApplication.clipboard().setText("\n".join(lines))
+        if self.notify:
+            self.notify("Cues copied")
+
+    def _save(self):
+        if self.key is None or self.pending:
+            return
+        _session_cues.pop(self.key, None)
+        if self.points:
+            _session_cues[self.key] = {pos: field.text() for pos, field in self.points.items()}
+            if len(_session_cues) > 128:
+                _session_cues.popitem(last=False)
 
     def _bound(self, low, high):
         self.add.setEnabled(high > low)
+        if high <= low:
+            return
+        if self.pending:
+            for pos, name in self.pending.items():
+                if pos <= high:
+                    self.mark(pos, name)
+            self.pending = {}
+            self._save()
         for pos in list(self.points):
             if pos > high:
                 self.remove(pos)
@@ -142,19 +223,23 @@ class CuePoints(QWidget):
         layout.setSpacing(4)
         stamp = _stamp(pos)
         jump = action_ui.FramedButton(stamp, objectName="jumpCue", accessibleName="Seek to " + stamp, radius=5)
+        jump.setProperty("variant", "outline")
         jump.setToolTip("Jump to " + stamp)
         jump.clicked.connect(lambda: self.slider.setValue(pos))
         field = QLineEdit(name, objectName="cueName", accessibleName="Cue at " + stamp,
                           placeholderText="Name", maxLength=60)
         field.setMinimumWidth(0)
+        field.textChanged.connect(self._save)
         remove = action_ui.FramedButton(icon("x", self.theme["text_muted"]), "",
                                         objectName="removeCue", accessibleName="Remove Cue at " + stamp, radius=5)
+        remove.setProperty("variant", "ghost")
         remove.setToolTip("Remove Cue")
         remove.clicked.connect(lambda: self.remove(pos))
         layout.addWidget(jump)
         layout.addWidget(field, 1)
         if self.clip and pos < self.slider.maximum() and self.clip.button.isEnabled():
             cut = action_ui.FramedButton(icon("scissors", self.theme["text"]), "", radius=5)
+            cut.setProperty("variant", "ghost")
             cut.setAccessibleName("Clip From " + stamp)
             cut.setToolTip("Select from this cue to the next cue or the end of the track")
 
@@ -194,17 +279,28 @@ class _FramePreview(QLabel):
         self.cmd = cmd
         self.process = QProcess(self)
         self.process.setStandardInputFile(path)
-        self.process.setStandardErrorFile(QProcess.nullDevice())
+        self.stderr = b""
+        self.failure = ""
+        self.process.readyReadStandardError.connect(self._read_errors)
         self.process.finished.connect(self._finished)
         self.destroyed.connect(self.process.kill)
         self.deadline = QTimer(self)
         self.deadline.setSingleShot(True)
-        self.deadline.timeout.connect(self.process.kill)
+        self.deadline.timeout.connect(self._timeout)
+
+    def _read_errors(self):
+        self.stderr = (self.stderr + bytes(self.process.readAllStandardError()))[-2048:]
+
+    def _timeout(self):
+        self.failure = "FFmpeg timed out"
+        self.process.kill()
 
     def show_time(self, event, position):
         QToolTip.showText(event.globalPosition().toPoint(), _stamp(position), self)
 
     def _run(self, inputs, filters):
+        self.stderr = b""
+        self.failure = ""
         self.deadline.start(10000)
         self.process.start(self.cmd[0], self.cmd[1:] + inputs + ["-i", "fd:"] + filters + [
             "-frames:v", "1", "-pix_fmt", "rgba", "-f", "rawvideo", "pipe:1"])
@@ -220,6 +316,12 @@ class _FramePreview(QLabel):
         payload = bytes(self.process.readAllStandardOutput())
         w, h = self.size_px
         if code or status != QProcess.NormalExit or len(payload) != w * h * 4:
+            self._read_errors()
+            reason = " ".join(self.stderr.decode("utf-8", "replace").split())[-320:]
+            if not reason:
+                reason = f"FFmpeg exited with code {code}" if code else (
+                    "FFmpeg returned incomplete pixels" if payload else "FFmpeg returned empty output")
+            self.failure = self.failure or reason
             self._receive(None)
         else:
             self._receive(QPixmap.fromImage(QImage(payload, w, h, QImage.Format_RGBA8888)))
@@ -228,9 +330,18 @@ class _FramePreview(QLabel):
 class Analysis(_FramePreview):
     """Render only when requested, with at most one seek or spectrum in flight."""
 
-    def __init__(self, path, cmd, slider, video, shell, columns=3, interval=0):
+    def __init__(self, path, cmd, slider, video, shell, columns=3, interval=0, resolve_command=None):
         super().__init__(path, cmd)
         self.slider, self.video, self.shell = slider, video, shell
+        self.resolve_command = resolve_command
+        self.setTextFormat(Qt.PlainText)
+        self.setWordWrap(True)
+        self.retry_button = Button("Retry", variant="outline", colours=shell.theme)
+        self.retry_button.clicked.connect(self.retry)
+        self.retry_button.hide()
+        layout = QVBoxLayout(self)
+        layout.addStretch()
+        layout.addWidget(self.retry_button, 0, Qt.AlignHCenter)
         self.size_px = (320, 180) if video else (960, 400)
         self.frames = []
         self.complete = False
@@ -248,7 +359,31 @@ class Analysis(_FramePreview):
 
     def _error(self, error):
         if error == QProcess.FailedToStart:
-            self._receive(None)
+            self.deadline.stop()
+            self._unavailable("Could not start FFmpeg — " + self.process.errorString()[:320])
+
+    def _unavailable(self, reason):
+        self.complete = True
+        self.unsetCursor()
+        self.setText(f"{self.accessibleName()} unavailable\n{reason}")
+        self.setToolTip(self.text())
+        self.setAccessibleDescription(self.text())
+        self.retry_button.show()
+
+    def retry(self):
+        if not self.complete:
+            return
+        if self.resolve_command:
+            self.cmd = self.resolve_command()
+        self.complete = False
+        self.frames.clear()
+        self.positions.clear()
+        self.failure = ""
+        self.retry_button.hide()
+        self.setText("Waiting for duration…")
+        self.setToolTip("")
+        self.setAccessibleDescription("" if self.video else "Click to seek. Left and Right move five seconds.")
+        self._next()
 
     def showEvent(self, event):
         super().showEvent(event)
@@ -257,9 +392,13 @@ class Analysis(_FramePreview):
     def _next(self):
         if self.complete or not self.isVisible() or self.process.state() != QProcess.NotRunning:
             return
+        if not self.cmd:
+            self._unavailable("FFmpeg or its sandbox (bubblewrap) is missing")
+            return
         duration = self.slider.maximum()
         if not duration:
             return
+        self.setText("Rendering…")
         if self.video:
             if not self.positions:
                 count = self.columns ** 2
@@ -275,16 +414,24 @@ class Analysis(_FramePreview):
             self._run([], ["-filter_complex",
                 "[0:a:0]atrim=end=600,aformat=sample_rates=22050:channel_layouts=mono,"
                 "showspectrumpic=s=960x400:legend=0:scale=log:fscale=log:color=intensity"])
-        self.setText("Rendering…")
 
     def _receive(self, pix):
-        if pix and not self.video:
+        if pix is None and not self.frames:
+            if self.video and self.positions and self.positions[0]:
+                self.positions[0] = 0
+                QTimer.singleShot(0, self, self._next)
+            else:
+                self._unavailable(self.failure or "No frame was decoded")
+            return
+        if not self.video:
             self.setCursor(Qt.CrossCursor)
         self.frames.append(pix)
-        self.complete = (not self.video or len(self.frames) == len(self.positions)
-                         or (pix is None and len(self.frames) == 1))
-        if self.complete and not any(self.frames):
-            self.setText("Preview unavailable")
+        if pix is None:
+            count = views.plural(self.frames.count(None), "frame")
+            note = f"{count} unavailable — {self.failure}"
+            self.setToolTip(note)
+            self.setAccessibleDescription(note)
+        self.complete = not self.video or len(self.frames) == len(self.positions)
         self.update()
         if not self.complete:
             QTimer.singleShot(0, self, self._next)
@@ -302,9 +449,11 @@ class Analysis(_FramePreview):
         paint.setRenderHint(QPainter.SmoothPixmapTransform)
         if self.video:
             for i, pix in enumerate(self.frames):
-                if not pix:
-                    continue
                 cell = self._tile(i)
+                if not pix:
+                    paint.setPen(QColor(self.shell.theme["text_faint"]))
+                    paint.drawText(cell, Qt.AlignCenter, "Frame unavailable")
+                    continue
                 box = QRect(QPoint(), pix.size().scaled(cell.size(), Qt.KeepAspectRatio))
                 box.moveCenter(cell.center())
                 paint.drawPixmap(box, pix)
@@ -385,13 +534,13 @@ class ClipRange(QWidget):
     def __init__(self, window, path, cmd, slider, controls, layout, play):
         super().__init__()
         theme = window.theme
-        self.setStyleSheet(
-            f"QTimeEdit {{background:{theme['btn']};color:{theme['text']};"
-            f"border:1px solid {theme['line']};border-radius:5px;padding:4px;}}"
-            f"QTimeEdit:focus {{border-color:{theme['ring']};}}")
+        views.set_theme_style(self, Template("""
+            QTimeEdit {background: $btn; color: $text; border: 1px solid $line;
+                border-radius: $radius_btn; padding: 4px;}
+            QTimeEdit:focus {border-color: $ring;}
+        """), theme)
         self.shell = window._shell
-        button = self.button = QPushButton("Clip", objectName="openBtn")
-        button.setCheckable(True)
+        button = self.button = Button("Clip", object_name="openBtn", variant="outline", checkable=True, colours=theme)
         button.setToolTip("Drag on the waveform or enter start and end times")
         controls.insertWidget(4, button)
         row = QHBoxLayout(self)
@@ -406,10 +555,10 @@ class ClipRange(QWidget):
             row.addWidget(field)
             if field is self.start:
                 row.addWidget(QLabel("–"))
-        self.play = QPushButton("Play Clip", objectName="openBtn")
-        self.save = QPushButton("Save Clip", objectName="openBtn")
-        row.addWidget(self.play)
-        row.addWidget(self.save)
+        self.play = Button("Play Clip", object_name="openBtn", variant="outline", colours=theme)
+        self.save = Button("Save Clip", object_name="openBtn", variant="outline", colours=theme)
+        for action in (self.play, self.save):
+            row.addWidget(action)
         row.addStretch()
         self.hide()
         layout.insertWidget(layout.count() - 1, self)
@@ -466,7 +615,7 @@ class Timeline(_FramePreview):
             self.size_px = (192, 108)
             self.setObjectName("thumbnail")
             self.setFixedSize(194, 110)
-            self.setStyleSheet(f"border: 1px solid {theme['border']}; background: black;")
+            views.set_theme_style(self, Template("border: 1px solid $border; background: $bg;"), theme)
             self.setAttribute(Qt.WA_TransparentForMouseEvents)
             self.request = None
             self.timer = QTimer(self)
@@ -528,7 +677,7 @@ class Timeline(_FramePreview):
             self.setPixmap(pix)
             self.raise_()
         else:
-            self.wave = pix
+            self.wave = fill_height(pix)
             self.slider.hide()
         self.show()
 
@@ -615,8 +764,9 @@ AUDIO_CODECS = {"FLAC": "flac", "MP3": "libmp3lame", "WAV": "pcm_s16le",
 
 
 def edit_tags(window, info):
-    dialog = QDialog(window)
-    dialog.setWindowTitle("Edit Tags")
+    from qv.preview.views import ThemedDialog
+
+    dialog = ThemedDialog(window, "Edit Tags")
     form = QFormLayout(dialog)
     form.addRow(QLabel("Save your changes to a new copy."))
     fields = {}
@@ -729,7 +879,7 @@ def actions(window, path):
 
     def gif():
         position = start()
-        duration, ok = QInputDialog.getInt(window, "Create GIF", "Seconds From Here", 3, 1, 15)
+        duration, ok = PromptDialog.get_int(window, "Create GIF", "Seconds From Here", 3, 1, 15)
         if ok:
             _export(window, path, cmd, "Create GIF", "gif", [
                 "-map", "0:V:0", "-t", str(duration), "-vf", "fps=12,scale='min(640,iw)':-1",
@@ -739,7 +889,7 @@ def actions(window, path):
         title = "Extract Audio" if extract else "Convert"
         audio = extract or not video
         formats = list(AUDIO_CODECS) if audio else ["MP4", "WebM"]
-        fmt, ok = QInputDialog.getItem(window, title, "Format", formats, 0, False)
+        fmt, ok = PromptDialog.get_item(window, title, "Format", formats)
         if not ok:
             return
         ext = fmt.lower()

@@ -50,7 +50,7 @@ def palette(window, values):
         accent = COLOURS.get(getattr(window, "current_kind", None), accent)
     from PySide6.QtWidgets import QApplication
 
-    colours = theme.load(window.theme_name, QApplication.palette(), accent, preview=True)
+    colours = theme.load(window.theme_name, getattr(window, "_desktop_palette", QApplication.palette)(), accent, preview=True)
     if values["format_accents"] == "on" and window.theme_name == "quicklook":
         for key in ("sel_tree", "sel_table", "sel_text", "slider_handle", "ring"):
             colours[key] = theme.QUICKLOOK[key]

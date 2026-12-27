@@ -174,7 +174,7 @@ class GitActions(unittest.TestCase):
         overview = shell.body().widget(0)
         staged = overview.findItems("Staged", q.Qt.MatchRecursive)
         self.assertEqual([item.text(1) for item in staged], ["1"])
-        self.assertFalse(any(b.text() == "Actions" for b in shell.bar.findChildren(QPushButton)))
+        self.assertFalse(any(b.text() == "Actions" for b in shell.findChildren(QPushButton)))
         actions = {b.text().replace("&&", "&"): b for b in shell.inspector.findChildren(QPushButton, "inspAction")}
         for name in ("Commit", "Push", "Pull", "Sync", "Stage File", "Unstage File", "New Branch",
                      "Switch Branch", "Merge", "Refresh", "Commit & Push Main"):

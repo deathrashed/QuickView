@@ -33,6 +33,11 @@ class SeekSlider(QSlider):
     with no special case for which the user meant.
     """
 
+    def sizeHint(self):  # tall enough to hit; the groove stays thin
+        return super().sizeHint().expandedTo(QSize(0, 24))
+
+    minimumSizeHint = sizeHint
+
     def _value_at(self, x: int) -> int:
         opt = QStyleOptionSlider()
         self.initStyleOption(opt)
@@ -84,14 +89,13 @@ class MatchOverlay(QWidget):
         if not self._rects:
             return
         painter = QPainter(self)
+        colours = getattr(self.window(), "theme", theme.QUICKLOOK)
+        highlight = QColor(colours["active"])
         for i, (x, y, w, h) in enumerate(self._rects):
             # The match the reader is standing on is opaque enough to find
             # at a glance; the rest are a soft wash so the page stays legible.
-            painter.fillRect(
-                QRect(x, y, w, h),
-                QColor(255, 190, 40, 200) if i in self._current
-                else QColor(255, 220, 90, 90),
-            )
+            highlight.setAlpha(200 if i in self._current else 90)
+            painter.fillRect(QRect(x, y, w, h), highlight)
         painter.end()
 
 
@@ -117,8 +121,7 @@ class TitleBar(QWidget):
         self.title.setObjectName("titleLabel")
         self.title.setAlignment(Qt.AlignCenter)
 
-        self.open_btn = QPushButton("Open")
-        self.open_btn.setObjectName("openBtn")
+        self.open_btn = views.Button("Open", size="sm", object_name="openBtn")
         self.open_btn.clicked.connect(window.open_externally)
 
         # Documents with a table of contents: opens the chapter sidebar.
@@ -133,8 +136,7 @@ class TitleBar(QWidget):
         self.toc_btn.hide()
 
         # HTML only: flips between rendered preview and source view.
-        self.mode_btn = QPushButton("Code")
-        self.mode_btn.setObjectName("openBtn")
+        self.mode_btn = views.Button("Code", variant="outline", size="sm", object_name="openBtn")
         self.mode_btn.clicked.connect(window.toggle_mode)
         self.mode_btn.hide()
 

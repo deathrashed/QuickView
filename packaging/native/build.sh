@@ -42,7 +42,7 @@ for path, source in integrations.icon_links().items():
 PY
 
 # Arch uses an attached alphabetic prerelease; RPM and Debian sort '~' before final.
-export PKG_VERSION=0.1.0~rc.1
+export PKG_VERSION=0.1.0
 config="$repo/packaging/native/nfpm.yaml"
 nfpm package -f "$config" -p rpm -t quickview.rpm
 nfpm package -f "$config" -p deb -t quickview.deb

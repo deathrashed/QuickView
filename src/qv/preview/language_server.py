@@ -8,9 +8,10 @@ from pathlib import Path
 
 from PySide6.QtCore import QEvent, QProcess, QTimer
 from PySide6.QtGui import QColor, QFont, QTextCharFormat, QTextCursor
-from PySide6.QtWidgets import QMessageBox, QTextEdit, QToolTip
+from PySide6.QtWidgets import QTextEdit, QToolTip
 
 from qv.documents.project_view import root_for
+from qv.preview.dialogs import AlertDialog
 
 _SERVERS = {
     ".py": ("python", "pylsp"),
@@ -89,17 +90,16 @@ def start(window):
                 "error",
             )
         return
-    answer = QMessageBox.question(
+    answer = AlertDialog.ask(
         window,
         "Trust This Project?",
-        f"Start {cmd[-1]} with read access to {html.escape(str(root or path))}? "
+        f"Start {cmd[-1]} with read access to {root or path}? "
         "Language servers can run project tools. Allow only for a trusted project. "
         "The server stops when you leave this preview.",
-        QMessageBox.Yes | QMessageBox.Cancel,
-        QMessageBox.Cancel,
+        choices=[("Cancel", "outline", True), ("Yes", "default", False)],
     )
     if (
-        answer == QMessageBox.Yes
+        answer == "Yes"
         and window._code_view is edit
         and q.SETTINGS["privacy_mode"] != "on"
     ):
@@ -260,7 +260,7 @@ class Session(QProcess):
             if item := self.selection(first["line"], first["character"], length):
                 item.format.setUnderlineStyle(QTextCharFormat.WaveUnderline)
                 item.format.setUnderlineColor(
-                    QColor("#f35d68" if row.get("severity") == 1 else "#d69936")
+                    QColor(self.edit.theme["danger" if row.get("severity") == 1 else "warn"])
                 )
                 item.format.setToolTip(html.escape(row["message"][:900]))
                 items.append(item)

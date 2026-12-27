@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+from string import Template
 import subprocess
 import tempfile
 from xml.etree import ElementTree as ET
@@ -17,7 +18,7 @@ from PySide6.QtGui import (QColor, QDesktopServices, QFontDatabase, QIcon, QKeyS
 from PySide6.QtWidgets import (
     QApplication, QAbstractItemView, QCheckBox, QColorDialog, QComboBox, QDialog, QFormLayout,
     QFileDialog, QFrame, QGridLayout, QHBoxLayout, QKeySequenceEdit, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMessageBox, QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
+    QPlainTextEdit, QPushButton, QScrollArea, QSpinBox, QStackedWidget,
     QSizePolicy, QStyledItemDelegate, QVBoxLayout, QWidget,
 )
 
@@ -32,8 +33,10 @@ from qv.artcraft import craft
 from qv.desktop.dolphin_follow import desktop_accessibility
 from qv.desktop import integrations as fm
 from qv.preview import engines
+from qv.preview.dialogs import AlertDialog
 from qv.desktop import theme
 from qv.desktop import keycaps, settings_ui
+from qv.desktop.settings_ui import action_button
 from qv.app.settings_diagnostics import (
     engine_report, office_layout, show_diagnostics as show_diagnostics, support_checks,
 )
@@ -71,6 +74,8 @@ def apply_settings(changes, staged_themes, *, shortcuts, startup, enable_access)
                 fm.atomic_write(target, json.dumps(staged_themes[theme_id]))
         if shortcuts is not None:
             fm.apply(*shortcuts, rollback=undo)
+        if enable_access:  # The login service forgets it; remember the consent.
+            changes = {**changes, "restore_accessibility": "on"}
         path = Path(config.CONFIG_FILE).resolve()
         if changes or not path.exists():
             with fm.replacing(path, undo):
@@ -163,9 +168,15 @@ class Settings(QDialog):
         self.heading = QLabel()
         self.heading.setObjectName("heading")
         top.addWidget(self.heading, 1)
-        self.reset = QPushButton("Reset Section")
+        self.reset = action_button("", "ghost")
         self.reset.setObjectName("reset")
-        self.reset.setToolTip("Restore the defaults for these fields. Choose Apply to save.")
+        self.reset.setAccessibleName("Reset Section")
+        self.reset.setToolTip("Reset Section — Restore the defaults for these fields. Choose Apply to save.")
+        self.reset.setAutoDefault(False)
+        self.reset.setDefault(False)
+        self.reset.setFixedSize(28, 28)
+        self.reset.setIconSize(QSize(15, 15))
+        self.reset.setCursor(Qt.PointingHandCursor)
         self.reset.clicked.connect(self.reset_section)
         top.addWidget(self.reset)
         body.addWidget(header)
@@ -183,6 +194,7 @@ class Settings(QDialog):
             self.search.setAccessibleName("Search Settings")
             self.search.setClearButtonEnabled(True)
             self.search_icon = self.search.addAction(QIcon(), QLineEdit.LeadingPosition)
+            self.search_icon.setText("Search")
             self.search_icon.triggered.connect(self.search.setFocus)
             self.results = QListWidget()
             self.results.setAccessibleName("Search Results")
@@ -208,7 +220,7 @@ class Settings(QDialog):
             page = self.page("Welcome", "focus", "Preview Files")
             page.addWidget(note("Select a file and press Space in a supported file manager. "
                                 "Use the arrow keys to browse, then press Space or Esc to close."))
-            self.demo = QPushButton("  Welcome.png")
+            self.demo = action_button("  Welcome.png", "secondary")
             self.demo.setIcon(QIcon(QPixmap.fromImage(sample_image())))
             self.demo.setIconSize(QSize(64, 40))
             self.demo.setAccessibleName("Preview Sample")
@@ -254,15 +266,13 @@ class Settings(QDialog):
         self.status = note("")
         self.status.setObjectName("status")
         controls.addWidget(self.status, 1)
-        cancel = QPushButton("Cancel")
-        cancel.setProperty("variant", "outline")
+        cancel = action_button("Cancel")
         cancel.clicked.connect(self.reject)
         controls.addWidget(cancel)
-        self.back = QPushButton("Back")
-        self.back.setProperty("variant", "outline")
+        self.back = action_button("Back")
         self.back.clicked.connect(lambda: self.nav.setCurrentRow(self.nav.currentRow() - 1))
         controls.addWidget(self.back)
-        self.next = QPushButton()
+        self.next = action_button(variant="default")
         self.next.setObjectName("primary")
         self.next.clicked.connect(self.advance)
         controls.addWidget(self.next)
@@ -295,6 +305,8 @@ class Settings(QDialog):
             self.fields["ui_scale"].valueChanged.connect(self.apply_palette)
         self.nav.currentRowChanged.connect(self.switch)
         self.nav.setCurrentRow(0)
+        if not setup:
+            self.nav.setFocus()
 
     def update_pending(self):
         if self.invalid_field is not None:
@@ -305,12 +317,14 @@ class Settings(QDialog):
             self.mark_invalid(error.widget, str(error))
             self.pending.setText("Check Shortcuts" if isinstance(error.widget, QKeySequenceEdit) else "Check Settings")
             self.status.setText(str(error))
+            self.next.setEnabled(True)
             return
         count += sum((self.selection() != self.initial, self.key.currentData() != self.state["shortcut"],
                       self.startup.isChecked() != self.autostart, self.enable_access.isChecked(),
                       getattr(self, "repair_requested", False)))
         label = "1 Unsaved Change" if count == 1 else f"{count} Unsaved Changes"
         self.pending.setText(label if count else "No Changes")
+        self.next.setEnabled(bool(count))
         self.status.clear()
 
     def mark_invalid(self, widget, message):
@@ -346,20 +360,29 @@ class Settings(QDialog):
             if values["large_controls"] != "on":
                 style += "QListWidget#nav::item { min-height: 18px; padding: 0 8px; }"
             else:
-                style += "QFrame#choices QRadioButton { min-height: 30px; }"
-            style = theme.interface_style(style, values)
+                style += "QFrame#choices QRadioButton { min-height: 30px; max-height: 30px; }"
+            style = theme.interface_style(style, values, c)
             size = QSize(52, 32) if values["large_controls"] == "on" else QSize(42, 26)
             for switch in self.findChildren(settings_ui.Switch):
                 switch.setFixedSize(size)
             self.preview_panel()
             self.preview_toolbar()
         self.setStyleSheet(style)
-        self.reset.setIcon(theme.icon("rotate-ccw", c["text_faint"]))
+        reset_icon = QIcon()
+        reset_icon.addPixmap(theme.icon("rotate-ccw", c["text_faint"]).pixmap(16, 16), QIcon.Normal)
+        reset_icon.addPixmap(theme.icon("rotate-ccw", theme.readable(c["danger"], c)).pixmap(16, 16), QIcon.Active)
+        self.reset.setIcon(reset_icon)
         if not self.setup:
             self.search_icon.setIcon(theme.icon("search", c["text_faint"]))
             self.search_icon.setToolTip("Search Settings (Ctrl+F)")
             self.copy_report.setIcon(theme.icon("copy", c["text"]))
         self.refresh_button.setIcon(theme.icon("refresh-cw", c["text"]))
+
+    def event(self, event):
+        if (event.type() == QEvent.ApplicationPaletteChange and hasattr(self, "control_colours")
+                and self.fields["panel_theme"].currentData() == "breeze"):
+            self.apply_palette()
+        return super().event(event)
 
     def focus_search(self):
         self.search.setFocus()
@@ -509,7 +532,7 @@ class Settings(QDialog):
         row.addStretch()
         sample.setFixedWidth(144)
         row.addWidget(sample)
-        button = QPushButton("Test Preview")
+        button = action_button("Test Preview", "secondary")
         button.clicked.connect(lambda: self.test_preview(sample.currentText()))
         row.addWidget(button)
         page.addWidget(note("Samples use your saved settings. Press Space or Esc to close." if self.setup else
@@ -597,9 +620,10 @@ class Settings(QDialog):
                     message = "Ready to follow Dolphin. Choose which window receives arrow keys when the preview opens."
                 else:
                     self.enable_access.show()
-                    message = ("Preview arrows select files in Dolphin by name. To use Dolphin’s own order "
-                               "and keyboard, enable desktop accessibility. This lets other local "
-                               "accessibility clients inspect application windows.")
+                    message = ("Following Dolphin’s selected item requires desktop accessibility. Without it, "
+                               "Quick View cannot track changes made in Dolphin; its arrows can still step "
+                               "through files by name. Enabling it lets other local accessibility clients "
+                               "inspect application windows.")
             except ValueError as exc:
                 message = str(exc)
         if self.enable_access.isHidden():
@@ -666,12 +690,12 @@ class Settings(QDialog):
         if self.setup:
             self.test_dolphin = settings_ui.CheckBox("Test Dolphin Shortcut", self)
         else:
-            self.test_dolphin = QPushButton("Test Shortcut")
+            self.test_dolphin = action_button("Test Shortcut")
             self.test_dolphin.clicked.connect(self.try_dolphin)
             buttons = QHBoxLayout()
             page.addLayout(buttons)
             buttons.addWidget(self.test_dolphin)
-            repair = QPushButton("Repair")
+            repair = action_button("Repair")
             repair.clicked.connect(self.repair)
             buttons.addWidget(repair)
             buttons.addStretch()
@@ -679,7 +703,7 @@ class Settings(QDialog):
             self.dolphin_windows.setAccessibleName("Dolphin Window")
             self.dolphin_windows.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
             page.addWidget(self.dolphin_windows)
-            self.dolphin_shortcuts = QPushButton("Dolphin Shortcuts")
+            self.dolphin_shortcuts = action_button("Dolphin Shortcuts")
             self.dolphin_shortcuts.clicked.connect(self.open_dolphin_shortcuts)
             page.addWidget(self.dolphin_shortcuts)
         self.dolphin_version = command("dolphin", "--version") if shutil.which("dolphin") else ""
@@ -790,7 +814,7 @@ class Settings(QDialog):
             message = (f"Press {self.key.currentData()} on {sample.name} in the new Dolphin "
                        "window. If Quick View opens, the shortcut works. Press Esc to close the preview.")
         if self.setup:
-            QMessageBox.information(self, "Test Shortcut", "Settings saved. " + message)
+            AlertDialog.information(self, "Test Shortcut", "Settings saved. " + message)
         else:
             self.status.setText(message)
 
@@ -891,7 +915,8 @@ class Settings(QDialog):
         elif isinstance(widget, QComboBox):
             widget.setFixedWidth(242 if key in ("code_font", "icon_theme", "panel_theme", "shiki_theme") else 184)
         elif isinstance(widget, (QSpinBox, QKeySequenceEdit)):
-            widget.setFixedWidth(136 if key.startswith("worker_") else 118)
+            wide = key.startswith("worker_") or key in ("subtitle_cps", "storyboard_columns", "data_page_size")
+            widget.setFixedWidth(136 if wide else 118)
         if isinstance(form, QFormLayout):
             form.setAlignment(widget, Qt.AlignRight | Qt.AlignVCenter)
         self.fields[key] = widget
@@ -913,7 +938,7 @@ class Settings(QDialog):
         layout.addWidget(self.side_sample)
         page.addWidget(self.panel_sample)
         header = self.section(page, "Window")
-        browse = QPushButton("Browse Themes")
+        browse = action_button("Browse Themes")
         browse.clicked.connect(lambda: self.browse_themes("panel_theme"))
         header.addWidget(browse)
         form = self.form(page)
@@ -922,7 +947,7 @@ class Settings(QDialog):
         browse.setEnabled(panel.isEnabled())
         accent = self.field(form, "accent", "Accent", [("Default", "system"), ("Blue", "#397bd3"),
                             ("Violet", "#8256ce"), ("Green", "#27775b"), ("Orange", "#bd591d")])
-        custom = QPushButton("Custom Colour")
+        custom = action_button("Custom Colour")
         custom.setEnabled(accent.isEnabled())
         custom.clicked.connect(self.choose_colour)
         form.addRow("", custom)
@@ -962,14 +987,16 @@ class Settings(QDialog):
         return colours
 
     def preview_panel(self):
+        from qv.preview.views import set_theme_style
+
         c = self.colours()
-        radius = self.fields["corner_radius"].value()
+        c["radius_panel"] = f"{self.fields['corner_radius'].value()}px"
         self.side_sample.setFixedWidth(self.fields["sidebar_width"].value() // 2)
-        self.panel_sample.setStyleSheet(f"""
-            QFrame#preview {{ background: {c['bg']}; border: 1px solid {c['border']}; border-radius: {radius}px; }}
-            QLabel {{ color: {c['text']}; font-size: 14px; }}
-            QLabel#details {{ background: {c['bg_alt']}; border-left: 3px solid {c['accent']}; }}
-        """)
+        set_theme_style(self.panel_sample, Template("""
+            QFrame#preview { background: $bg; border: 1px solid $border; border-radius: $radius_panel; }
+            QLabel { color: $text; font-size: 14px; }
+            QLabel#details { background: $bg_alt; border-left: 1px solid $accent; }
+        """), c)
 
     def view_pages(self):
         page = self.page("Documents", "documents", "Documents")
@@ -1039,6 +1066,7 @@ class Settings(QDialog):
         self.field(form, "folder_sort", "Sort By")
         self.field(form, "show_hidden", "Show Hidden Files")
         self.field(form, "dim_hidden", "Dim Hidden Files")
+        self.field(form, "folders_first", "Folders First")
         self.field(form, "hover_previews", "Hover Previews")
         self.field(form, "folder_preview", "Selection Preview")
         self.section(page, "Folder Views")
@@ -1098,7 +1126,7 @@ class Settings(QDialog):
     def code_page(self):
         page = self.page("Code", "code", "Code")
         header = self.section(page, "Highlighting")
-        browse = QPushButton("Browse Themes")
+        browse = action_button("Browse Themes")
         browse.setToolTip("Search Open VSX or import a VS Code theme for Shiki")
         browse.clicked.connect(lambda: self.browse_themes("shiki_theme"))
         header.addWidget(browse)
@@ -1121,8 +1149,7 @@ class Settings(QDialog):
                           (engine.isEnabled() or engine.currentData() == "shiki"))
         if not available:
             engine.model().item(engine.findData("shiki")).setEnabled(False)
-            page.addWidget(note("Shiki needs system Node.js 20+ and the optional Shiki package. "
-                                "Quick View will use Pygments until both are installed."))
+            page.addWidget(note("Shiki needs Node.js 20+ and the Shiki package."))
 
         hint = note("")
         page.addWidget(hint)
@@ -1135,6 +1162,9 @@ class Settings(QDialog):
 
         engine.currentIndexChanged.connect(update_theme)
         update_theme()
+        if not available:  # The note above already fills that space; keep the page unscrolled.
+            hint.hide()
+            self.fields["code_style"].setToolTip(hint.text())
         editor = self.form(page, "Editor")
         fonts = [(name, name) for name in QFontDatabase.families() if QFontDatabase.isFixedPitch(name)]
         self.field(editor, "code_font", "Font", [("Monospace", "monospace"), *fonts])
@@ -1148,6 +1178,7 @@ class Settings(QDialog):
         self.field(editor, "log_latest", "Latest Logs First")
         self.section(page, "Preview")
         self.code_sample = QPlainTextEdit()
+        self.code_sample.setProperty("codeSample", True)
         self.code_sample.setAccessibleName("Code Preview")
         self.code_sample.setReadOnly(True)
         self.code_sample.setFixedHeight(112)
@@ -1201,7 +1232,7 @@ class Settings(QDialog):
         from qv.app import reading_settings
         wrap = self.fields["code_wrap"].currentData() == "on"
         sample.setLineWrapMode(QPlainTextEdit.WidgetWidth if wrap else QPlainTextEdit.NoWrap)
-        sample.setStyleSheet("QPlainTextEdit { padding: 10px; }")
+        sample.setStyleSheet("")
         # This is a fixed, local example. User files are only highlighted in the jail.
         code = CODE.replace("    ", " " * self.fields["code_indent"].value())
         sample.setPlainText(code)
@@ -1231,7 +1262,7 @@ class Settings(QDialog):
                 if not rc:
                     try:
                         reading_settings.paint(sample, json.loads(bytes(job.readAllStandardOutput())))
-                        sample.setStyleSheet(sample.styleSheet() + code_themes.editor_style(name))
+                        sample.setStyleSheet(code_themes.editor_style(name))
                     except (ValueError, KeyError, IndexError):
                         pass
             job.deleteLater()
@@ -1256,9 +1287,9 @@ class Settings(QDialog):
         page.addWidget(self.action_list, 1)
         row = QHBoxLayout()
         page.addLayout(row)
-        up = QPushButton("Move Up")
-        down = QPushButton("Move Down")
-        reset = QPushButton("Restore Defaults")
+        up = action_button("Move Up", "ghost")
+        down = action_button("Move Down", "ghost")
+        reset = action_button("Restore Defaults", "destructive")
         row.addWidget(up)
         row.addWidget(down)
         row.addStretch()
@@ -1312,10 +1343,10 @@ class Settings(QDialog):
         if values["format_accents"] == "on" and not self.fields["high_contrast"].isChecked():
             colours["accent"] = layout.COLOURS["image"]
         bar = self.layout_sample
-        bar.setStyleSheet(views.STYLE.substitute(colours))
+        views.set_theme_style(bar, views.STYLE, colours)
         bar.configure(values, colours)
         bar._icon.setPixmap(QIcon.fromTheme("image-x-generic", layout.format_icon("image", colours)).pixmap(18))
-        bar.set_stats([("Dimensions", "2400 × 1600"), ("Format", "JPEG"), ("Size", "1.8 MiB")])
+        bar.set_stats([("Dimensions", "2400 × 1600"), ("Format", "JPEG"), ("Size", "1.8 MB")])
 
     def preference_pages(self):
         from qv.preview import views
@@ -1332,6 +1363,9 @@ class Settings(QDialog):
         page.addWidget(note("Drag the inspector divider or the panel’s bottom right corner. Remember Sizes keeps both widths and panel height by preview type for this session."))
         form = self.pairs(page, "Toolbar")
         self.field(form, "metadata", "Metadata")
+        self.field(form, "button_labels", "Button Labels",
+                   [("Icons", "icons"), ("Text", "text"), ("Icons and Text", "both")])
+        self.field(form, "breakdown_chart", "Breakdown Chart")
         self.field(form, "format_accents", "Format Accents")
         self.field(form, "show_icons", "Format Icons")
         self.field(form, "density", "Density")
@@ -1362,12 +1396,16 @@ class Settings(QDialog):
         entry(form, "reader_rules", "Preview Reader", "*.notes=markdown, AppConfig=json")
         entry(form, "view_rules", "Default View", "*.zip=Flat List, *.json=Tree")
         page.addWidget(note("Separate rules with commas. Exact filenames win over patterns. Readers include text, markdown, json, csv, archive, image and pdf. Use a view name from the preview toolbar."))
+        form = self.form(page, "Folder Listing")
+        entry(form, "folder_hide", "Hide Names", "*.tmp, node_modules, re:~.*")
+        entry(form, "folder_pin", "Pin Names", "README*, Makefile")
+        page.addWidget(note("Wildcards, or regular expressions after re:. Separate rules with commas."))
         form = self.form(page, "Privacy")
+        self.field(form, "folder_history", "Remember Folder Visits")
         entry(form, "sensitive_files", "Protected Files", "*.key, *.secret, credentials.*")
         entry(form, "trusted_projects", "Trusted Projects", "/home/me/project, /home/me/another")
         page.addWidget(note("Protected filenames block automatic file previews. Listing project roots restricts language servers to those exact repositories. Starting one still requires confirmation."))
-        clear = QPushButton("Clear Saved Positions")
-        clear.setProperty("variant", "destructive")
+        clear = action_button("Clear Saved Positions", "destructive")
         clear.clicked.connect(self.clear_positions)
         page.addWidget(clear, 0, Qt.AlignLeft)
         self.samples_row(page, "Code")
@@ -1401,8 +1439,7 @@ class Settings(QDialog):
         self.section(page, "Disk Usage")
         self.cache_usage = note("")
         page.addWidget(self.cache_usage)
-        clear = QPushButton("Clear Disk Cache")
-        clear.setProperty("variant", "destructive")
+        clear = action_button("Clear Disk Cache", "destructive")
         clear.clicked.connect(self.clear_cache)
         page.addWidget(clear, 0, Qt.AlignLeft)
         self.measure_cache()
@@ -1433,10 +1470,10 @@ class Settings(QDialog):
                                     "Local Markdown images work with either setting."))
                 form = self.pairs(page, "Analysis")
         header = self.section(page, "Local Tools")
-        self.show_help = QPushButton("Installation")
+        self.show_help = action_button("Installation", "ghost")
         self.show_help.setCheckable(True)
         header.addWidget(self.show_help)
-        button = QPushButton("Scan Again")
+        button = action_button("Scan Again", "secondary")
         button.clicked.connect(self.refresh)
         header.addWidget(button)
         self.engine_list = note("")
@@ -1484,7 +1521,7 @@ class Settings(QDialog):
                 choices.append(("LibreOffice", "libreoffice"))
             label = kind.upper() if kind in ("pdf", "raw") else kind.title()
             self.field(form, kind + "_renderer", label, choices)
-        test = QPushButton("Test Renderer")
+        test = action_button("Test Renderer", "secondary")
         test.clicked.connect(self.test_renderer)
         page.addWidget(test, 0, Qt.AlignLeft)
         page = self.page("Integrations", "integrations", "ArtCraft Integrations")
@@ -1526,7 +1563,7 @@ class Settings(QDialog):
         self.add_artcraft_link(page)
 
     def add_artcraft_link(self, page):
-        self.artcraft_link = QPushButton("Get ArtCraft")
+        self.artcraft_link = action_button("Get ArtCraft", "ghost")
         self.artcraft_link.clicked.connect(lambda: QDesktopServices.openUrl(QUrl("https://getartcraft.com/")))
         page.addWidget(self.artcraft_link, 0, Qt.AlignLeft)
 
@@ -1605,17 +1642,17 @@ class Settings(QDialog):
         page.addLayout(row)
         self.health_summary = note("")
         row.addWidget(self.health_summary, 1)
-        self.missing = QPushButton("Unavailable")
+        self.missing = action_button("Unavailable")
         self.missing.setCheckable(True)
         row.addWidget(self.missing)
-        self.refresh_button = QPushButton("Refresh")
+        self.refresh_button = action_button("Refresh")
         self.refresh_button.clicked.connect(self.refresh)
         self.fields["office_engine"].currentIndexChanged.connect(self.refresh)
         row.addWidget(self.refresh_button)
         self.checks = settings_ui.Checks()
         self.missing.toggled.connect(self.checks.filter_missing)
         if not self.setup:
-            self.copy_report = QPushButton("Copy Report")
+            self.copy_report = action_button("Copy Report")
             self.copy_report.setToolTip("Copy all checks without log entries")
             self.copy_report.clicked.connect(self.copy_checks)
             row.addWidget(self.copy_report)
@@ -1759,7 +1796,7 @@ if __name__ == "__main__":
     try:
         window = Settings(setup="--setup" in sys.argv or not fm.state_file().exists())
     except ERRORS as exc:
-        QMessageBox.warning(None, "Quick View Settings", str(exc))
+        AlertDialog.warning(None, "Quick View Settings", str(exc))
         sys.exit(1)
     from qv.desktop.tray import announce_settings
     window.show()

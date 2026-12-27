@@ -268,10 +268,12 @@ class RuntimeControls(unittest.TestCase):
                 self.assertIn("FFprobe", dialog.engine_list.text())
 
     def test_preview_details_explain_timeout_and_clear_on_next_file(self):
+        from qv.preview.dialogs import AlertDialog
+
         w = self.viewer()
         path = self.root / "sample.png"
         path.write_bytes(b"invalid")
-        with patch.object(q, "SandboxJob", Job), patch.object(settings.QMessageBox, "information") as info:
+        with patch.object(q, "SandboxJob", Job), patch.object(AlertDialog, "information") as info:
             w.show_files([str(path)])
             w._render_job.done(False, "timed out: private worker output")
             w._show_preview_details()
@@ -283,10 +285,12 @@ class RuntimeControls(unittest.TestCase):
             self.assertNotIn("timed out", info.call_args.args[2])
 
     def test_legacy_document_details_distinguish_a_missing_and_disabled_reader(self):
+        from qv.preview.dialogs import AlertDialog
+
         w = self.viewer()
         path = self.root / "old.doc"
         path.write_bytes(b"invalid")
-        with patch.object(settings.QMessageBox, "information") as info, \
+        with patch.object(AlertDialog, "information") as info, \
                 patch.object(q, "office_suite", return_value=""), \
                 patch("qv.artcraft.craft.installed", return_value=False), patch("os.access", side_effect=lambda p, *_: str(p) == str(path)):
             w.show_files([str(path)])

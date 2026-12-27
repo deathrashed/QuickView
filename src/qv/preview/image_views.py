@@ -34,10 +34,22 @@ class ImageView(QGraphicsView):
         except ValueError:
             w, h = pix.width(), pix.height()
         self.setSceneRect(0, 0, w, h)
+        self.checker = None  # brush behind a see-through picture
         self.item = self.scene().addPixmap(pix)
         self.item.setTransformationMode(Qt.SmoothTransformation)
         self.set_image(pix)
         self.auto_fit = True
+
+    def drawBackground(self, painter, rect):
+        super().drawBackground(painter, rect)
+        if self.checker is None:
+            return
+        painter.save()
+        box = self.mapFromScene(self.sceneRect()).boundingRect()
+        painter.resetTransform()  # squares stay the same size at every zoom
+        painter.setBrushOrigin(box.topLeft())
+        painter.fillRect(box, self.checker)
+        painter.restore()
 
     def set_image(self, pix):
         rect = self.sceneRect()

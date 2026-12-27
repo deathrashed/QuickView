@@ -27,6 +27,27 @@ overrides:
       - bubblewrap
       - python3 >= 3.10
       - python3-pyside6 >= 6.4
+    # Previews that need a missing library are skipped, so none is required.
+    recommends:
+      - python3-markdown
+      - python3-pygments
+      - python3-pypdf
+      - python3-fonttools
+      - python3-cryptography
+      - python3-docutils
+      - python3-json5
+      - python3-shapely
+      - python3-polib
+      - python3-bibtexparser
+      - python3-sqlparse
+      - python3-libarchive-c
+      - python3-pyyaml
+      - python3-pillow
+      - python3-PyMuPDF
+      - python3-tomli
+      - ruff
+      - python3-gobject
+      - at-spi2-core
   deb:
     depends:
       - bash
@@ -40,6 +61,24 @@ overrides:
       - python3-pyside6.qtmultimedia
       - python3-pyside6.qtpdf
       - python3-pyside6.qtwebenginewidgets
+      - python3-markdown
+      - python3-pygments
+      - python3-pypdf
+      - python3-fonttools
+      - python3-cryptography
+      - python3-docutils
+      - python3-json5
+      - python3-shapely
+      - python3-polib
+      - python3-bibtexparser
+      - python3-sqlparse
+      - python3-jsbeautifier
+      - python3-libarchive-c
+      - python3-yaml
+      - python3-pil
+      - python3-pymupdf
+      - python3-gi
+      - gir1.2-atspi-2.0
   archlinux:
     depends:
       - bash
@@ -47,3 +86,25 @@ overrides:
       - bubblewrap
       - python>=3.10
       - pyside6>=6.4
+    # nFPM writes these as optdepends.
+    recommends:
+      - python-markdown
+      - python-pygments
+      - python-pypdf
+      - python-fonttools
+      - python-cryptography
+      - python-docutils
+      - python-json5
+      - python-shapely
+      - python-polib
+      - python-bibtexparser
+      - python-sqlparse
+      - python-jsbeautifier
+      - python-libarchive-c
+      - python-yaml
+      - python-pillow
+      - python-pymupdf
+      - python-duckdb
+      - ruff
+      - python-gobject
+      - at-spi2-core

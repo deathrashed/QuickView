@@ -1,0 +1,16 @@
+# Added on top of ci.in for the AppImage and Flatpak.
+-r ci.in
+cryptography
+pymupdf>=1.24
+ruff
+jsbeautifier
+sqlparse
+tree-sitter>=0.25
+tree-sitter-python
+tree-sitter-javascript
+tree-sitter-typescript
+tree-sitter-go
+tree-sitter-rust
+tree-sitter-c
+tree-sitter-cpp
+tree-sitter-java

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QSpinBox,
+    QSplitter,
     QStyleOptionViewItem,
     QTableView,
 )
@@ -136,8 +137,7 @@ class DataViews(unittest.TestCase):
         shell.window().show()
         app.processEvents()
         self.assertEqual(shell.inspector.horizontalScrollBar().maximum(), 0)
-        sections["Highlight Range"].click()
-        self.assertFalse(bounds.isVisibleTo(shell.inspector))
+        self.assertFalse(bounds.isVisibleTo(shell.inspector))  # starts closed
         self.assertTrue(sections["Tables"].isChecked())
         self.assertIsNotNone(shell.inspector.findChild(q.views.StackBar))
         target = next(b for b in shell.inspector.findChildren(QPushButton) if b.accessibleName() == 'b"q')
@@ -189,8 +189,9 @@ class DataViews(unittest.TestCase):
             self.assertIn("tracks.artist ID", chart.accessibleDescription())
             self.assertIsNotNone(chart.grab())
             next(
-                b for b in shell.bar.findChildren(QPushButton) if b.text() == "Next"
+                b for b in shell.findChildren(QPushButton, "databasePager") if b.text() == "Next"
             ).click()
+            self.assertEqual(self.w._render_job.request["table"], "artists")
             with path.open("rb") as f:
                 page = extra_formats.decode(f.fileno(), self.w._render_job.request)
             self.assertEqual(page["rows"], [["25"]])
@@ -282,9 +283,7 @@ class DataViews(unittest.TestCase):
             lower = shell.findChild(QLineEdit, "rangeMinimum")
             lower.setText("2000")
             self.assertEqual(display(0, 0).backgroundBrush.style(), Qt.NoBrush)
-            toggle = shell.findChild(QPushButton, "distribution")
-            toggle.click()
-            self.assertTrue(shell.findChild(q.QWidget, "distributionBars").isVisible())
+            self.assertEqual(sum(shell.findChild(q.QWidget, "histogram").counts), 3)
             shell.findChild(QPushButton, "splitSource").click()
             self.assertEqual(
                 shell.findChild(QPlainTextEdit, "dataSource").toPlainText(), source
@@ -375,6 +374,13 @@ class DataViews(unittest.TestCase):
         app.processEvents()
         chart = shell.findChild(q.QWidget, "seriesChart")
         self.assertTrue(chart.isVisible())
+        split = chart.parentWidget()
+        self.assertIsInstance(split, QSplitter)
+        self.assertEqual(split.orientation(), Qt.Vertical)
+        self.assertIs(split.widget(0), table)
+        self.assertFalse(split.childrenCollapsible())
+        split.setSizes([150, 350])
+        self.assertGreater(chart.height(), table.height())
         series, style = chart.findChildren(QComboBox)
         self.assertEqual([series.itemText(i) for i in range(series.count())], ["Depth", "Temp"])
         series.setCurrentIndex(1)
@@ -388,6 +394,8 @@ class DataViews(unittest.TestCase):
         self.assertNotEqual(chart.grab().toImage(), bars)
         shell.findChild(QPushButton, "splitSource").click()
         self.assertTrue(chart.isVisible())
+        self.assertIs(split.widget(1), chart)
+        self.assertIs(split.widget(0).widget(0), table)
         filter_rows(table, "A")
         app.processEvents()
         QTest.mouseClick(chart, Qt.LeftButton, pos=chart.rect().bottomRight() - q.QPoint(16, 30))
@@ -496,7 +504,7 @@ class DataViews(unittest.TestCase):
             chart = shell.inspector.findChild(q.QWidget, "valueTypes")
             return chart.parts[-1][1]
 
-        self.assertEqual(number_colour('{"x": 2}'), number_colour('{"x": ["a", 2]}'))
+        self.assertEqual(number_colour('{"x": 2, "y": 3}'), number_colour('{"x": ["a", 2]}'))
 
     def test_translation_progress(self):
         data = {
@@ -675,6 +683,8 @@ class DataViews(unittest.TestCase):
         shell = self.preview(path.name, None)
         table = shell.body().widget(0)
         table.setCurrentCell(0, 1)
+        next(b for b in shell.inspector.findChildren(QPushButton, "inspHead")
+             if b.accessibleName() == "Highlight Range").click()
         self.assertTrue(shell.findChild(QLineEdit, "rangeMinimum").isVisible())
         table.sortItems(1, Qt.AscendingOrder)
         self.assertEqual(table.item(0, 1).text(), "2")
@@ -702,7 +712,7 @@ class DataViews(unittest.TestCase):
     def test_split_label_fits_and_frozen_rows_follow_filters(self):
         from qv.preview.file_tools import filter_rows
 
-        with patch.dict(q.SETTINGS, data_freeze=1):
+        with patch.dict(q.SETTINGS, data_freeze=1, button_labels="text"):
             shell = self.preview("values.csv", "city,n\nLondon,12\nSydney,5\n")
         table = shell.body()
         button = shell.findChild(QPushButton, "splitSource")

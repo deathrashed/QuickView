@@ -127,7 +127,7 @@ class Filmstrip(unittest.TestCase):
         self.w._folder_view.setCurrentRow(1)
         with patch.object(q.extra_formats, 'repository_command', return_value=['/usr/bin/true']):
             for checked in (False, True):
-                button = next(b for b in self.w._shell.bar.findChildren(QPushButton) if b.text() == 'Git')
+                button = next(b for b in self.w._shell.findChildren(QPushButton) if b.text() == 'Git')
                 self.assertEqual(button.isChecked(), checked)
                 button.click()
                 QTest.qWait(50)

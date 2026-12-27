@@ -7,20 +7,24 @@ DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 # when the system has a perfectly good one. The escape hatch for a system
 # copy that turns out to be broken or too old.
 PIP_QT=0
+# --deps-only rebuilds what a cleanup can delete and leaves the desktop setup alone.
+DEPS_ONLY=0
 for arg in "$@"; do
     case "$arg" in
         --pip-qt) PIP_QT=1 ;;
+        --deps-only) DEPS_ONLY=1 ;;
         -h|--help)
-            echo "usage: ./install.sh [--pip-qt]"
+            echo "usage: ./install.sh [--pip-qt] [--deps-only]"
             echo "  --pip-qt  install a private PySide6 into .venv (~650 MB)"
             echo "            instead of using the system one"
+            echo "  --deps-only  rebuild .venv and helpers without touching the desktop setup"
             exit 0 ;;
         *) echo "quickview: unknown option $arg" >&2; exit 1 ;;
     esac
 done
 
 LINK="$HOME/.local/bin/quickview"
-if [[ ( -e "$LINK" || -L "$LINK" ) && ! ( -L "$LINK" && "$LINK" -ef "$DIR/bin/quickview" ) ]]; then
+if [[ $DEPS_ONLY = 0 && ( -e "$LINK" || -L "$LINK" ) && ! ( -L "$LINK" && "$LINK" -ef "$DIR/bin/quickview" ) ]]; then
     echo "quickview: refusing to replace an existing command at $LINK" >&2
     exit 1
 fi
@@ -34,7 +38,7 @@ if [[ -L "$LINK" ]]; then
     PREVIOUS="$(readlink "$LINK")"
 fi
 for file in "$SERVICE" "$AUTOSTART"; do
-    [[ -e "$file" || -L "$file" ]] || continue
+    [[ $DEPS_ONLY = 0 && ( -e "$file" || -L "$file" ) ]] || continue
     if [[ -L "$file" || ! -f "$file" ]] ||
        ! grep -Fxq -e "ExecStart=\"$DIR/bin/quickview\" --daemon" -e "Exec=\"$DIR/bin/quickview\" --daemon" \
                    -e "ExecStart=\"$PREVIOUS\" --daemon" -e "Exec=\"$PREVIOUS\" --daemon" "$file"; then
@@ -289,6 +293,8 @@ if command -v rustc >/dev/null 2>&1; then
 else
     echo "rustc not found — using client.py (previews stay correct, ~15 ms slower)."
 fi
+
+[ "$DEPS_ONLY" = 0 ] || exit 0
 
 "$PY" "$DIR/src/qv/desktop/integrations.py" install
 

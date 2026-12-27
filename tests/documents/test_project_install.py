@@ -5,10 +5,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QMessageBox, QPlainTextEdit, QProgressBar, QPushButton
+from PySide6.QtWidgets import QPlainTextEdit, QProgressBar, QPushButton
 
 from qv.app import window as q
 from qv.documents import extra_formats
+from qv.preview.dialogs import AlertDialog
 from qv.preview import launch
 from tests.support.qt import app
 
@@ -78,11 +79,11 @@ class ProjectInstall(unittest.TestCase):
         primary = next(b for b in buttons if b.text() == "Install Project")
         self.assertIn("install.sh", primary.toolTip())
         self.assertEqual(sum(b.text() == "Install" for b in buttons), 2)
-        with patch.object(QMessageBox, "question", return_value=QMessageBox.No):
+        with patch.object(AlertDialog, "ask", return_value="No"):
             primary.click()
             self.assertFalse(getattr(w, "_install_process", None))
         with (
-            patch.object(QMessageBox, "question", return_value=QMessageBox.Yes),
+            patch.object(AlertDialog, "ask", return_value="Yes"),
             patch.object(w, "_launch") as run,
         ):
             next(b for b in buttons if b.text() == "Run in Terminal").click()

@@ -8,11 +8,11 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QGridLayout,
     QLabel,
-    QMessageBox,
-    QPushButton,
     QWidget,
 )
 
+from qv.preview.dialogs import AlertDialog
+from qv.preview.primitives import Button
 from qv.preview.views import human_size, plural
 
 
@@ -102,8 +102,7 @@ def _permissions(window, insp, path, info, st, folder):
         return
     grid = QGridLayout(insp._add(QWidget()))
     grid.setContentsMargins(0, 0, 0, 0)
-    apply = insp._add(QPushButton("Apply Permissions"))
-    apply.setObjectName("applyPermissions")
+    apply = insp._add(Button("Apply Permissions", object_name="applyPermissions", colours=insp.theme))
     apply.setEnabled(False)
     boxes = {}
 
@@ -126,19 +125,12 @@ def _permissions(window, insp, path, info, st, folder):
 
     def change():
         nonlocal st
-        import html
-
         requested = chosen()
-        if (
-            QMessageBox.question(
-                window,
-                "Change Permissions",
-                f"Change <b>{html.escape(path)}</b> from {st.st_mode & 0o777:03o} to {requested:03o}?<br>Only this item will change.",
-                QMessageBox.Yes | QMessageBox.No,
-                QMessageBox.No,
-            )
-            != QMessageBox.Yes
-        ):
+        if AlertDialog.ask(
+            window, "Change Permissions",
+            f"Change {path} from {st.st_mode & 0o777:03o} to {requested:03o}?\nOnly this item will change.",
+            choices=[("No", "outline", True), ("Yes", "default", False)],
+        ) != "Yes":
             return
         if (
             window.current_path != path

@@ -20,6 +20,12 @@ def decode_image(source, max_w: int, max_h: int, *, zoom=False) -> tuple:
 
     reader = QImageReader(source)
     reader.setAutoTransform(True)
+    if bytes(reader.format()) == b"ico":  # one icon at several sizes, often smallest first
+        widths = []
+        for i in range(min(reader.imageCount(), 64)):
+            reader.jumpToImage(i)
+            widths.append(reader.size().width())
+        reader.jumpToImage(widths.index(max(widths)) if widths else 0)
 
     # Ask the decoder for a preview-sized image up front instead of decoding
     # full-size and downscaling after: for JPEG this engages libjpeg's DCT

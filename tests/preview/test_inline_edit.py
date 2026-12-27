@@ -13,8 +13,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QTextCursor
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton
+from PySide6.QtWidgets import QApplication, QPushButton
 
+from qv.preview.dialogs import AlertDialog
 from qv.preview.inline_edit import InlineEditor
 
 app = QApplication.instance() or QApplication([])
@@ -195,8 +196,8 @@ class InlineEditing(unittest.TestCase):
 
         def inspect():
             dialog = app.activeModalWidget()
-            for action in (QMessageBox.Discard, QMessageBox.Cancel):
-                button = dialog.button(action)
+            for action in ("Discard", "Cancel"):
+                button = dialog.action_buttons[action]
                 buttons.append((button.isDefault(), button.palette().buttonText().color()))
             dialog.reject()
 
@@ -208,12 +209,12 @@ class InlineEditing(unittest.TestCase):
     def test_cancel_or_escape_requires_permission_to_discard(self):
         view = self.edit()
         view.editor.insertPlainText("new")
-        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Cancel):
+        with patch.object(AlertDialog, "ask", return_value="Cancel"):
             QTest.keyClick(view.editor, Qt.Key_Escape)
             self.assertFalse(view.confirm_close())
             self.assertEqual(self.finished, [])
             self.assertTrue(view.dirty)
-        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Discard):
+        with patch.object(AlertDialog, "ask", return_value="Discard"):
             self.button(view, "Cancel").click()
         self.assertEqual(self.path.read_bytes(), b"hello")
         self.assertEqual(self.finished, [True])
@@ -222,7 +223,7 @@ class InlineEditing(unittest.TestCase):
         view = self.edit()
         view.editor.selectAll()
         view.editor.insertPlainText("new")
-        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Save):
+        with patch.object(AlertDialog, "ask", return_value="Save"):
             self.assertTrue(view.confirm_close())
         self.assertEqual(self.finished, [])
         self.assertEqual(self.path.read_bytes(), b"new")
@@ -259,7 +260,7 @@ class InlineEditing(unittest.TestCase):
         view = self.edit()
         view.editor.insertPlainText("my ")
         self.path.unlink()
-        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Save):
+        with patch.object(AlertDialog, "ask", return_value="Save"):
             self.assertFalse(view.confirm_close())
         message, kind = self.feedback[-1]
         self.assertEqual(kind, "followup")
@@ -295,7 +296,7 @@ class InlineEditing(unittest.TestCase):
         view.editor.insertPlainText("my ")
         target = self.path.rename(self.path.with_suffix(".renamed"))
         self.path.symlink_to(target)
-        with patch.object(QMessageBox, "exec", return_value=QMessageBox.Save):
+        with patch.object(AlertDialog, "ask", return_value="Save"):
             self.assertFalse(view.confirm_close())
         self.assertTrue(self.path.is_symlink())
         self.assertEqual(target.read_text(), "hello")

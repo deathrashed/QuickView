@@ -3,7 +3,6 @@
 import json
 import re
 from pathlib import Path
-from string import Template
 
 from PySide6.QtCore import QProcess, Qt, QTimer
 from PySide6.QtGui import (
@@ -35,6 +34,7 @@ from shiboken6 import isValid
 from qv.desktop import theme
 from qv.desktop.settings_ui import SearchCombo
 from qv.documents import extra_formats
+from qv.preview.views import SECTION_PAGE_STYLE, SectionTabs
 
 
 def git_icon():
@@ -54,17 +54,22 @@ def status(code):
     }.get(code.strip(), "Modified")
 
 
-COLOURS = {
-    "Added": "#62cc94",
-    "Deleted": "#ff8585",
-    "Conflict": "#ff8585",
-    "Modified": "#e6ba71",
-    "Untracked": "#86b9f5",
-    "Renamed": "#bb9bf7",
-    "Copied": "#62cc94",
-    "Type Changed": "#bb9bf7",
-    "Clean": "#62cc94",
-}
+def _status_colours(panel):
+    return {
+        "Added": panel["ok"],
+        "Deleted": panel["danger"],
+        "Conflict": panel["danger"],
+        "Modified": panel["warn"],
+        "Untracked": panel["ring"],
+        "Renamed": panel["info"],
+        "Copied": panel["ok"],
+        "Type Changed": panel["info"],
+        "Clean": panel["ok"],
+    }
+
+
+# Gallery badges always sit on a dark overlay.
+COLOURS = _status_colours(theme.QUICKLOOK)
 
 
 class GitText(QSyntaxHighlighter):
@@ -74,7 +79,7 @@ class GitText(QSyntaxHighlighter):
         super().__init__(edit.document())
         self.kind = kind
         self.styles = {}
-        for name, colour in COLOURS.items():
+        for name, colour in _status_colours(panel).items():
             fmt = QTextCharFormat()
             fmt.setForeground(QColor(theme.readable(colour, panel)))
             fmt.setFontWeight(QFont.DemiBold)
@@ -131,42 +136,15 @@ def plain(text, kind, panel):
 
 
 def git_tabs(panel):
-    from qv.preview.views import PreviewTabs
-
-    tabs = PreviewTabs(panel, overflow_only=True)
-    tabs.tabBar().setObjectName("gitTabs")
-    tabs.setStyleSheet(page_style(panel))
-    return tabs
+    return SectionTabs(panel, overflow_only=True)
 
 
 def page_style(panel):
-    return Template("""
-        QTabBar#gitTabs::tab { background: transparent; padding: 8px 5px 6px;
-            margin: 0 5px; border: none; border-bottom: 3px solid transparent; color: $text_faint; }
-        QTabBar#gitTabs::tab:hover { color: $text; border-bottom-color: $line; }
-        QTabBar#gitTabs::tab:selected { color: $text_bright; border-bottom-color: $ring; }
-        QTabBar#gitTabs::tab:focus { background: $tree_hover; }
-        QPushButton { background: $surface; color: $text; border: 1px solid $line;
-            border-radius: 6px; padding: 5px 10px; }
-        QPushButton:hover { background: $btn_hover; }
-        QPushButton:focus { border-color: $slider_handle; }
-        QPushButton:disabled { color: $text_muted; }
-        QLineEdit, QFrame#choicePopup { background: $surface_alt; color: $text;
-            border: 1px solid $input_border; border-radius: 6px; }
-        QLineEdit { padding: 6px 9px; placeholder-text-color: $text_muted; }
-        QLineEdit:focus { border-color: $ring; }
-        QTreeWidget, QListView { background: $bg; color: $text; border: none; }
-        QTreeWidget::item, QListView::item { padding: 6px 8px; }
-        QTreeWidget::item:hover, QListView::item:hover { background: $tree_hover; }
-        QTreeWidget::item:selected, QListView::item:selected { background: $sel_tree; color: $sel_text; }
-        QHeaderView::section { background: $surface; color: $text_faint;
-            padding: 6px; border: none; border-bottom: 1px solid $line; }
-        QSplitter::handle { background: $line; }
-    """).substitute(panel)
+    return SECTION_PAGE_STYLE.substitute(panel)
 
 
 def revision(root, member, panel, code=None):
-    tabs = git_tabs(panel)
+    tabs = SectionTabs(panel, overflow_only=True)
     views = {
         label: plain("Loading…", label, panel)
         for label in ("Changes", "Blame", "History")
@@ -197,16 +175,13 @@ def revision(root, member, panel, code=None):
             code.set_changes(reply.get("marks"))
         edit = views["Changes"]
         highlights = []
+        tints = {"+": panel["diff_add_bg"], "-": panel["diff_remove_bg"], "@": panel["diff_hunk_bg"]}
         for line, text in enumerate(edit.toPlainText().splitlines()[:4000]):
             if text.startswith(("+", "-", "@@")):
                 sel = QTextEdit.ExtraSelection()
                 sel.cursor = QTextCursor(edit.document().findBlockByNumber(line))
                 sel.format.setProperty(QTextFormat.FullWidthSelection, True)
-                sel.format.setBackground(
-                    QColor(
-                        {"+": "#3446bb75", "-": "#34e76767", "@": "#344b95ea"}[text[0]]
-                    )
-                )
+                sel.format.setBackground(QColor(tints[text[0]]))
                 highlights.append(sel)
         edit.setExtraSelections(highlights)
 
@@ -389,7 +364,8 @@ def _resources(window, root, groups, panel):
 def overview(window, shell, doc):
     root = window.current_path
     panel = shell.theme
-    tabs = git_tabs(panel)
+    colours = _status_colours(panel)
+    tabs = SectionTabs(panel, overflow_only=True)
     tabs.setAccessibleName("Git Repository")
     tree = QTreeWidget()
     _sections(tree)
@@ -412,7 +388,7 @@ def overview(window, shell, doc):
             item = QTreeWidgetItem(head, [str(key), str(value)])
             item.setForeground(0, QColor(panel["text_faint"]))
             if key in ("Branch", "Changes", "Diff"):
-                colour = COLOURS[
+                colour = colours[
                     "Modified" if key != "Branch" and doc["changes"] else "Clean"
                 ]
                 item.setForeground(1, QColor(theme.readable(colour, panel)))
@@ -462,7 +438,7 @@ def overview(window, shell, doc):
         label = status(code)
         by_status.setdefault(label, []).append(listing.count())
         item = QListWidgetItem(window._file_icon(path), f"{label}   {path}", listing)
-        item.setForeground(QColor(theme.readable(COLOURS[label], panel)))
+        item.setForeground(QColor(theme.readable(colours[label], panel)))
         item.setToolTip(f"{code}  {path}".replace("<", "&lt;"))
     if not doc["changes"]:
         listing.addItem("Clean")
@@ -509,10 +485,10 @@ def overview(window, shell, doc):
             item = QTreeWidgetItem(worktrees, [path, branch, state])
             item.setToolTip(0, path.replace("<", "&lt;"))
             item.setIcon(0, window._file_icon(path, True))
-            item.setForeground(1, QColor(theme.readable("#87bafa", panel)))
+            item.setForeground(1, QColor(panel["ring"]))
             item.setForeground(
                 2,
-                QColor(theme.readable(COLOURS.get(state, panel["text_faint"]), panel)),
+                QColor(theme.readable(colours.get(state, panel["text_faint"]), panel)),
             )
         tabs.addTab(worktrees, "Worktrees")
     if doc.get("readme_path"):
@@ -555,7 +531,7 @@ def overview(window, shell, doc):
 
         shell.inspector.section("Working Tree", hint="Select a status to visit the next changed file")
         shell.inspector.stack(
-            [(label, len(rows), str(len(rows)), theme.readable(COLOURS[label], panel))
+            [(label, len(rows), str(len(rows)), theme.readable(colours[label], panel))
              for label, rows in by_status.items()],
             on_select=jump,
         )

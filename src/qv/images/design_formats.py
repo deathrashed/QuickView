@@ -255,6 +255,7 @@ def _overview(boxes, lines):
         return QPointF(ox + (x - left) * scale, oy + (y - top) * scale)
 
     image = QImage(1100, 720, QImage.Format_RGB32)
+    # The exported diagram bitmap uses a fixed canvas and matching layer colours.
     image.fill(QColor("#191d24"))
     painter = QPainter(image)
     try:

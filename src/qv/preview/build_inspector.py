@@ -5,7 +5,6 @@ owns the format. The one action, running a make target, is explicit and
 confirmed.
 """
 
-import html
 import json
 import os
 import re
@@ -13,8 +12,9 @@ import shlex
 from shutil import which
 from xml.parsers import expat
 
-from PySide6.QtWidgets import QMenu, QMessageBox
+from PySide6.QtWidgets import QMenu
 
+from qv.preview.dialogs import AlertDialog
 from qv.preview.launch import _identity, _terminal
 
 MAX_CHARS = 512_000
@@ -93,6 +93,8 @@ _SQL_INSERT = re.compile(r"\s*insert\s+into\b", re.IGNORECASE)
 
 def kind_of(name):
     low = name.lower()
+    if low == ".gitignore":
+        return "Git Ignore"
     if low.endswith((".profile", ".bashrc", ".bash_profile", ".bash_login", ".bash_aliases",
                      ".zshrc", ".zprofile", ".zshenv", ".zlogin", ".kshrc")):
         return "Shell Profile"
@@ -118,7 +120,7 @@ def analyze(name, text):
     lines = lines[:MAX_LINES]
     parse = {"Makefile": _makefile, "Dockerfile": _dockerfile, "SQL": _sql,
              "Desktop Entry": _ini, "Systemd Unit": _ini, "CMake": _cmake,
-             "Git Attributes": _attributes, "Visual Studio Solution": _solution,
+             "Git Ignore": _ignore, "Git Attributes": _attributes, "Visual Studio Solution": _solution,
              "Less": _stylesheet, "SCSS": _stylesheet, "DTD": _dtd, "Shell Profile": _profile}.get(kind)
     if kind in _API_LABELS:
         facts, outline, targets = _api(lines, kind)
@@ -465,12 +467,32 @@ def _stylesheet(lines):
     return [("Variables", variables), ("Rules", len(rows) - variables)], rows, []
 
 
+def _ignore(lines):
+    rows, exceptions = [], 0
+    for number, raw in enumerate(lines, 1):
+        if not raw.strip() or raw.startswith("#"):
+            continue
+        negated = raw.startswith("!")
+        pattern = raw.removeprefix("!").rstrip()
+        if len(pattern) >= 2 and pattern[0] in "'\"" and pattern.endswith(pattern[0]):
+            pattern = pattern[1:-1]
+        pattern = re.sub(r"\\([ !#])", r"\1", pattern)
+        kind = "exception" if negated else "pattern"
+        exceptions += negated
+        rows.append((kind, pattern, kind, 0, number))
+    return [("Rules", len(rows)), ("Exceptions", exceptions)], rows, []
+
+
 def _attributes(lines):
-    # shortcut: whitespace separates fields, upgrade for quoted Git patterns with spaces.
     rows, attributes = [], 0
     for number, raw in enumerate(lines, 1):
-        fields = raw.split()
-        if len(fields) > 1 and not fields[0].startswith("#"):
+        if raw.lstrip().startswith("#"):
+            continue
+        try:
+            fields = shlex.split(raw)
+        except ValueError:
+            continue
+        if len(fields) > 1:
             attributes += len(fields) - 1
             rows.append(("·", fields[0], "pattern", 0, number))
     return [("Patterns", len(rows)), ("Attributes", attributes)], rows, []
@@ -565,6 +587,9 @@ def attach(window, shell, path, text, jump, *, report=None):
     if not kind:
         return None
     info = report or analyze(name, text)
+    # The reading inspector already owns Git Ignore navigation and counts.
+    if kind == "Git Ignore":
+        return kind
     if kind in _SOURCE_KINDS and not info["outline"]:
         return None
     insp = shell.inspector
@@ -612,17 +637,16 @@ def _run_targets(window, shell, path, targets):
             window.notify("make or a terminal was not found", "failure")
             return
         shown = shlex.join(["make", "-C", directory, "-f", base, "--", target])
-        answer = QMessageBox.question(
+        answer = AlertDialog.ask(
             window,
             "Run Make Target",
-            f"<p>Run this in your default terminal?</p><p><code>{html.escape(shown)}</code></p>"
-            f"<p>Directory: <b>{html.escape(directory)}</b></p>"
-            "<p>This runs outside the preview sandbox with your account’s permissions. "
-            "The target’s recipe can do anything. Only run makefiles you trust.</p>",
-            QMessageBox.Yes | QMessageBox.No,
-            QMessageBox.No,
+            f"Run this in a terminal?\n\n{shown}\n\nDirectory: {directory}\n\n"
+            "This runs outside the preview sandbox with your account’s permissions. "
+            "The target’s recipe can do anything. Only run makefiles you trust.",
+            choices=[("No", "outline", True), ("Yes", "destructive", False)],
+            tone="danger",
         )
-        if answer != QMessageBox.Yes:
+        if answer != "Yes":
             return
         if window._shell is not shell or original != _identity(window, path):
             window.notify("File changed. Reopen the preview first.", "failure")

@@ -13,9 +13,11 @@ from PySide6.QtGui import (
     QPainter,
     QPixmap,
     QPolygonF,
+    QTextBlockFormat,
     QTextCharFormat,
 )
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView,
     QComboBox,
     QDoubleSpinBox,
@@ -26,6 +28,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QTableWidget,
     QTableWidgetItem,
+    QStyledItemDelegate,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
@@ -43,6 +46,15 @@ def _insert_image(cursor, width, height, data, remaining):
     cursor.insertImage(QImage(pixels, width, height, QImage.Format_RGBA8888).copy())
     cursor.insertBlock()
     return remaining - width * height
+
+
+class Tinted(QStyledItemDelegate):
+    """The style sheet's row line stops Qt from painting an item's own background."""
+
+    def paint(self, painter, option, index):
+        if brush := index.data(Qt.BackgroundRole):
+            painter.fillRect(option.rect, brush)
+        super().paint(painter, option, index)
 
 
 def notebook(cells, figures=(), executions=(), outline=None):
@@ -78,7 +90,11 @@ def notebook(cells, figures=(), executions=(), outline=None):
             count = executions[index-1] if index <= len(executions) else None
             suffix = f"  [{count}]" if type(count) is int else ""
             cursor.insertText(f"Cell {index}{suffix}\n", label)
+            shaded, plain = QTextBlockFormat(), cursor.blockFormat()
+            shaded.setBackground(QColor(128, 128, 128, 36))
+            cursor.setBlockFormat(shaded)
             cursor.insertText(source.rstrip() + "\n", mono)
+            cursor.setBlockFormat(plain)
             if output:
                 cursor.insertText("Output\n", label)
                 cursor.insertText(output.rstrip() + "\n", mono)
@@ -360,7 +376,7 @@ def body(window, shell, doc, options, reload):
             by_cat[cat] = by_cat.get(cat, 0) + size
             largest.append((size, name))
         if by_cat:
-            colours = dict(views.CATEGORIES)
+            colours = {name: views.mark(colour, shell.theme) for name, colour in views.CATEGORIES}
             shell.inspector.section("Contents")
             shell.inspector.stack(sorted(
                 [(cat, amount, views.human_size(amount), colours.get(cat, views.CHART_COLOURS[-1]))
@@ -464,12 +480,14 @@ def body(window, shell, doc, options, reload):
     from qv.preview import data_views, facets
 
     table = QTableWidget(len(rows), len(headers))
+    table.setTabKeyNavigation(False)
     table.setShowGrid(False)
     cell = data_views.NumericItem if kind in ("SQLite", "Parquet", "OFX", "QFX", "DBF") else QTableWidgetItem
     table.setHorizontalHeaderLabels(headers)
     table.setEditTriggers(QAbstractItemView.NoEditTriggers)
     table.setSelectionBehavior(QAbstractItemView.SelectRows)
     table.verticalHeader().setVisible(kind in ("SQLite", "Parquet"))
+    table.findChild(QAbstractButton).setAccessibleName("Row Numbers")
     if "has_next" in doc:
         table.setVerticalHeaderLabels([str(page * doc.get("page_size", 100) + r + 1) for r in range(len(rows))])
     for r, row in enumerate(rows):
@@ -477,10 +495,12 @@ def body(window, shell, doc, options, reload):
             item = cell(str(text))
             item.setToolTip(str(text).replace("<", "&lt;"))
             if kind == "Patch" and row[1] != row[3] and row[c // 2 * 2]:
-                item.setBackground(QColor("#553338" if c < 2 else "#234c3a"))
-                item.setForeground(QColor("white"))
+                item.setBackground(QColor(245, 90, 104, 60) if c < 2 else QColor(72, 190, 129, 60))
             table.setItem(r, c, item)
+    if kind == "Patch":
+        table.setItemDelegate(Tinted(table))
     header = table.horizontalHeader()
+    header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
     header.setMaximumSectionSize(320)
     table.resizeColumnsToContents()
     header.setMaximumSectionSize(10000)
@@ -572,12 +592,14 @@ def body(window, shell, doc, options, reload):
         copy.clicked.connect(lambda: window._copy_text(table.item(table.currentRow(),0).text(), "Key copied"))
         shell.bar.add_control(copy)
     if kind == "Environment":
+        from PySide6.QtWidgets import QDialogButtonBox, QStackedWidget
+
         from qv.desktop import theme
         from qv.preview import action_ui
 
         reveal = options.get("reveal")
         button = action_ui.FramedButton("Mask Value" if reveal is not None else "Reveal Value", radius=5)
-        button.setObjectName("databasePager")
+        button.setProperty("variant", "outline")
         button.setIcon(theme.icon("eye", window.theme["text"]))
         button.setEnabled(bool(rows))
         if reveal is None:
@@ -592,11 +614,53 @@ def body(window, shell, doc, options, reload):
         shell.bar.add_control(button)
         if rows:
             table.setCurrentCell(reveal if reveal is not None and reveal < len(rows) else 0, 0)
+        stack = QStackedWidget()
+        stack.addWidget(table)
+        gate = QWidget()
+        layout = QVBoxLayout(gate)
+        layout.setAlignment(Qt.AlignCenter)
+        layout.addWidget(QLabel("Source shows all values, including secrets."))
         raw = action_ui.FramedButton("Reveal Source", radius=5)
-        raw.setObjectName("databasePager")
+        raw.setProperty("variant", "outline")
         raw.setIcon(theme.icon("code-xml", window.theme["text"]))
-        raw.clicked.connect(lambda: window.show_text(window.current_path))
-        shell.bar.add_control(raw)
+        actions = QDialogButtonBox()
+        actions.setCenterButtons(True)
+        actions.addButton(raw, QDialogButtonBox.ActionRole)
+        layout.addWidget(actions)
+        stack.addWidget(gate)
+        controls = [widget for widget in shell.tools.items
+                    if widget is button or widget.objectName() in ("facetSearch", "facetGroup")]
+
+        def reveal_source():
+            if window._code_view is None:
+                raw.setEnabled(False)
+                window.show_text(window.current_path, stack=stack)
+            else:
+                stack.setCurrentWidget(window._code_view)
+                window._showing_source = True
+                window._wrap_btn.show()
+                shell.status.show()
+
+        def switch(mode):
+            source = mode == "Source"
+            if source and stack.currentWidget() is not table:
+                return
+            if not source:
+                window.render_request.cancel()
+                window._active_reader = None
+                window._showing_source = False
+                if window._code_view is not None:
+                    window._wrap_btn.hide()
+                    shell.status.hide()
+            for control in controls:
+                control.setVisible(not source)
+            raw.setEnabled(True)
+            stack.setCurrentWidget(gate if source else table)
+
+        raw.clicked.connect(reveal_source)
+        shell.mode_changed.connect(switch)
+        shell.set_mode_enabled("Source", True)
+        return stack
     return table
 
 
@@ -622,12 +686,7 @@ def document_view(window, shell, doc, options, reload):
             remaining = 3_000_000
             for width, height, data in doc["images"][:4]:
                 remaining = _insert_image(cursor, width, height, data, remaining)
-    if doc.get("resources") or doc["kind"] == "DBF":
-        from qv.documents.project_view import git_tabs
-
-        tabs = git_tabs(window.theme)
-    else:
-        tabs = views.PreviewTabs(window.theme)
+    tabs = views.SectionTabs(window.theme, overflow_only=bool(doc.get("resources")) or doc["kind"] == "DBF")
     if view is not None:
         tabs.addTab(view, "Preview")
     if doc.get("image_b64"):
@@ -715,8 +774,6 @@ def document_view(window, shell, doc, options, reload):
     if doc["kind"] == "SQLite" and doc.get("schema"):
         from qv.preview.data_views import sqlite_details
 
-        tabs.setStyleSheet(f"QTabWidget {{ background: {window.theme['surface']}; }}")
-        tabs.setAttribute(Qt.WA_StyledBackground)
         sqlite_details(window, shell.inspector, tabs, doc, graph)
     if doc.get("source"):
         from qv.documents import template_packages

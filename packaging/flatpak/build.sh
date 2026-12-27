@@ -7,7 +7,7 @@ if [[ $# -gt 1 || $out != /* ]]; then
     exit 2
 fi
 id=org.quickview.QuickView
-version=v0.1.0-rc.1
+version=v0.1.0
 mkdir -p "$out"
 work=$(mktemp -d "$out/.flatpak.XXXXXXXX")
 trap 'rm -rf "$work"' EXIT
@@ -15,7 +15,7 @@ app=$work/app
 files=$app/files
 flatpak build-init --arch=x86_64 "$app" "$id" org.freedesktop.Platform org.freedesktop.Platform 25.08
 uv pip install --only-binary :all: --python-version 3.13 --python-platform x86_64-manylinux_2_39 \
-    --target "$files/lib" --link-mode copy -r requirements/ci.txt
+    --target "$files/lib" --link-mode copy -r requirements/package.txt
 # QtNetwork needs GSSAPI, absent from Freedesktop 25.08. Pin the Debian 13
 # libraries, not the build host's (which may need a newer OpenSSL or glibc).
 mkdir -p "$files/share"

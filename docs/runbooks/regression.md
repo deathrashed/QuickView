@@ -65,5 +65,6 @@ The desktop installer still supports distribution packages and optional readers.
 
 Edit `requirements/ci.in` to change the tested dependencies. Refresh the pins with
 `uv pip compile --upgrade --no-header --no-annotate --universal --python-version 3.10 requirements/ci.in -o requirements/ci.txt`.
+The AppImage and Flatpak install `requirements/package.txt`, built from `package.in` with the same command plus `-c requirements/ci.txt`.
 Review the version markers and test both Python versions before merging.
 Use `uv pip sync` only in a disposable environment because it removes extra packages.

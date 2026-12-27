@@ -59,14 +59,12 @@ class Templates(unittest.TestCase):
     def test_binary_has_a_readable_overview_and_the_original_hex_sample(self):
         shell = self.preview("math.wasm", b"\0asm\1\0\0\0")
         self.assertIn("Byte Sample", self.labels(shell))
-        tabs = shell.body()
-        self.assertEqual(
-            [tabs.tabText(i) for i in range(tabs.count())], ["Overview", "Hex"]
-        )
+        self.assertEqual(shell.available_modes, ("Overview", "Hex"))
+        pages = shell.body()
         self.assertIn(
-            "math.wasm", {label.text() for label in tabs.widget(0).findChildren(QLabel)}
+            "math.wasm", {label.text() for label in pages.widget(0).findChildren(QLabel)}
         )
-        self.assertIn("00 61 73 6d", tabs.widget(1).toPlainText())
+        self.assertIn("00 61 73 6d", pages.widget(1).toPlainText())
         self.assertNotIn("Install", [b.text() for b in shell.findChildren(QPushButton)])
 
     def test_office_aliases_use_the_configured_deck_reader(self):
@@ -293,7 +291,7 @@ class Templates(unittest.TestCase):
         <item><title>Second</title><link>https://example.org/b</link></item>
         </channel></rss>""",
         )
-        search = shell.bar.findChild(QLineEdit, "facetSearch")
+        search = shell.findChild(QLineEdit, "facetSearch")
         table = shell.findChild(QTableWidget)
         copy = next(
             b

@@ -7,6 +7,7 @@ from statistics import quantiles
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSignalBlocker, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QAbstractItemView,
     QComboBox,
     QGraphicsScene,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QProgressBar,
     QSlider,
+    QSizePolicy,
     QSpinBox,
     QSplitter,
     QStyledItemDelegate,
@@ -30,7 +32,7 @@ from PySide6.QtWidgets import (
 
 from qv.desktop import theme as palette
 from qv.desktop.theme import readable
-from qv.preview import action_ui, views
+from qv.preview import action_ui, views, gauges
 
 
 def split_source(shell, doc, settings):
@@ -48,7 +50,13 @@ def split_source(shell, doc, settings):
         if pane is None:
             split = QSplitter(Qt.Horizontal)
             split.setChildrenCollapsible(False)
-            split.addWidget(shell.body())
+            body = shell.body()
+            if isinstance(body, QSplitter) and body.orientation() == Qt.Vertical:
+                split.addWidget(body.widget(0))
+                body.insertWidget(0, split)
+            else:
+                split.addWidget(body)
+                shell.set_body(split)
             pane = QPlainTextEdit()
             pane.setObjectName("dataSource")
             pane.setAccessibleName("Source")
@@ -60,8 +68,6 @@ def split_source(shell, doc, settings):
             )
             split.addWidget(pane)
             split.setSizes([450, 300])
-            # The old body now belongs to the splitter. Keep the chart below it.
-            shell._body.insertWidget(0, split, 1)
         pane.setVisible(show)
 
     button.toggled.connect(toggle)
@@ -182,7 +188,15 @@ def add_chart(shell, table, numeric):
     def switch(mode):
         if mode == "Chart" and table.chart is None:
             table.chart = SeriesChart(table, numeric, shell.theme)
-            shell._body.addWidget(table.chart, 1)
+            split = QSplitter(Qt.Vertical, objectName="chartSplit")
+            split.setChildrenCollapsible(False)
+            split.setHandleWidth(5)
+            split.addWidget(shell.body())
+            split.addWidget(table.chart)
+            split.setStretchFactor(0, 1)
+            split.setStretchFactor(1, 1)
+            split.setSizes([350, 250])
+            shell.set_body(split)
         if table.chart is not None:
             table.chart.setVisible(mode == "Chart")
 
@@ -727,6 +741,7 @@ class Frozen(QTableView):
         self.setFocusPolicy(Qt.NoFocus)
         self.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.setFrameShape(QTableView.NoFrame)
+        self.findChild(QAbstractButton).setAccessibleName("Row Numbers")
         self.setModel(table.model())
         self.setSelectionModel(table.selectionModel())
         self.setItemDelegate(table.itemDelegate())
@@ -889,7 +904,8 @@ def table_controls(inspector, table, col=0):
         low, high = stats["min"], stats["max"]
         inputs = []
         if delegate.database:
-            inspector.section("Highlight Range", hint="Set lower and upper bounds for a numeric column")
+            inspector.section("Highlight Range", hint="Set lower and upper bounds for a numeric column",
+                              collapsed=True)
             fields = inspector._add(QComboBox())
             fields.setAccessibleName("Highlight Column")
             for i in numeric:
@@ -938,12 +954,81 @@ def table_controls(inspector, table, col=0):
             )
 
 
+class ColumnChip(action_ui.FramedButton):
+    def initStyleOption(self, option):
+        super().initStyleOption(option)
+        # Keep the full button text for accessibility while the layout draws both cells.
+        option.text = ""
+
+
+def column_types(inspector, table, columns):
+    """A chip for each column, saying what it holds; pressing one goes to it."""
+    if len(columns) < 2:
+        return
+
+    def go(column):
+        table.showColumn(column)
+        table.setCurrentCell(max(table.currentRow(), 0), column)
+
+    inspector.section("Column Types")
+    # shortcut: the first 30 columns, a wider table has the header and Columns menu for the rest.
+    for column, stats in enumerate(columns[:30]):
+        name = table.horizontalHeaderItem(column).text() or f"Column {column + 1}"
+        kind = stats.get("type") or "Text"
+        nulls = stats.get("empty", stats.get("nulls"))
+        if isinstance(nulls, int) and nulls > 0:
+            kind += f" · {views.plural(nulls, 'null')}"
+        chip = ColumnChip(f"{name} · {kind}".replace("&", "&&"), objectName="typeChip",
+                          checkable=True, tint=False)
+        chip.setToolTip(html.escape(f"{name} · {kind}"))
+        row = QHBoxLayout(chip)
+        row.setContentsMargins(8, 3, 8, 3)
+        label = QLabel(name, textFormat=Qt.PlainText)
+        label.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        row.addWidget(label, 1)
+        row.addWidget(views.Badge(kind))
+        chip.setChecked(column == table.currentColumn())
+        chip.clicked.connect(lambda _=False, c=column: go(c))
+        inspector._add(chip)
+    column_trends(inspector, table, columns)
+
+
+def column_trends(inspector, table, columns):
+    """A tiny line for each number column, down the rows shown."""
+    drawn = 0
+    for column, stats in enumerate(columns[:30]):
+        if stats.get("type") not in ("Integer", "Decimal") or drawn == 6:
+            continue
+        values = []
+        for row in range(min(table.rowCount(), 500)):
+            item = table.item(row, column)
+            try:
+                values.append(float(item.text().replace(",", "")))
+            except (AttributeError, ValueError):
+                continue
+        if len(values) < 3:
+            continue
+        step = max(1, len(values) // 60)
+        name = table.horizontalHeaderItem(column).text() or f"Column {column + 1}"
+        inspector._section_layout.addSpacing(8)
+        inspector.note(f"{name}, row by row")
+        inspector._add(gauges.Trend(values[::step], inspector.theme, f"{name} across {len(values):,} rows",
+                                    "columnTrend", 24))
+        drawn += 1
+
+
 def column_distribution(inspector, table, col, stats):
     hist = stats.get("hist") or []
+    if stats.get("type") in ("Integer", "Decimal") and hist:
+        inspector._add(gauges.Histogram(hist, stats["min"], stats["max"], inspector.theme))
+        return
     top = stats.get("top", [])
     if top:
         hist = [n for _, n in top]
     if not hist:
+        return
+    if len(hist) > 1 and top and max(hist) == 1:
+        inspector.note("All values are unique.")  # a bar per value would only repeat "1"
         return
 
     def next_match(value):
@@ -1036,10 +1121,10 @@ def model_controls(shell, mesh, doc, settings):
             swatch.setText(
                 color.name().upper() if color.isValid() else "No embedded colour"
             )
-            swatch.setStyleSheet(
+            views.set_theme_style(swatch,
                 f"border-left: 14px solid {color.name()}; padding-left: 6px;"
                 if color.isValid()
-                else ""
+                else "", inspector.theme
             )
 
         picker.currentIndexChanged.connect(choose)

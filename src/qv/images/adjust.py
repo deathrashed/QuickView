@@ -1,5 +1,7 @@
 """Edit a bounded preview, replay the same normalised gestures on the worker's original."""
 
+from string import Template
+
 from PySide6.QtCore import QEvent, QPointF, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (
@@ -156,17 +158,19 @@ class Canvas(QWidget):
         return super().event(event)
 
     def paintEvent(self, event):
+        colours = self.dialog.preview_window.theme
         p = QPainter(self)
-        p.fillRect(self.rect(), QColor("#141519"))
+        p.fillRect(self.rect(), QColor(colours["bg"]))
         img = self.dialog.preview
         size = img.size().scaled(self.size(), Qt.KeepAspectRatio)
         rect = self.rect_image = QRectF(0, 0, size.width(), size.height())
         rect.moveCenter(QRectF(self.rect()).center())
         p.setClipRect(rect)
         if self.dialog.remove.isChecked() or img.hasAlphaChannel():
+            checker = QColor(colours["surface_head"])
             for y in range(0, self.height(), 14):
                 for x in range(y // 14 % 2 * 14, self.width(), 28):
-                    p.fillRect(x, y, 14, 14, QColor("#383a40"))
+                    p.fillRect(x, y, 14, 14, checker)
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         if self.split is not None:
             x = rect.left() + round(self.split * rect.width())
@@ -189,7 +193,7 @@ class Canvas(QWidget):
             shade.addRect(rect)
             shade.addRect(selected)
             p.fillPath(shade, QColor(0, 0, 0, 158))
-            p.setPen(QPen(QColor("#ffbe26"), 2))
+            p.setPen(QPen(QColor(colours["ring"]), 2))
             p.drawRect(selected)
         if self.split is not None:
             p.setClipping(False)
@@ -259,24 +263,22 @@ class Canvas(QWidget):
 
 class Editor(QScrollArea):
     def __init__(self, window, image):
-        from qv.desktop import theme
-        from qv.desktop.theme import checkbox_style
-        from qv.preview import action_ui
+        from qv.desktop import settings_ui, theme
+        from qv.preview import action_ui, views
 
         super().__init__()
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setAccessibleName("Image Adjustments")
+        self.preview_window = window
+        self._checkbox_colours = None
         c = window.theme
-        self.setStyleSheet(checkbox_style(c) + f"""
-            QLabel, QCheckBox {{color:{c["text"]};}}
-            QCheckBox {{border: 1px solid transparent; border-radius: 4px; padding: 2px;}}
-            QCheckBox:focus {{border-color: {c["ring"]};}}
-            QPushButton {{background:{c["btn"]}; color:{c["text"]}; border-radius:6px; padding:6px;}}
-            QPushButton:hover {{background:{c["btn_hover"]};}}
-            QPushButton:disabled {{color:{c["text_muted"]};}}
-        """)
+        views.set_theme_style(self, Template(settings_ui.BUTTON_STYLE + """
+            QLabel, QCheckBox { color: $text; }
+            QCheckBox { border: 1px solid transparent; border-radius: $radius_btn; padding: 2px; }
+            QCheckBox:focus { border-color: $ring; }
+        """), c)
         self.edits = {"marks": []}
         self.history = []
         self.colour = "#ff633e"
@@ -289,6 +291,7 @@ class Editor(QScrollArea):
         panel = QWidget()
         panel.setObjectName("inspBody")
         self.setWidget(panel)
+        self.refresh_indicators()
         side = QVBoxLayout(panel)
         side.setContentsMargins(16, 14, 16, 16)
         side.setSpacing(10)
@@ -300,18 +303,25 @@ class Editor(QScrollArea):
         self.tool.addItems(["Crop", "Pen", "Arrow", "Box"])
         controls.addWidget(self.tool, 1)
         colour = action_ui.FramedButton("Colour", radius=6)
+        colour.setProperty("variant", "outline")
         colour.setIcon(theme.icon("palette", c["text"]))
         controls.addWidget(colour)
+
+        def style_swatch():
+            views.set_theme_style(colour, Template(f"""
+                QPushButton {{ border-bottom: 3px solid {self.colour}; }}
+            """), window.theme)
 
         def pick():
             value = QColorDialog.getColor(QColor(self.colour), self)
             if value.isValid():
                 self.colour = value.name()
-                colour.setStyleSheet(f"border-bottom: 3px solid {self.colour}")
+                style_swatch()
 
         colour.clicked.connect(pick)
-        colour.setStyleSheet(f"border-bottom: 3px solid {self.colour}")
+        style_swatch()
         self.undo = action_ui.FramedButton("Undo Mark or Crop", radius=6)
+        self.undo.setProperty("variant", "secondary")
         self.undo.setIcon(theme.icon("rotate-ccw", c["text"]))
         self.undo.setDisabled(True)
         self.undo.clicked.connect(self.revert)
@@ -377,13 +387,27 @@ class Editor(QScrollArea):
             QDialogButtonBox.Cancel | QDialogButtonBox.Reset
         )
         save = buttons.addButton("Save Copy", QDialogButtonBox.AcceptRole)
+        save.setProperty("variant", "default")
         save.setIcon(theme.icon("arrow-down-to-line", c["on_active"]))
-        hover = theme.GOLD if c["active"] == theme.AMBER else c["active"]
-        save.setStyleSheet(f"QPushButton {{background:{c['active']};color:{c['on_active']};}}"
-                            f"QPushButton:hover {{background:{hover};}}")
+        buttons.button(QDialogButtonBox.Cancel).setProperty("variant", "outline")
+        buttons.button(QDialogButtonBox.Reset).setProperty("variant", "destructive")
         buttons.button(QDialogButtonBox.Reset).clicked.connect(self.reset)
         side.addWidget(buttons)
         side.addStretch()
+
+    def changeEvent(self, event):
+        super().changeEvent(event)
+        if event.type() == QEvent.StyleChange and self.widget() is not None:
+            self.refresh_indicators()
+
+    def refresh_indicators(self):
+        from qv.desktop.theme import checkbox_style
+
+        colours = self.preview_window.theme
+        if colours != self._checkbox_colours:
+            self._checkbox_colours = colours.copy()
+            # The checkmark SVG depends on the contrast against the current accent.
+            self.widget().setStyleSheet(checkbox_style(colours))
 
     def schedule(self):
         self.edits.update(

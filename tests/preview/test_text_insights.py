@@ -6,7 +6,7 @@ import io
 import unittest
 from unittest.mock import Mock, patch
 
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton
 
 from qv.documents import source_info
 from qv.preview import developer
@@ -26,6 +26,18 @@ class TextInsights(unittest.TestCase):
         doc = {"text": text}
         source_info.enrich(doc, name)
         return self.frame(**doc)
+
+    def test_subtitles_count_cues_and_copy_dialogue_or_webvtt(self):
+        text = ("1\n00:00:01,000 --> 00:00:03,000\n<i>Hello</i> there\n\n"
+                "2\n00:00:07,000 --> 00:00:11,000\nGoodbye\n")
+        self.open("a.srt", text)
+        self.frame(text)
+        self.assertIn("2 cues", [x.text() for x in self.w._shell.inspector.findChildren(QLabel)])
+        self.click("Copy Dialogue")
+        self.assertEqual(QApplication.clipboard().text(), "Hello there\nGoodbye")
+        self.click("Copy as WebVTT")
+        self.assertTrue(QApplication.clipboard().text().startswith(
+            "WEBVTT\n\n1\n00:00:01.000 --> 00:00:03.000\n<i>Hello</i> there\n"))
 
     def test_script_function_shortcuts_jump_in_source_order_and_copy_names_only(self):
         for name, text in (("main.py", "# Demo\ndef mix(volume=1): pass\ndef play(): pass"),
@@ -66,7 +78,7 @@ class TextInsights(unittest.TestCase):
             self.assertEqual(edit.toPlainText(), text)
             if name == "LICENCE":
                 self.assertGreater(edit.document().firstBlock().begin().fragment().charFormat().fontWeight(), 500)
-            toggle = next(button for button in shell.bar.findChildren(QPushButton)
+            toggle = next(button for button in shell.findChildren(QPushButton)
                           if button.accessibleName() == "Reading View")
             toggle.click()
             self.assertFalse(edit._gutter.isHidden())

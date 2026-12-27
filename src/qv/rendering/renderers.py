@@ -732,7 +732,7 @@ def highlight_text(source, name: str, limit: int, style_name: str = "one-dark",
         # already knows which names are definitions and what is a comment.
         if value.strip():
             if ttype in Token.Comment:
-                comment_lines.update(range(line_no, line_no + value.count("\n") + 1))
+                comment_lines.update(range(line_no, line_no + value.rstrip("\n").count("\n") + 1))
             else:
                 code_lines.add(line_no)
             kind = _outline_kind(ttype)

@@ -153,17 +153,18 @@ def selection(window, insp, kind, table, headers):
 
 
 def attach(window, shell, kind, table, rows):
-    from qv.preview import views
+    from qv.preview import cards, views
 
     info = summary(kind, rows) if kind in _TITLES else {"groups": [], "facts": [], "lists": {}}
     search = QLineEdit(objectName="facetSearch", placeholderText=_HINTS[kind])
     search.setAccessibleName(_HINTS[kind])
     search.setClearButtonEnabled(True)
-    search.setStyleSheet("""
-        QLineEdit {{ background: {btn}; color: {text}; placeholder-text-color: {text_faint};
-                     border: 1px solid {line}; border-radius: 5px; padding: 4px 6px; }}
-        QLineEdit:focus {{ border-color: {ring}; }}
-    """.format_map(shell.theme))
+    views.set_theme_style(search, """
+        QLineEdit { background: $btn; color: $text; placeholder-text-color: $text_faint;
+                    border: 1px solid $input_border; border-radius: $radius_btn; padding: 2px 9px;
+                    min-height: 22px; max-height: 28px; font-size: 12px; }
+        QLineEdit:focus { border-color: $ring; }
+    """, shell.theme)
     search.setMinimumWidth(150)
     search.focusInEvent = window._wrap_focus(search.focusInEvent, False)
     search.focusOutEvent = window._wrap_focus(search.focusOutEvent, True)
@@ -209,6 +210,8 @@ def attach(window, shell, kind, table, rows):
         insp.section(kind)
         for key, value in info["facts"]:
             insp.kv(key, value)
+    if kind == "Environment":
+        cards.environment(window, insp, rows)
     if len(groups) > 1:
         count = f"{len(groups):,}"
         if len(groups) > 8:

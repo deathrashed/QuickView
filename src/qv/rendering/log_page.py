@@ -23,11 +23,55 @@ def error_text(text):
     return "".join(errors)
 
 
-def read_page(fd, limit, *, start=None, end=None, level="All"):
-    # shortcut: retain ordinary text decoding until log pages support UTF-16 boundaries.
-    if os.pread(fd, 2, 0) in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
-        return None
-    size = os.fstat(fd).st_size
+def _utf16_page(fd, size, limit, start, end, encoding):
+    # Keep offsets in file bytes, excluding the BOM from the displayed text.
+    backwards = start is None
+    limit = max(4, limit)
+    if backwards:
+        end = size if end is None else min(size, max(2, end))
+        if end < size:
+            end -= end % 2
+        start = max(2, end - limit)
+        start += start % 2
+    else:
+        start = min(size, max(2, start))
+        start -= start % 2
+        end = min(size, start + limit - limit % 2)
+    raw = os.pread(fd, end - start, start)
+    if backwards and start > 2 and len(raw) >= 2:
+        # The preceding page owns a surrogate pair straddling the left edge.
+        high_byte = 1 if encoding == "utf-16-le" else 0
+        if 0xDC <= raw[high_byte] <= 0xDF:
+            start += 2
+            raw = raw[2:]
+    decoder = codecs.getincrementaldecoder(encoding)("replace")
+    text = decoder.decode(raw, final=end == size)
+    end -= len(decoder.getstate()[0])
+
+    # The worker feeds this page to a UTF-8 highlighter with the same byte limit.
+    encoded = text.encode()
+    if len(encoded) > limit:
+        if backwards:
+            tail = encoded[-limit:].decode("utf-8", "ignore")
+            start += len(text[:-len(tail)].encode(encoding))
+            text = tail
+        else:
+            text = encoded[:limit].decode("utf-8", "ignore")
+            end = start + len(text.encode(encoding))
+    if backwards and start > 2 and os.pread(fd, 2, start - 2) != "\n".encode(encoding):
+        head, sep, tail = text.partition("\n")
+        if tail:
+            start += len((head + sep).encode(encoding))
+            text = tail
+    elif not backwards and end < size:
+        head, sep, tail = text.rpartition("\n")
+        if sep:
+            end -= len(tail.encode(encoding))
+            text = head + sep
+    return (0 if start == 2 else start), end, text
+
+
+def _utf8_page(fd, size, limit, start, end):
     if start is None:
         end = size if end is None else min(size, max(0, end))
         start = max(0, end - limit)
@@ -53,9 +97,20 @@ def read_page(fd, limit, *, start=None, end=None, level="All"):
                 raw = raw[:used]
         end = start + len(raw)
 
+    return start, end, raw.decode("utf-8", "replace")
+
+
+def read_page(fd, limit, *, start=None, end=None, level="All"):
+    size = os.fstat(fd).st_size
+    bom = os.pread(fd, 2, 0)
+    if bom in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE):
+        encoding = "utf-16-le" if bom == codecs.BOM_UTF16_LE else "utf-16-be"
+        start, end, text = _utf16_page(fd, size, limit, start, end, encoding)
+    else:
+        start, end, text = _utf8_page(fd, size, limit, start, end)
     displayed, errors = [], []
     include = level == "All"
-    lines = raw.decode("utf-8", "replace").splitlines(keepends=True)
+    lines = text.splitlines(keepends=True)
     counts = dict.fromkeys(("Errors", "Warnings", "Info", "Debug"), 0)
     timeline = {}
     for index, line in enumerate(lines):

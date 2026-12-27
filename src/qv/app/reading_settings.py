@@ -6,7 +6,6 @@ from io import BytesIO
 from PySide6.QtGui import QColor, QTextCharFormat, QTextCursor
 from PySide6.QtWidgets import (
     QComboBox,
-    QDialog,
     QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
@@ -24,10 +23,10 @@ from qv.preview import code_view, developer
 def _language_dialog(parent, field, styles):
     from pygments.lexers import get_all_lexers
 
+    from qv.preview.views import ThemedDialog
+
     profiles = developer.profiles(field.currentData())
-    dialog = QDialog(parent)
-    dialog.setWindowTitle("Language Overrides")
-    dialog.setObjectName("preferences")
+    dialog = ThemedDialog(parent, "Language Overrides", parent.colours())
     form = QFormLayout(dialog)
     language = QComboBox()
     names = {name for name, *_ in get_all_lexers(plugins=False)} | {"Log"}

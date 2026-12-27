@@ -26,6 +26,7 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QCheckBox,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -45,7 +46,7 @@ from PySide6.QtWidgets import (
 )
 
 from qv.desktop import keycaps
-from qv.preview import action_ui, views
+from qv.preview import gauges, action_ui, views
 
 
 class BrowsePopup(QScrollArea):
@@ -56,13 +57,13 @@ class BrowsePopup(QScrollArea):
         self.setAccessibleName("Browse")
         self.setWidgetResizable(True)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
-        self.setStyleSheet(Template(keycaps.STYLE + """
-            #browsePopup { background: $surface; border: 1px solid $line; border-radius: 8px; }
-            #browsePopup > QWidget > QWidget { background: $surface; }
-            #browseTitle { color: $text; font-weight: 600; padding: 3px 0 6px; }
-        """).substitute(shell.theme))
+        views.set_theme_style(self, Template(keycaps.STYLE + """
+            #browsePopup { background: $popover; border: 1px solid $popover_border; border-radius: 8px; }
+            #browsePopup > QWidget > QWidget { background: $popover; }
+            #browseTitle { color: $text_bright; font-size: 12.5px; font-weight: 600; padding: 0 0 4px; }
+        """), shell.theme)
         self.setWidget(filters)
-        filters.layout().setContentsMargins(10, 10, 10, 10)
+        filters.layout().setContentsMargins(12, 10, 12, 12)
         header = QHBoxLayout()
         self.title = QLabel("Browse", objectName="browseTitle")
         header.addWidget(self.title, 1)
@@ -97,7 +98,7 @@ class BrowsePopup(QScrollArea):
 
     def sync(self):
         filters = self.widget()
-        count = len(filters.types) + bool(filters.name.text())
+        count = len(filters.types) + len(filters.ages) + len(filters.suffixes) + bool(filters.name.text())
         summary = views.plural(count, "Filter") if count else ""
         self.title.setText(f"Browse · {summary}" if count else "Browse")
         self.button.setChecked(self.isVisible() or bool(count))
@@ -118,25 +119,41 @@ class FileFilters(QWidget):
         super().__init__(window._shell.inspector)
         self.types = set()
         self.chips = {}
+        self.age_chips = {}
+        self.ages = set()
+        self.suffix_chips = {}
+        self.suffixes = set()
+        self.ranges = {}  # "Size" or "Date" -> (low, high)
+        self.range_labels = {}
         self.name = QLineEdit(placeholderText="Filter by Name", objectName="filterName")
         self.name.setAccessibleName("Filter by Name")
         self.name.setClearButtonEnabled(True)
         self.name.focusInEvent = window._wrap_focus(self.name.focusInEvent, False)
         self.name.focusOutEvent = window._wrap_focus(self.name.focusOutEvent, True)
-        self.setStyleSheet(Template("""
-            #filterName { background: $surface; color: $text; border: 1px solid $input_border;
-                border-radius: $radius_btn; padding: 4px 8px; }
-            #typeChip { background: $surface; color: $text; border: 1px solid $line;
-                border-radius: 11px; min-height: 22px; font-size: 12px; }
-            #typeChip:hover, #typeChip:focus, #typeChip:checked { background: transparent; border-color: transparent; }
-            #typeChip:disabled { color: $text_muted; }
+        from qv.desktop import theme as palette_theme
+
+        views.set_theme_style(self, Template(palette_theme.checkbox_style(window.theme) + """
+            #filterName { background: $surface_alt; color: $text; border: 1px solid $input_border;
+                border-radius: $radius_btn; padding: 4px 9px; min-height: 22px; font-size: 12px; }
             #filterName:focus { border-color: $ring; }
-        """).substitute(window.theme))
+            QCheckBox { spacing: 8px; color: $text; font-size: 12px; padding: 3px 2px; }
+            #typeChip { background: transparent; color: $text_soft; border: 1px solid $line;
+                border-radius: $radius_btn; min-height: 24px; padding: 3px 9px; font-size: 12px; text-align: left; }
+            #typeChip:hover, #typeChip:checked { background: $tint; border-color: $tint_line; color: $text_bright; }
+            #typeChip:focus { border-color: $ring; }
+            #typeChip[variant="ghost"] { border-color: transparent; color: $muted_fg; }
+            #typeChip[variant="ghost"]:enabled:hover { background: $surface; border-color: $line; color: $text_bright; }
+            #typeChip:disabled { color: $text_muted; }
+        """), window.theme)
         grid = QGridLayout(self)
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(4)
+        grid.setSpacing(6)
         grid.addWidget(self.name, 1, 0, 1, 2)
-        self.clear = action_ui.FramedButton("Clear", radius=11, objectName="typeChip")
+        self.deep = QCheckBox("Include Subfolders")
+        self.deep.setVisible(False)
+        self.deep.clicked.connect(self.refresh)
+        grid.addWidget(self.deep, 2, 0, 1, 2)
+        self.clear = action_ui.FramedButton("Clear", objectName="typeChip", variant="ghost")
         self.clear.setAccessibleName("Clear")
         self.clear.setEnabled(False)
         self.clear.clicked.connect(self.reset)
@@ -144,24 +161,56 @@ class FileFilters(QWidget):
         self.apply = apply
         self.name.textChanged.connect(self.refresh)
 
+    def set_range(self, key, picked, label=""):
+        if picked is None:
+            self.ranges.pop(key, None)
+        else:
+            self.ranges[key], self.range_labels[key] = picked, label
+        self.refresh()
+
+    def active(self):
+        """(label, undo) for each filter in force."""
+        rows = []
+        if self.name.text():
+            rows.append((f"Name: {self.name.text()}", self.name.clear))
+        for chips in (self.chips, self.age_chips, self.suffix_chips):
+            rows += [(label, chip.click) for label, chip in chips.items() if chip.isChecked()]
+        rows += [(f"{key}: {self.range_labels[key]}", lambda k=key: self.set_range(k, None)) for key in self.ranges]
+        return rows
+
     def add_types(self, kinds):
+        self._add_chips((kind for kind in views.CATEGORY_COLOUR if kind in kinds), self.chips)
+
+    def add_ages(self, bands):
+        self._add_chips(bands, self.age_chips)
+
+    def add_suffixes(self, suffixes):
+        self._add_chips(list(suffixes), self.suffix_chips)
+
+    def toggle_suffix(self, suffix):
+        """Show every file of one extension, subfolders included, or stop doing so."""
+        self._add_chips([suffix], self.suffix_chips)
+        self.suffix_chips[suffix].click()
+
+    def _add_chips(self, labels, chips):
         grid = self.layout()
         grid.removeWidget(self.clear)
-        for kind in views.CATEGORY_COLOUR:
-            if kind not in kinds or kind in self.chips:
+        for label in labels:
+            if label in chips:
                 continue
-            chip = action_ui.FramedButton(kind, radius=11, objectName="typeChip", checkable=True)
-            chip.setAccessibleName(kind)
+            chip = action_ui.FramedButton(label, objectName="typeChip", checkable=True, variant="secondary")
+            chip.setAccessibleName(label)
             chip.clicked.connect(self.refresh)
-            i = len(self.chips)
-            self.chips[kind] = chip
-            grid.addWidget(chip, i // 2 + 2, i % 2)
-        i = len(self.chips)
-        grid.addWidget(self.clear, i // 2 + 2, i % 2, 1, 2 - i % 2)
+            i = len(self.chips) + len(self.age_chips) + len(self.suffix_chips)
+            chips[label] = chip
+            grid.addWidget(chip, i // 2 + 3, i % 2)
+        i = len(self.chips) + len(self.age_chips) + len(self.suffix_chips)
+        grid.addWidget(self.clear, i // 2 + 3, i % 2, 1, 2 - i % 2)
 
     def reset(self):
-        for chip in self.chips.values():
+        for chip in (*self.chips.values(), *self.age_chips.values(), *self.suffix_chips.values()):
             chip.setChecked(False)
+        self.ranges.clear()
         if self.name.text():
             self.name.clear()
         else:
@@ -169,12 +218,51 @@ class FileFilters(QWidget):
 
     def refresh(self):
         self.types = {k for k, b in self.chips.items() if b.isChecked()}
-        self.clear.setEnabled(bool(self.types or self.name.text()))
+        self.ages = {k for k, b in self.age_chips.items() if b.isChecked()}
+        self.suffixes = {k for k, b in self.suffix_chips.items() if b.isChecked()}
+        self.clear.setEnabled(bool(self.types or self.ages or self.suffixes or self.ranges or self.name.text()))
         self.changed.emit()
         focus = self.window().focusWidget()
         self.apply()
         if focus and self.isAncestorOf(focus):
             focus.setFocus()
+
+
+class FilterPills(QWidget):
+    """What is filtering the listing, above it: press one to drop it."""
+
+    def __init__(self, filters, theme):
+        super().__init__(objectName="filterPills")
+        self.filters = filters
+        self.row = QHBoxLayout(self)
+        self.row.setContentsMargins(10, 6, 10, 2)
+        self.row.setSpacing(6)
+        views.set_theme_style(self, Template("""
+            QPushButton { background: $tint; color: $text_bright; border: 1px solid $tint_line;
+                border-radius: $radius_btn; padding: 2px 10px; font-size: 12px; }
+            #clearPills { background: transparent; border-color: transparent; color: $ring; }
+            QPushButton:focus, #clearPills:focus { border-color: $ring; }
+        """), theme)
+        filters.changed.connect(self.refresh)
+        self.hide()
+
+    def refresh(self):
+        while self.row.count():
+            item = self.row.takeAt(0)
+            if item.widget():
+                item.widget().hide()
+                item.widget().deleteLater()
+        active = self.filters.active()
+        for label, undo in active:
+            pill = QPushButton(f"{label} ✕".replace("&", "&&"), self)
+            pill.clicked.connect(lambda _=False, u=undo: u())
+            self.row.addWidget(pill)
+        if active:
+            clear = QPushButton("Clear All", self, objectName="clearPills")
+            clear.clicked.connect(lambda: self.filters.reset())
+            self.row.addWidget(clear)
+        self.row.addStretch(1)
+        self.setVisible(bool(active))
 
 
 def search_target(shell):
@@ -256,7 +344,7 @@ class TreeMap(QWidget):
 
     def paintEvent(self, event):
         from qv.app.window import _guess_mime
-        from qv.preview.views import CATEGORY_COLOUR, category_of, human_size
+        from qv.preview.views import CATEGORY_COLOUR, category_of, human_size, mark
 
         self.tiles = []
         painter = QPainter(self)
@@ -270,14 +358,14 @@ class TreeMap(QWidget):
             return
 
         metrics = painter.fontMetrics()
-        for rect, size, name in self._tiles(self.rect().adjusted(6, 6, -6, -6), self.sizes):
+        for rect, size, name in gauges.tiles(self.rect().adjusted(6, 6, -6, -6), self.sizes):
             tile = rect.adjusted(1, 1, -1, -1)
             if tile.isEmpty():
                 continue
             label = name or "Other Files"
             size_text = human_size(size)
             self.tiles.append((tile, name, size_text))
-            colour = QColor(CATEGORY_COLOUR[category_of(label, _guess_mime(label))])
+            colour = QColor(mark(CATEGORY_COLOUR[category_of(label, _guess_mime(label))], self.theme))
             painter.fillRect(tile, QColor(self.theme["surface_head"]))
             painter.fillRect(tile.left(), tile.top(), tile.width(), min(4, tile.height()), colour)
             if tile.width() < 40 or tile.height() < metrics.height() + 4:
@@ -288,29 +376,6 @@ class TreeMap(QWidget):
                 text += "\n" + size_text
             painter.drawText(tile, Qt.AlignCenter, text)
         painter.end()
-
-    def _tiles(self, rect, rows):
-        if rect.isEmpty():
-            return
-        if len(rows) == 1:
-            yield rect, *rows[0]
-            return
-        total = sum(n for n, _ in rows)
-        partial = 0
-        # The final "Other Files" tile can outweigh all named files combined.
-        for i, (n, _) in enumerate(rows[:-1], 1):
-            partial += n
-            if 2 * partial >= total:
-                break
-        first, second = QRect(rect), QRect(rect)
-        if rect.width() >= rect.height():
-            first.setWidth(round(rect.width() * partial / total))
-            second.setLeft(first.right() + 1)
-        else:
-            first.setHeight(round(rect.height() * partial / total))
-            second.setTop(first.bottom() + 1)
-        yield from self._tiles(first, rows[:i])
-        yield from self._tiles(second, rows[i:])
 
     def tile_at(self, pos):
         return next(((name, size) for rect, name, size in self.tiles if rect.contains(pos)), (None, ""))
@@ -358,14 +423,15 @@ def breadcrumbs(window, shell, path):
     bar.setAccessibleName("Preview Path")
     bar.setMinimumHeight(30)
     bar.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-    c = shell.theme
-    bar.setStyleSheet(f"""
-        #pathBar {{ border-top: 1px solid {c['line']}; background: {c['bg_alt']}; }}
-        #pathBar > QPushButton {{ background: transparent; color: {c['text_dim']}; padding: 2px 4px; border: none; }}
-        #pathBar > QPushButton:hover, #pathBar > QPushButton:focus {{ color: {c['text']}; background: {c['btn_hover']}; }}
-        #pathBar > QPushButton::menu-indicator {{ image: none; width: 0; }}
-        #pathBar QLabel {{ color: {c['text']}; }}
-    """)
+    views.set_theme_style(bar, Template("""
+        #pathBar { border-top: 1px solid $line; background: $card; }
+        #pathBar > QPushButton { background: transparent; color: $text_dim; padding: 2px 3px;
+            border: 1px solid transparent; border-radius: $radius_btn; min-height: 18px; }
+        #pathBar > QPushButton:hover { color: $text; background: $tint; }
+        #pathBar > QPushButton:focus { border-color: $ring; }
+        #pathBar > QPushButton::menu-indicator { image: none; width: 0; }
+        #pathBar QLabel { color: $text; }
+    """), shell.theme)
     row = QHBoxLayout(bar)
     row.setContentsMargins(10, 1, 16, 1)
     row.setSpacing(3)
@@ -379,6 +445,7 @@ def breadcrumbs(window, shell, path):
         more = QPushButton("…")
         more.setAccessibleName("Parent Folders")
         more.setToolTip("Parent Folders")
+        more.setMinimumWidth(24)
         menu = QMenu(more)
         menu.setToolTipsVisible(True)
 
@@ -433,13 +500,12 @@ class FolderPeek(QFrame):
         self.path = None
         self.delay = QTimer(self, singleShot=True, interval=500)
         self.delay.timeout.connect(self.preview)
-        c = request.window.theme
-        self.setStyleSheet(f"""
-            #{self.objectName()} {{ background: {c['bg_alt']}; border: 1px solid {c['input_border']}; border-radius: 10px; }}
-            #{self.objectName()} QLabel {{ color: {c['text']}; background: transparent; border: none; }}
-            #{self.objectName()} #excerpt {{ background: {c['bg']}; border-radius: 6px; font: 12px monospace; padding: 6px; }}
-            #{self.objectName()} #size {{ color: {c['text_faint']}; }}
-        """)
+        views.set_theme_style(self, Template("""
+            #peek { background: $popover; border: 1px solid $popover_border; border-radius: $radius_panel; }
+            #peek QLabel { color: $text; background: transparent; border: none; }
+            #peek #excerpt { background: $bg; border-radius: $radius_btn; font: 12px monospace; padding: 6px; }
+            #peek #size { color: $text_faint; }
+        """.replace("#peek", "#" + self.objectName())), request.window.theme)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(9, 9, 9, 9)
         self.content = QLabel()

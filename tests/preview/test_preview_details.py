@@ -4,8 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from PySide6.QtWidgets import QMessageBox
-
+from qv.preview.dialogs import AlertDialog
 from qv.rendering import renderers
 from tests.app.test_hidpi import write_pdf
 from qv.app import window as q
@@ -28,11 +27,17 @@ class PreviewDetails(unittest.TestCase):
         self.addCleanup(self.w.dismiss)
 
     def details(self):
+        def walk(menu):
+            for action in menu.actions():
+                yield action
+                if sub := action.menu():
+                    yield from walk(sub)
+
         class Menu(q.QMenu):
             def exec(self, *args):
-                next(a for a in self.actions() if a.text() == "Preview Details").trigger()
+                next(a for a in walk(self) if a.text() == "Preview Details").trigger()
 
-        with patch.object(q, "QMenu", Menu), patch.object(QMessageBox, "information") as info:
+        with patch.object(q, "QMenu", Menu), patch.object(AlertDialog, "information") as info:
             self.w.show_options_menu()
             info.assert_called_once()
             return info.call_args.args[2]

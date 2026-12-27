@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QButtonGroup, QComboBox, QHBoxLayout, QSizePolicy,
 
 from qv.desktop import theme
 from qv.preview import action_ui
+from qv.preview.dialogs import PromptDialog
 
 
 class LogTimeline(QWidget):
@@ -129,8 +130,8 @@ def log_controls(window, shell, edit, path, page):
             hint = f"{level} · {count:,} {'entry' if count == 1 else 'entries'} on this page"
         pill = action_ui.FramedButton(text, objectName="logLevel", checkable=True, checked=current == level)
         if level in ("Errors", "Warnings") and count:
-            ink = theme.BLAZE if level == "Errors" else theme.GOLD
-            pill.setStyleSheet(f"#logLevel {{color: {ink};}}")
+            ink = "$danger" if level == "Errors" else "$warn"
+            theme.set_theme_style(pill, f"#logLevel {{color: {ink};}}", insp.theme)
         pill.setAccessibleName(level)
         pill.setAccessibleDescription(hint)
         pill.setToolTip(hint)
@@ -176,7 +177,7 @@ def log_controls(window, shell, edit, path, page):
         following.clicked.connect(lambda: jump(False))
         for button in (previous, following):
             button.setProperty("emphasis", True)
-            button.setStyleSheet("#inspAction { padding: 2px; font-size: 12px; }")
+            theme.set_theme_style(button, "#inspAction { padding: 2px; font-size: 12px; }", insp.theme)
         pair = insp._row(previous, following)
         pair.layout().setStretch(0, 7)
         pair.layout().setStretch(1, 6)
@@ -213,7 +214,7 @@ def public_key_card(window, path, key):
     mark.setPixmap(theme.icon("lock-keyhole", theme.BLAZE).pixmap(32, 32))
     column.addWidget(mark)
     title = QLabel("SSH Public Key")
-    title.setStyleSheet("font-size: 22px; font-weight: 600;")
+    theme.set_theme_style(title, "color: $text_bright; font-size: 22px; font-weight: 600;", shell.theme)
     column.addWidget(title)
     column.addWidget(QLabel(key["Algorithm"], objectName="inspKey"))
     column.addSpacing(12)
@@ -252,7 +253,7 @@ def reading_controls(window, shell, edit, info, jump):
     elif "Paragraphs" in facts:
         from PySide6.QtGui import QFont, QTextCursor
 
-        source_style = edit.styleSheet()
+        source_style = edit.property("quickviewThemeStyle") or edit.styleSheet().replace("$", "$$")
         source_font = edit.document().defaultFont()
         book_font = shell.font()
         book_font.setPixelSize(max(14, shell.fontMetrics().height()))
@@ -269,10 +270,8 @@ def reading_controls(window, shell, edit, info, jump):
         def reading(enabled):
             edit._gutter.setVisible(not enabled)
             edit.show_minimap(not enabled and edit.settings.get("code_minimap") == "on")
-            edit.setStyleSheet(source_style + (
-                "QPlainTextEdit { padding: 22px 28px; }"
-                if enabled else ""
-            ))
+            padding = "QPlainTextEdit { padding: 22px 28px; }" if enabled else ""
+            theme.set_theme_style(edit, source_style + padding, shell.theme)
             edit.document().setDefaultFont(book_font if enabled else source_font)
             if heading.hasSelection():
                 fmt = heading.charFormat() if enabled else original_format
@@ -445,17 +444,17 @@ def choose_language(window):
     from pathlib import Path
 
     from PySide6.QtCore import Qt
-    from PySide6.QtWidgets import QDialog, QDialogButtonBox, QFormLayout
+    from PySide6.QtWidgets import QDialogButtonBox, QFormLayout
 
     from qv.app.window import SETTINGS
+    from qv.preview.views import ThemedDialog
 
     try:
         from pygments.lexers import get_all_lexers
     except ImportError:
         window.notify("Install Pygments to choose a language.", "error")
         return
-    dialog = QDialog(window)
-    dialog.setWindowTitle("Open As")
+    dialog = ThemedDialog(window, "Open As")
     form = QFormLayout(dialog)
     languages = QComboBox()
     languages.addItem("Automatic", "")
@@ -504,14 +503,14 @@ def timestamp(text, duration):
 
 
 def go_to(window):
-    from PySide6.QtWidgets import QInputDialog, QSpinBox, QStackedWidget
+    from PySide6.QtWidgets import QSpinBox, QStackedWidget
 
     from qv.media import inspector
 
     edit = window._code_view
     controls = window._media_controls
     if edit is not None:
-        line, ok = QInputDialog.getInt(
+        line, ok = PromptDialog.get_int(
             window,
             "Go to Line",
             "Line",
@@ -528,7 +527,7 @@ def go_to(window):
             edit.go_to_line(line)
     elif window._page_scroll and window._pdf_labels:
         scroll = window._page_scroll
-        page, ok = QInputDialog.getInt(
+        page, ok = PromptDialog.get_int(
             window, "Go to Page", "Page", 1, 1, len(window._pdf_labels)
         )
         if ok and scroll is window._page_scroll:
@@ -536,7 +535,7 @@ def go_to(window):
                 window._shell.activate_mode("Pages")
             window.scroll_to_page(page - 1)
     elif controls and controls.get("seek"):
-        value, ok = QInputDialog.getText(window, "Go to Time", "Seconds or HH:MM:SS")
+        value, ok = PromptDialog.get_text(window, "Go to Time", "Seconds or HH:MM:SS")
         if ok and controls is window._media_controls:
             position = timestamp(value, controls["state"]["duration"])
             if position is not None:
@@ -654,7 +653,11 @@ def remember_position(window):
 
 def syntax_style(settings, dark):
     style = settings.get("code_dark" if dark else "code_light", "auto")
-    return settings["code_style"] if style == "auto" else style
+    if style != "auto":
+        return style
+    if not dark and settings["code_style"] == "one-dark":
+        return "xcode"  # the default style is drawn for dark panels; one the user picked is kept
+    return settings["code_style"]
 
 
 def profiles(raw):

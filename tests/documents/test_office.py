@@ -511,15 +511,15 @@ class OfficePreview(unittest.TestCase):
     def test_worker_drops_invalid_thumbnail_and_keeps_text(self):
         doc = json.loads(self.open_deck("Readable", thumbnail=b"garbage"))
         self.assertFalse(doc.get("image_b64"))
-        self.assertIn("Readable", self.current_view().toPlainText())
+        self.assertIn("Readable", self.window._shell.body().toPlainText())
 
     def test_reopening_a_replaced_deck_refreshes_text(self):
         self.open_deck("Before")
         self.window.titlebar.mode_btn.click()
-        self.assertIn("Before", self.current_view().toPlainText())
+        self.assertIn("Before", self.window._shell.body().toPlainText())
         self.window.dismiss()
         self.open_deck("After")
-        self.assertIn("After", self.current_view().toPlainText())
+        self.assertIn("After", self.window._shell.body().toPlainText())
 
     def test_switching_between_text_and_preview_reuses_the_open_deck(self):
         self.open_deck("Current")
@@ -530,7 +530,7 @@ class OfficePreview(unittest.TestCase):
         button.click()
         self.assertEqual(button.text(), "Text")
         button.click()
-        self.assertIn("Current", self.current_view().toPlainText())
+        self.assertIn("Current", self.window._shell.body().toPlainText())
         self.jobs.assert_called_once()
 
     def test_thumbnail_only_deck_still_displays_after_text_mode(self):
@@ -559,7 +559,7 @@ class OfficePreview(unittest.TestCase):
             with self.subTest(image=image):
                 doc = {"text": "Words", "image_b64": image, "truncated": True}
                 self.open_deck(payload=json.dumps(doc).encode())
-                self.assertEqual(self.current_view().toPlainText(), "Words\n\n[... truncated ...]")
+                self.assertEqual(self.window._shell.body().toPlainText(), "Words\n\n[... truncated ...]")
                 self.assertTrue(self.window.titlebar.mode_btn.isHidden())
 
     def test_unusable_document_reply_shows_file_details(self):

@@ -12,7 +12,7 @@ if not __package__:
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtCore import QBuffer, QIODevice, Qt
 from PySide6.QtGui import QColor, QIcon, QImage, QPixmap
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication, QPushButton, QWidget
 from PySide6.QtTest import QTest
 
 from qv.images import tools
@@ -142,7 +142,8 @@ class ImageTools(unittest.TestCase):
     def test_palette_and_picker_copy_hex_values(self):
         tools.palette(self.shell.inspector, self.shell)
         whole = next(b for b in self.shell.inspector.findChildren(QPushButton)
-                     if b.text() == "Copy Palette")
+                     if b.accessibleName() == "Copy Palette")
+        self.assertFalse(whole.text())
         whole.click()
         copied = app.clipboard().text()
         self.assertIn(Path(self.path).name, copied)
@@ -151,6 +152,7 @@ class ImageTools(unittest.TestCase):
             self.assertIn(colour, copied)
         button = next(b for b in self.shell.inspector.findChildren(QPushButton)
                       if "#ff0000" in b.toolTip().lower())
+        self.assertLessEqual(button.height(), 24)
         button.click()
         self.assertEqual(app.clipboard().text().lower(), "#ff0000")
         self.view.zoom(800)
@@ -158,6 +160,19 @@ class ImageTools(unittest.TestCase):
         QTest.mouseClick(self.view.viewport(), Qt.LeftButton, pos=self.view.mapFromScene(0.5, 0.5))
         self.assertEqual(app.clipboard().text().lower(), "#0000ff")
         self.assertEqual(self.view.dragMode(), self.view.DragMode.ScrollHandDrag)
+
+    def test_rebuilding_palette_discards_obsolete_colour_controls(self):
+        panel = self.shell.inspector
+        tools.palette(panel, self.shell)
+        panel.clear()
+        tools.palette(panel, self.shell)
+        errors = []
+        from PySide6.QtCore import QEvent
+        import sys
+        with patch.object(sys, "excepthook", side_effect=lambda *args: errors.append(args)):
+            app.sendPostedEvents(None, QEvent.DeferredDelete)
+            self.shell.image_tools.copy_colour("#FF0000")
+        self.assertEqual(errors, [])
 
     def test_palette_picker_magnifies_edge_pixels_and_supports_keys(self):
         tools.palette(self.shell.inspector, self.shell)
@@ -232,7 +247,7 @@ class ImageTools(unittest.TestCase):
         self.assertEqual(shell.findChild(QWidget, "histogram").channels[0][255], 71)
 
     def test_background_choice_and_filmstrip_navigate(self):
-        with patch.object(tools.QInputDialog, "getItem", return_value=("Checkerboard", True)):
+        with patch.object(tools.PromptDialog, "get_item", return_value=("Checkerboard", True)):
             self.actions()["Change Background"]()
         self.assertFalse(self.view.backgroundBrush().texture().isNull())
         other = Path(self.path).with_name("2.png")
@@ -271,18 +286,18 @@ class ImageTools(unittest.TestCase):
 
     def test_failed_export_replaces_progress_with_failure(self):
         self.actions()["Remove Metadata"]()
-        self.assertIn("#febb02", self.w.toast.styleSheet())
-        with patch("PySide6.QtWidgets.QMessageBox.warning") as modal:
+        self.assertEqual(self.w.toast.ink, self.w.theme["ring"])
+        with patch("qv.preview.dialogs.AlertDialog.warning") as modal:
             self.jobs[-1].done(False, "Could not read this image")
             modal.assert_not_called()
-        self.assertIn("#fc3401", self.w.toast.styleSheet())
+        self.assertEqual(self.w.toast.ink, self.w.theme["toast_failure"])
         self.assertIn("Could not read", self.w.toast.accessibleName())
 
     def test_abandon_export_if_preview_changed_while_choosing_size(self):
         def navigate(*args):
             self.w._shell = None
             return 100, True
-        with patch.object(tools.QInputDialog, "getInt", side_effect=navigate):
+        with patch.object(tools.PromptDialog, "get_int", side_effect=navigate):
             self.actions()["Resize"]()
         self.assertFalse(self.jobs)
 
@@ -319,3 +334,68 @@ class ImageTools(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class ImageVisuals(unittest.TestCase):
+    setUp = ImageTools.setUp
+
+    def test_one_palette_whose_swatches_are_as_wide_as_their_share(self):
+        panel = self.shell.inspector
+        tools.palette(panel, self.shell)
+        for _ in range(3):
+            app.processEvents()
+        self.assertIsNone(panel.findChild(QWidget, "paletteShare"))
+        red, blue = (next(b for b in panel.findChildren(QPushButton) if b.accessibleName() == f"Copy {c}")
+                     for c in ("#FF0000", "#0000FF"))
+        self.assertGreater(red.width(), 3 * blue.width())
+        self.assertGreaterEqual(blue.width(), 12)  # still big enough to click
+
+    def test_size_figures_are_drawn_as_shape_and_meters(self):
+        panel = self.shell.inspector
+        tools.shape(panel, 3840, 2160, 4_000_000)
+        self.assertEqual(panel.findChild(QWidget, "shape").accessibleName(),
+                         "16:9 landscape, 3840 by 2160")
+        meters = [w.accessibleName() for w in panel.findChildren(QWidget) if " · " in w.accessibleName()]
+        self.assertIn("Megapixels · 8.3 MP", meters)
+        self.assertIn("Bytes per pixel · 0.48", meters)
+
+    def test_see_through_pictures_sit_on_a_checkerboard_and_the_rest_stays_plain(self):
+        clear = QImage(40, 20, QImage.Format_ARGB32)
+        clear.fill(Qt.transparent)
+        self.view.set_image(QPixmap.fromImage(clear))
+        tools_ = self.shell.image_tools
+        tools_.set_background("panel")
+        self.view.zoom(400)
+        app.processEvents()
+        shot = self.view.viewport().grab().toImage()
+        centre = self.view.mapFromScene(self.view.item.sceneBoundingRect().center())
+        self.assertIn(shot.pixelColor(centre).name(), ("#cccccc", "#ffffff"))
+        self.assertEqual(shot.pixelColor(2, 2).name(), QColor(self.w.theme["bg"]).name())
+
+
+class Backdrop(unittest.TestCase):
+    setUp = ImageTools.setUp
+
+    def test_a_button_swaps_the_checkerboard_for_a_plain_backdrop_and_remembers(self):
+        from qv.app.window import SETTINGS
+        from qv.desktop import config
+        from qv.preview.image_views import ImageView
+        from qv.preview.views import Shell
+
+        self.addCleanup(SETTINGS.__setitem__, "image_background", SETTINGS["image_background"])
+        clear = QImage(40, 20, QImage.Format_ARGB32)
+        clear.fill(Qt.transparent)
+        view = ImageView(QPixmap.fromImage(clear), "40×20", self.w.theme)
+        shell = Shell(self.w.theme, QIcon())
+        self.addCleanup(shell.deleteLater)
+        shell.set_body(view)
+        tools.attach(self.w, shell, view, self.path)
+        self.addCleanup(tools.clear, shell)
+        button = next(b for b in shell.findChildren(QPushButton) if b.accessibleName() == "Checkerboard")
+        self.assertTrue(button.isChecked())
+        with patch.object(config, "save") as save:
+            button.click()
+        self.assertIsNone(view.checker)
+        save.assert_called_once_with({"image_background": "plain"}, config.CONFIG_FILE)
+        with patch.object(config, "save"):
+            button.click()
+        self.assertIsNotNone(view.checker)

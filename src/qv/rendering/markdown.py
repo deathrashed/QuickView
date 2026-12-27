@@ -9,6 +9,9 @@
 # WARRANTY; see the LICENSE file, or <https://www.gnu.org/licenses/>.
 """Markdown previews for WebEngine and paged Qt rendering in the worker."""
 
+from collections.abc import Mapping
+
+from qv.desktop.theme import accent_ink, readable
 from qv.rendering.document_io import _rewound
 from qv.rendering.pages import (
     DEFAULT_BOOK_THEME, EPUB_MAX_TOC, OUTLINE_MAX_TITLE, PAGE_RATIO, _document_pages, book_theme,
@@ -16,6 +19,7 @@ from qv.rendering.pages import (
 from qv.rendering.text import text_stats
 
 
+# Explicit reading presets override the panel palette for the document itself.
 READING_THEMES = {
     "github": ("#ffffff","#1f2328","#1f2328","#59636e","system-ui","#0969da"),
     "obsidian": ("#222128","#dcd9e7","#c7abff","#a5a1b6","system-ui","#c5a6fc"),
@@ -42,18 +46,28 @@ def _appearance(theme, code_style, reading):
 
     palette = book_theme(theme)
     family = "system-ui"
-    accent = "#58a6ff" if QColor_lightness(palette["bg"]) < 128 else "#0969da"
+    accent = palette.get("accent", palette["head"])
     if preset := READING_THEMES.get(reading.get("markdown_theme")):
         bg, fg, head, muted, family, accent = preset
         palette = dict(bg=bg, fg=fg, head=head, muted=muted)
+    palette = {**palette, "accent": readable(accent, {
+        "bg": palette["bg"], "bg_alt": palette.get("surface", palette["bg"]), "text": palette["fg"],
+    })}
     font = reading.get("reading_font","theme")
     if font != "theme" and re.fullmatch(r"[\w .-]{1,96}",font):
         family = font
     style = reading.get("markdown_code", "auto")
-    return palette, family, accent, code_style if style == "auto" else style
+    return palette, family, code_style if style == "auto" else style
 
 
-def markdown_html(fd: int, name: str, theme: str = DEFAULT_BOOK_THEME,
+def _syntax_palette(palette, reading):
+    if "surface_alt" in palette and reading.get("markdown_code", "auto") == "auto":
+        bg = palette["surface_alt"]
+        return {"bg": bg, "bg_alt": bg, "text": palette["fg"]}
+    return None
+
+
+def markdown_html(fd: int, name: str, theme: str | Mapping[str, str] = DEFAULT_BOOK_THEME,
                   code_style: str = "native", *, notes=True, siblings=None, reading=None) -> dict:
     """Render Markdown for WebEngine. The view resolves local artwork separately.
 
@@ -75,7 +89,8 @@ def markdown_html(fd: int, name: str, theme: str = DEFAULT_BOOK_THEME,
 
     base = text_stats(data, text)
     reading = reading or {}
-    palette, family, accent, code_style = _appearance(theme, code_style, reading)
+    palette, family, code_style = _appearance(theme, code_style, reading)
+    accent = palette["accent"]
     heading = reading.get("reading_headings", 100) / 100
     custom = safe_css(reading.get("markdown_css"))
     table = {"grid":"", "simple":"th, td { border-width: 0 0 1px; }"}.get(reading.get("markdown_tables"))
@@ -165,7 +180,9 @@ def markdown_html(fd: int, name: str, theme: str = DEFAULT_BOOK_THEME,
 
     # Highlight fenced code blocks with Pygments and add a copy link.
     pyg_css = ""
-    code_bg = _mix(palette["bg"], palette["muted"], 0.14).name()
+    code_bg = palette.get("surface_alt") or _mix(palette["bg"], palette["muted"], 0.14).name()
+    code_ink = palette["fg"]
+    syntax_panel = _syntax_palette(palette, reading)
     try:
         from pygments import highlight
         from pygments.formatters import HtmlFormatter
@@ -174,10 +191,16 @@ def markdown_html(fd: int, name: str, theme: str = DEFAULT_BOOK_THEME,
         from pygments.util import ClassNotFound
 
         style_obj = get_style_by_name(code_style)
-        if style_obj.background_color:
+        if style_obj.background_color and syntax_panel is None:
             code_bg = style_obj.background_color
+        default_ink = style_obj.style_for_token(_pygments_text_token()).get("color")
+        code_ink = accent_ink(code_bg, "#" + default_ink if default_ink else palette["fg"])
         formatter = HtmlFormatter(nowrap=True, style=code_style)
         pyg_css = HtmlFormatter(style=code_style).get_style_defs(".highlight")
+        if syntax_panel is not None:
+            pyg_css = re.sub(r"\bbackground(?:-color)?:\s*[^;}]+;?", "", pyg_css)
+            pyg_css = re.sub(r"(?<![\w-])color:\s*(#[\da-fA-F]{3,6})(?=[;\s}])",
+                             lambda m: "color: " + readable(m[1], syntax_panel), pyg_css)
     except Exception:
         highlight = formatter = get_lexer_by_name = ClassNotFound = None
 
@@ -266,9 +289,14 @@ def markdown_html(fd: int, name: str, theme: str = DEFAULT_BOOK_THEME,
                   r'<div class="table-wrap"><table>\1</table></div>',
                   body, flags=re.S)
 
-    border = _mix(palette["bg"], palette["muted"], 0.30).name()
-    inline_bg = _mix(palette["bg"], palette["muted"], 0.18).name()
-    row_alt = _mix(palette["bg"], palette["muted"], 0.08).name()
+    border = palette.get("border") or _mix(palette["bg"], palette["muted"], 0.30).name()
+    inline_bg = palette.get("surface_alt") or _mix(palette["bg"], palette["muted"], 0.18).name()
+    row_alt = palette.get("bg_alt") or _mix(palette["bg"], palette["muted"], 0.08).name()
+    surface = palette.get("surface", row_alt)
+    header = palette.get("surface_head", surface)
+    ring = palette.get("ring", accent)
+    tint = palette.get("tint", row_alt)
+    accent_border = palette.get("tint_line", accent)
     if table is None:
         table = f"tr:nth-child(even) td {{ background: {row_alt}; }}"
 
@@ -286,7 +314,7 @@ body {{
     word-wrap: break-word;
 }}
 .md-body {{ max-width: {reading.get("reading_width",860)}px; margin: 0 auto; }}
-.note-embed {{ white-space: pre-wrap; display: block; padding: 12px; border-left: 3px solid {accent}; background: {row_alt}; }}
+.note-embed {{ white-space: pre-wrap; display: block; padding: 12px; }}
 .wikilink {{ color: {accent}; }}
 math[display="block"] {{ overflow-x: auto; padding: 0.5em; }}
 h1, h2, h3, h4, h5, h6 {{
@@ -314,70 +342,70 @@ li.task > input {{ appearance: none; border: 1px solid {palette["muted"]}; borde
     width: 1.12em; height: 1.12em; margin: 0 0.5em 0 0; }}
 li.task > input:checked {{ background: {accent}; border-color: {accent}; }}
 li.task > input:checked::before {{ content: ""; display: block; width: 28%; height: 55%;
-    margin: 8% auto; border: solid {palette["bg"]}; border-width: 0 2px 2px 0; transform: rotate(45deg); }}
+    margin: 8% auto; border: solid {accent_ink(accent, palette['bg'])}; border-width: 0 2px 2px 0; transform: rotate(45deg); }}
 li.task input {{ margin-right: 0.45em; vertical-align: middle; }}
 code {{
     font-family: ui-monospace, "JetBrains Mono", monospace;
     font-size: 0.88em; background: {inline_bg};
-    padding: 0.15em 0.4em; border-radius: 5px;
+    padding: 0.15em 0.4em; border: 1px solid {border}; border-radius: 5px;
 }}
 .code-block {{
-    background: {code_bg}; border: 1px solid {border};
+    background: {surface}; border: 1px solid {border};
     border-radius: 8px; margin: 1em 0; overflow: hidden;
 }}
 .code-head {{
     display: flex; flex-wrap: wrap; align-items: center; gap: 10px; cursor: pointer;
     padding: 5px 12px; border-bottom: 1px solid {border};
     font-size: 12px; color: {palette["fg"]};
-    background: {row_alt};
+    background: {header};
 }}
 .code-head::before {{ content: "›"; font-size: 17px; line-height: 1; }}
 .code-block[open] .code-head::before {{ transform: rotate(90deg); }}
-.code-head:focus-visible {{ outline: 2px solid {accent}; outline-offset: -2px; }}
+.code-head:focus-visible {{ outline: 2px solid {ring}; outline-offset: -2px; }}
 .code-head label {{ cursor: pointer; }}
 .code-head input {{ accent-color: {accent}; vertical-align: middle; }}
-.code-lines {{ margin-right: auto; }}
+.code-lines {{ margin-right: auto; color: {palette['muted']}; }}
 .code-lang {{ color: {palette["head"]}; font-weight: 600; font-family: ui-monospace, monospace; text-transform: lowercase; }}
 .code-copy {{
-    color: {palette["fg"]}; border: 1px solid {border};
+    color: {palette["fg"]}; background: {surface}; border: 1px solid {border};
     border-radius: 5px; padding: 1px 8px; font-size: 11px;
     text-decoration: none;
 }}
-.code-copy:hover {{ color: {palette["head"]}; background: rgba(128,128,128,0.12); text-decoration: none; }}
+.code-copy:hover {{ background: {palette.get('btn_hover', inline_bg)}; text-decoration: none; }}
+.code-copy:focus-visible {{ outline: 2px solid {ring}; }}
 .code-block pre {{
     margin: 0; padding: 12px 14px; overflow-x: auto;
     font-family: ui-monospace, "JetBrains Mono", monospace;
-    font-size: 13px; line-height: 1.5; background: transparent;
+    font-size: 13px; line-height: 1.5;
 }}
-.code-block pre code {{ background: none; padding: 0; font-size: inherit; }}
+pre.highlight {{ background: {code_bg}; color: {code_ink}; }}
+pre.highlight code {{ background: none; padding: 0; border: none; font-size: inherit; }}
 .code-block:has(.code-head input:checked) pre {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
-.admonition {{ border-left: 3px solid {accent}; padding: 8px 16px; background: {row_alt}; }}
+.admonition, .note-embed {{ border: 1px solid {border}; border-left-color: {accent_border};
+    border-radius: 8px; background: {surface}; }}
+.admonition {{ padding: 8px 16px; }}
 .admonition-title, dt {{ font-weight: 650; }}
 blockquote {{
-    margin: 1em 0; padding: 0.35em 1em;
-    border-left: 3px solid {palette["muted"]}; color: {palette["muted"]};
+    margin: 1em 0; padding: 0.65em 1em; border-radius: 8px;
+    border: 1px solid {border}; border-left-color: {palette["muted"]};
+    background: {row_alt}; color: {palette["muted"]};
 }}
 blockquote p:last-child {{ margin-bottom: 0; }}
-blockquote.alert {{
-    background: rgba(128, 128, 128, 0.06); border-radius: 0 6px 6px 0;
-    padding: 0.65em 1em; color: {palette["fg"]};
-}}
-blockquote.alert .alert-title {{ font-weight: 650; margin-bottom: 0.35em; }}
-blockquote.alert-note {{ border-left-color: #388bfd; }}
-blockquote.alert-note .alert-title {{ color: #58a6ff; }}
-blockquote.alert-tip {{ border-left-color: #3fb950; }}
-blockquote.alert-tip .alert-title {{ color: #3fb950; }}
-blockquote.alert-important {{ border-left-color: #a371f7; }}
-blockquote.alert-important .alert-title {{ color: #bc8cff; }}
-blockquote.alert-warning {{ border-left-color: #d29922; }}
-blockquote.alert-warning .alert-title {{ color: #e3b341; }}
-blockquote.alert-caution {{ border-left-color: #f85149; }}
-blockquote.alert-caution .alert-title {{ color: #ff7b72; }}
+blockquote.alert {{ background: {surface}; color: {palette["fg"]}; }}
+blockquote.alert .alert-title {{ color: {palette['head']}; font-weight: 650; margin-bottom: 0.35em; }}
+blockquote.alert-note {{ border-left-color: {accent}; }}
+blockquote.alert-tip {{ border-left-color: {palette.get('ok', accent)}; }}
+blockquote.alert-important {{ border-left-color: {accent_border}; background: {tint}; }}
+blockquote.alert-warning {{ border-left-color: {palette.get('warn', accent)}; background: {palette.get('warn_bg', surface)}; }}
+blockquote.alert-caution {{ border-left-color: {palette.get('danger', accent)}; }}
 .table-wrap {{ overflow-x: auto; margin: 0 0 16px; }}
 table {{ border-collapse: collapse; width: 100%; text-align: left; }}
 th, td {{ padding: 6px 13px; border: 1px solid {border}; }}
-th {{ font-weight: 600; color: {palette["head"]}; }}
+th {{ font-weight: 600; color: {palette["head"]}; background: {header}; }}
 {table}
+figcaption, .caption {{ color: {palette['muted']}; font-size: 0.875em; }}
+.badge {{ color: {palette['fg']}; background: {surface}; border: 1px solid {border};
+    border-radius: 5px; padding: 0.1em 0.4em; font-size: 0.875em; }}
 kbd {{
     font-family: ui-monospace, monospace; font-size: 0.85em;
     padding: 2px 6px; border: 1px solid {border}; border-radius: 4px;
@@ -422,7 +450,7 @@ MARKDOWN_MAX_BYTES = 2 * 1024 * 1024
 
 
 def markdown_pages(fd: int, name: str, page_w: int, max_pages: int,
-                   start: int = 0, theme: str = DEFAULT_BOOK_THEME,
+                   start: int = 0, theme: str | Mapping[str, str] = DEFAULT_BOOK_THEME,
                    scale: float = 1.0, code_style: str = "one-dark", *, reading=None):
     """Yield (info, png_bytes) for a Markdown file, as one continuous strip.
 
@@ -448,7 +476,7 @@ def markdown_pages(fd: int, name: str, page_w: int, max_pages: int,
 
     page_h = int(page_w * PAGE_RATIO)
     reading = reading or {}
-    palette, family, _, code_style = _appearance(theme, code_style, reading)
+    palette, family, code_style = _appearance(theme, code_style, reading)
     doc = QTextDocument()
     doc.setDocumentMargin(max(page_w * 0.06, (page_w - reading.get("reading_width", 860))/2))
     font = doc.defaultFont()
@@ -475,7 +503,7 @@ def markdown_pages(fd: int, name: str, page_w: int, max_pages: int,
         "code_blocks": text.count("```") // 2 + text.count("~~~") // 2,
     }
     _theme_markdown(doc, palette, reading)
-    _highlight_markdown_code(doc, code_style)
+    _highlight_markdown_code(doc, code_style, _syntax_palette(palette, reading))
     _label_markdown_images(doc, palette)
     # setTextWidth, not setPageSize: no page breaks, so nothing is pushed
     # down to avoid straddling a boundary and the tiles join seamlessly.
@@ -491,15 +519,14 @@ def markdown_pages(fd: int, name: str, page_w: int, max_pages: int,
         yield info, png
 
 
-def _highlight_markdown_code(doc, style_name: str):
+def _highlight_markdown_code(doc, style_name: str, panel=None):
     """Syntax-colour fenced code blocks with the configured Pygments style.
 
     Qt imports each line of a fence as its own block, tagged with the
     fence's language. Consecutive tagged lines are joined back into one
     snippet so the lexer sees multi-line constructs (strings, comments),
     and the colours are mapped back onto the blocks they came from. The
-    block background is the style's own, so a dark style stays readable
-    on a light page and the other way round.
+    block background comes from the syntax preset or the supplied surface.
     """
     from PySide6.QtGui import (
         QColor, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextFormat,
@@ -516,11 +543,10 @@ def _highlight_markdown_code(doc, style_name: str):
         style = get_style_by_name(style_name)
     except ClassNotFound:
         return
-    bg = QColor(style.background_color or "#202020")
+    fallback = book_theme(DEFAULT_BOOK_THEME)
+    bg = QColor(panel["bg"] if panel is not None else style.background_color or fallback["bg"])
     default = style.style_for_token(_pygments_text_token()).get("color")
-    fg = QColor("#" + default) if default else (
-        QColor("#f0f0f0") if bg.lightness() < 128 else QColor("#202020")
-    )
+    fg = QColor(panel["text"] if panel is not None else accent_ink(bg.name(), "#" + default if default else fallback["fg"]))
 
     groups, run, lang = [], [], None
     block = doc.begin()
@@ -578,8 +604,10 @@ def _highlight_markdown_code(doc, style_name: str):
             spec = colour_of.get(ttype)
             if spec is None:
                 s = style.style_for_token(ttype)
-                spec = colour_of[ttype] = (s.get("color"), s.get("bold"),
-                                           s.get("italic"))
+                colour = "#" + s["color"] if s.get("color") else None
+                if colour and panel is not None:
+                    colour = readable(colour, panel)
+                spec = colour_of[ttype] = (colour, s.get("bold"), s.get("italic"))
             colour, bold, italic = spec
             if (colour or bold or italic) and value.strip():
                 # Map the snippet offset back to the document, one line
@@ -595,7 +623,7 @@ def _highlight_markdown_code(doc, style_name: str):
                                            QTextCursor.MoveMode.KeepAnchor)
                         cf = QTextCharFormat()
                         if colour:
-                            cf.setForeground(QColor("#" + colour))
+                            cf.setForeground(QColor(colour))
                         if bold:
                             cf.setFontWeight(700)
                         if italic:
@@ -698,7 +726,8 @@ def _theme_markdown(doc, palette: dict, reading=None):
     everything.select(QTextCursor.SelectionType.Document)
     everything.mergeCharFormat(body)
 
-    code_bg = _mix(palette["bg"], palette["muted"], 0.18)
+    code_bg = (QColor(palette["surface_alt"]) if "surface_alt" in palette
+               else _mix(palette["bg"], palette["muted"], 0.18))
     block = doc.begin()
     while block.isValid():
         fmt = block.blockFormat()
@@ -743,7 +772,7 @@ def _theme_markdown(doc, palette: dict, reading=None):
                 # Links keep their underline but take the page's accent:
                 # Qt's default blue is unreadable on half of these palettes.
                 link = QTextCharFormat()
-                link.setForeground(QColor(palette["head"]))
+                link.setForeground(QColor(palette.get("accent", palette["head"])))
                 link.setFontUnderline(True)
                 span.mergeCharFormat(link)
             elif char.fontFixedPitch():
@@ -762,7 +791,7 @@ def _theme_markdown(doc, palette: dict, reading=None):
         table.setCellPadding(6)
         table.setCellSpacing(0)
         table.setBorder(1)
-        table.setBorderBrush(QColor(palette["muted"]))
+        table.setBorderBrush(QColor(palette.get("border", palette["muted"])))
         table.setBorderStyle(QTextFrameFormat.BorderStyle.BorderStyle_Solid)
         frame.setFormat(table)
 

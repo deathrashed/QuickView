@@ -130,7 +130,7 @@ def _wal(header, size):
         raise ValueError("Invalid WAL page size or incomplete frame.")
     return {
         "Frames": (size - 32) // (page + 24),
-        "Page Size": f"{page} B",
+        "Page Size": f"{page} bytes",
         "Checkpoint Sequence": checkpoint,
         "Format Version": version,
     }
@@ -149,7 +149,7 @@ def _access(header, size, ext):
         raise ValueError("Invalid Access database version or page boundary.")
     return {
         "Engine": engine,
-        "Page Size": f"{page} B",
+        "Page Size": f"{page} bytes",
         "Pages": size // page,
         "Format Version": version,
     }
@@ -167,8 +167,8 @@ def _scientific(header, size, ext):
         ):
             return {
                 "Superblock Version": version,
-                "Offset Size": f"{offset} B",
-                "Length Size": f"{length} B",
+                "Offset Size": f"{offset} bytes",
+                "Length Size": f"{length} bytes",
             }
     if ext == ".hdf" and header.startswith(b"\x0e\3\x13\1") and len(header) >= 10:
         slots, following = struct.unpack_from(">HI", header, 4)
