@@ -140,17 +140,18 @@ QComboBox QAbstractItemView::item:disabled { color: $text_muted; background: tra
 """
 
 STEPPERS = """
-QSpinBox { padding: 0; min-height: 24px; }
-QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: padding; background: transparent;
-    border: none; width: 24px; height: 24px; }
+QSpinBox { padding: 0; min-height: 24px; max-height: 24px; }
+QSpinBox QLineEdit { padding: 0; margin: 0; border: none; background: transparent; }
+QSpinBox::up-button, QSpinBox::down-button { subcontrol-origin: border; background: transparent;
+    border: none; width: 24px; top: 1px; bottom: 1px; }
 QSpinBox::up-button { subcontrol-position: center right; border-left: 1px solid $line;
     border-top-right-radius: $radius_btn; border-bottom-right-radius: $radius_btn; }
 QSpinBox::down-button { subcontrol-position: center left; border-right: 1px solid $line;
     border-top-left-radius: $radius_btn; border-bottom-left-radius: $radius_btn; }
 QSpinBox::up-button:hover, QSpinBox::down-button:hover { background: $btn_hover; }
 QSpinBox::up-button:pressed, QSpinBox::down-button:pressed { background: $sel_tree; }
-QSpinBox::up-arrow { image: url("@icons@/plus.svg"); width: 15px; height: 15px; }
-QSpinBox::down-arrow { image: url("@icons@/minus.svg"); width: 15px; height: 15px; }
+QSpinBox::up-arrow { image: url("@icons@/plus.svg"); width: 14px; height: 14px; }
+QSpinBox::down-arrow { image: url("@icons@/minus.svg"); width: 14px; height: 14px; }
 """.replace("@icons@", ICONS.as_posix())
 
 SCROLLBARS = Template("""
@@ -580,7 +581,8 @@ def interface_style(style, values, colours=None):
     if scale != 1:
         style = re.sub(r"font-size: (\d+)px", lambda m: f"font-size: {round(int(m[1])*scale)}px", style)
     if values.get("large_controls") == "on":
-        style += "\nQPushButton, QPushButton[qvSize], QSpinBox, QComboBox, QLineEdit { min-height: 30px; }"
+        style += ("\nQPushButton, QPushButton[qvSize], QSpinBox, QComboBox, QLineEdit, QKeySequenceEdit "
+                  "{ min-height: 30px; max-height: 34px; }")
     density = values.get("density")
     if density in ("compact", "spacious"):
         padding = 1 if density == "compact" else 6

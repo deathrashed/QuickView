@@ -444,6 +444,38 @@ class DolphinScrolling(unittest.TestCase):
                 self.assertTrue(w.isVisible())
                 self.assertEqual(w.current_path, str(c))
 
+    def test_startup_stale_selection_does_not_yank_preview_to_top_item(self):
+        import json
+        from unittest.mock import MagicMock
+        from qv.desktop import dolphin_follow as follow
+
+        # Simulate Dolphin AT-SPI reporting child 0 ("00-top.txt") when QuickView
+        # opens "18-selected.txt", then later moving to "19-next.txt".
+        top = MagicMock()
+        top.get_name.return_value = "00-top.txt"
+        nxt = MagicMock()
+        nxt.get_name.return_value = "19-next.txt"
+        frame, view = MagicMock(), MagicMock()
+        frame.get_state_set.return_value.contains.return_value = True
+        view.get_state_set.return_value.contains.return_value = True
+        view.get_description.return_value = "in location file:///tmp/folder"
+        view.get_n_selected_children.return_value = 1
+        # Polls: init=top, loop0=top (stale), loop1=top (still stale), loop2=nxt (real move), loop3=stop
+        view.get_selected_child.side_effect = [top, top, top, nxt, nxt]
+        state_calls = [True, True, True, False]
+        view.get_state_set.return_value.contains.side_effect = lambda _s: state_calls.pop(0) if state_calls else False
+
+        emitted = []
+        with (patch.object(follow, "desktop_accessibility", return_value=True),
+              patch.object(follow, "find_view", return_value=(frame, view)),
+              patch.object(follow, "keep_above"),
+              patch.object(follow.select, "select", return_value=([], [], [])),
+              patch("builtins.print", side_effect=lambda line, **_kw: emitted.append(json.loads(line)))):
+            follow.main("/tmp/folder/18-selected.txt", "preview", "off", "org.kde.dolphin-1", "/dolphin/Dolphin_1")
+
+        # Must stay on 18-selected.txt while stale child 0 persists, then follow 19-next.txt once changed.
+        self.assertEqual([name for _active, name in emitted], ["18-selected.txt", "19-next.txt"])
+
 
 if __name__ == "__main__":
     unittest.main()

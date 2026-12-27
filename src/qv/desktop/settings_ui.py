@@ -76,19 +76,63 @@ class ChoiceGroup(QFrame):
             self.currentIndexChanged.emit(index)
 
 
+POPUP_STYLE = Template("""
+QFrame#choicePopup {
+    background: $popover; border: 1px solid $popover_border; border-radius: 8px;
+}
+QLineEdit#choiceFilter {
+    background: $bg; color: $text; border: 1px solid $border; border-radius: 5px;
+    padding: 0 8px; min-height: 24px; max-height: 24px;
+    placeholder-text-color: $text_muted;
+    selection-color: $sel_text; selection-background-color: $sel_tree;
+}
+QLineEdit#choiceFilter:hover { border-color: $text_muted; }
+QLineEdit#choiceFilter:focus { border-color: $ring; }
+QFrame#choicePopup QListView {
+    border: none; background: $popover; color: $text; outline: none; padding: 0;
+}
+QFrame#choicePopup QListView::item { padding: 4px 8px; min-height: 20px; border-radius: 5px; }
+QFrame#choicePopup QListView::item:hover { background: $tree_hover; }
+QFrame#choicePopup QListView::item:selected { background: $sel_tree; color: $sel_text; }
+QFrame#choicePopup QLabel#note { color: $text_faint; font-size: 12px; background: transparent; }
+QFrame#choicePopup QScrollBar:vertical {
+    background: $popover; width: 10px; margin: 0; border: none;
+}
+QFrame#choicePopup QScrollBar::handle:vertical {
+    background: $scroll_handle; border-radius: 3px; min-height: 28px; margin: 2px;
+}
+QFrame#choicePopup QScrollBar::handle:vertical:hover { background: $text_muted; }
+QFrame#choicePopup QScrollBar::add-line:vertical, QFrame#choicePopup QScrollBar::sub-line:vertical {
+    width: 0; height: 0; border: none; background: none;
+}
+QFrame#choicePopup QScrollBar::add-page:vertical, QFrame#choicePopup QScrollBar::sub-page:vertical {
+    background: $popover;
+}
+""")
+
+
 class SearchCombo(QComboBox):
     """Filter a separate list so typing never changes the staged setting."""
     popup = None
 
+    def _popup_colours(self):
+        win = self.window()
+        colours = getattr(win, "control_colours", None) or getattr(win, "theme", None)
+        return colours if isinstance(colours, dict) else theme.palette("quicklook")
+
+    def _style_popup(self):
+        if not self.popup:
+            return
+        colours = self._popup_colours()
+        self.popup.setStyleSheet(POPUP_STYLE.substitute(colours) + theme.SCROLLBARS.substitute(colours))
+
     def build_popup(self):
         self.popup = QFrame(self, Qt.Popup, objectName="choicePopup")
-        # Qt popup windows need a local stylesheet to paint the inherited palette.
-        self.popup.setStyleSheet("QFrame#choicePopup { border-style: solid; }")
         self.popup.setAccessibleName(self.accessibleName())
         layout = QVBoxLayout(self.popup)
         layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(4)
-        self.query = QLineEdit(objectName="search", placeholderText="Filter Options")
+        layout.setSpacing(6)
+        self.query = QLineEdit(objectName="choiceFilter", placeholderText="Filter Options")
         self.query.setAccessibleName("Filter " + self.accessibleName())
         self.query.setClearButtonEnabled(True)
         layout.addWidget(self.query)
@@ -107,6 +151,7 @@ class SearchCombo(QComboBox):
         self.query.returnPressed.connect(lambda: self.choose(self.options.currentIndex()))
         self.query.installEventFilter(self)
         self.options.clicked.connect(self.choose)
+        self._style_popup()
 
     def filter_options(self, text):
         self.proxy.setFilterFixedString(text)
@@ -126,15 +171,26 @@ class SearchCombo(QComboBox):
             return super().showPopup()
         if not self.popup:
             self.build_popup()
+        else:
+            self._style_popup()
         popup = self.popup
         self.query.clear()
         self.filter_options("")
         screen = self.screen().availableGeometry()
-        popup.resize(min(screen.width(), max(270, self.width())),
-                     min(screen.height(), 60 + 28 * min(9, self.count())))
-        anchor = self.mapToGlobal(QPoint(0, self.height() + 3))
+        width = min(screen.width(), max(self.width(), 240))
+        height = min(screen.height(), 56 + 28 * min(9, self.count()))
+        popup.resize(width, height)
+        anchor = self.mapToGlobal(QPoint(0, self.height() + 4))
         if anchor.y() + popup.height() > screen.bottom():
-            anchor.setY(max(screen.top(), self.mapToGlobal(QPoint()).y() - popup.height() - 3))
+            anchor.setY(max(screen.top(), self.mapToGlobal(QPoint()).y() - popup.height() - 4))
+        # Align cleanly inside the parent window frame when wider than the combo.
+        if popup.width() > self.width():
+            win = self.window()
+            if win and win.isVisible():
+                frame = win.frameGeometry()
+                right_limit = frame.right() - 8
+                if anchor.x() + popup.width() > right_limit and frame.width() >= popup.width() + 16:
+                    anchor.setX(max(frame.left() + 8, self.mapToGlobal(QPoint(self.width(), 0)).x() - popup.width()))
         anchor.setX(max(screen.left(), min(anchor.x(), screen.right() - popup.width())))
         popup.move(anchor)
         popup.show()
@@ -237,7 +293,7 @@ class Checks(QTreeWidget):
 
 BUTTON_STYLE = """
 QPushButton, QPushButton[variant] { background: $surface; color: $text; border: 1px solid $border;
-    border-radius: $radius_btn; min-height: 22px; padding: 2px 10px; }
+    border-radius: $radius_btn; min-height: 24px; max-height: 24px; padding: 0 10px; }
 QPushButton[variant="outline"] { background: $bg; }
 QPushButton[variant="secondary"] { background: $btn; }
 QPushButton[variant="ghost"] { background: transparent; border-color: transparent; }
@@ -245,6 +301,13 @@ QPushButton:enabled:hover { background: $btn_hover; }
 QPushButton[variant="outline"]:enabled:hover { background: $surface; }
 QPushButton[variant="destructive"] { background: $bg; color: $text_bright; border-color: $danger; }
 QPushButton[variant="destructive"]:enabled:hover { background: $bg_alt; }
+QPushButton#reset { background: $surface_alt; color: $text_faint; border: 1px solid $border;
+    border-radius: $radius_btn; padding: 0; min-width: 26px; max-width: 26px; min-height: 26px; max-height: 26px; }
+QPushButton#reset:enabled:hover {
+    background: $danger_bg; color: $danger; border-color: $danger; }
+QPushButton#reset:focus { border-color: $ring; }
+QPushButton#reset:enabled:hover:focus {
+    background: $danger_bg; color: $danger; border-color: $danger; }
 QPushButton:checked, QPushButton[variant="default"]:enabled, QPushButton#primary:enabled {
     background: $active; color: $on_active; font-weight: 600; }
 QPushButton#primary { min-width: 60px; }
@@ -312,21 +375,21 @@ QHeaderView::section { background: $surface_head; color: $text; border: none; bo
     padding: 6px 9px; font-weight: 600; }
 QComboBox, QSpinBox, QKeySequenceEdit, QLineEdit#search {
     background: $surface_alt; color: $text; border: 1px solid $border; border-radius: $radius_btn;
-    padding: 1px 7px; min-height: 22px; selection-color: $sel_text; selection-background-color: $sel_tree; }
-QLineEdit#search { background: $bg; placeholder-text-color: $text_muted; min-height: 24px; padding: 4px 9px; }
+    padding: 0 7px; min-height: 24px; max-height: 24px; selection-color: $sel_text; selection-background-color: $sel_tree; }
+QLineEdit#search { background: $bg; placeholder-text-color: $text_muted; padding: 0 8px; }
 QKeySequenceEdit QLineEdit { background: $surface_alt; color: $text; border: 1px solid $input_border;
-    border-radius: $radius_btn; padding: 2px 7px; }
-QComboBox { padding-right: 0; }
-QComboBox::drop-down { subcontrol-origin: padding; subcontrol-position: center right;
+    border-radius: $radius_btn; padding: 0 7px; min-height: 24px; max-height: 24px; }
+QComboBox { padding: 0 0 0 8px; }
+QComboBox::drop-down { subcontrol-origin: border; subcontrol-position: center right; top: 1px; bottom: 1px;
     background: transparent; border: none; border-left: 1px solid $line; width: 24px; }
-QComboBox::down-arrow { image: url("$icons/chevron-down.svg"); width: 17px; height: 17px; }
+QComboBox::down-arrow { image: url("$icons/chevron-down.svg"); width: 14px; height: 14px; }
 """ + theme.POPUPS + theme.STEPPERS + """
 QComboBox:disabled, QSpinBox:disabled, QCheckBox:disabled { color: $text_muted; }
 QComboBox:hover, QSpinBox:hover, QLineEdit#search:hover { border-color: $text_muted; }
 QComboBox:focus, QSpinBox:focus,
 QCheckBox:focus, QKeySequenceEdit QLineEdit:focus, QLineEdit#search:focus, QPlainTextEdit:focus { border-color: $ring; }
 QLineEdit#search[invalid="true"], QKeySequenceEdit QLineEdit[invalid="true"] { border-color: $danger; }
-QPushButton#demo { font-size: 18px; min-height: 200px; border-radius: $radius_panel; background: $bg_alt; }
+QPushButton#demo { font-size: 18px; min-height: 200px; max-height: 260px; border-radius: $radius_panel; background: $bg_alt; }
 QPushButton#demo:checked { background: $bg; color: $text; }
 """ + BUTTON_STYLE + keycaps.STYLE)
 

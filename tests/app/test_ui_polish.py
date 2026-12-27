@@ -224,3 +224,38 @@ class SharedControls(unittest.TestCase):
                     "button.background": accent, "button.foreground": accent,
                 }})
                 self.assertGreaterEqual(contrast(accent, panel["accent_text"]), 4.5)
+
+    def test_settings_reset_icon_only_steppers_uniform_and_popup_contained(self):
+        from PySide6.QtWidgets import QComboBox, QSpinBox
+
+        settings = Settings()
+        self.addCleanup(settings.deleteLater)
+        settings.resize(860, 660)
+        settings.show()
+        _app.processEvents()
+        # Reset Section is an icon-only bubble with accessible name and neutral idle border.
+        self.assertEqual(settings.reset.text(), "")
+        self.assertEqual(settings.reset.accessibleName(), "Reset Section")
+        self.assertEqual(settings.reset.size().toTuple(), (28, 28))
+        # Uniform control height across QSpinBox, QComboBox, and QPushButton on Appearance & Media.
+        for page_name in ("Appearance", "Layouts", "Media"):
+            for i in range(settings.nav.count()):
+                if settings.nav.item(i).text() == page_name:
+                    settings.nav.setCurrentRow(i)
+                    break
+            _app.processEvents()
+            page = settings.pages.currentWidget().widget()
+            spins = [w.height() for w in page.findChildren(QSpinBox) if w.isVisible()]
+            combos = [w.height() for w in page.findChildren(QComboBox) if w.isVisible()]
+            self.assertTrue(spins and combos)
+            self.assertLessEqual(max(spins) - min(combos), 2)
+        # SearchCombo popup uses choiceFilter inside bounds with slim themed scrollbar.
+        combo = settings.fields["icon_theme"]
+        while combo.count() < 10:
+            combo.addItem(f"Theme {combo.count()}", f"theme-{combo.count()}")
+        combo.showPopup()
+        _app.processEvents()
+        self.assertEqual(combo.query.objectName(), "choiceFilter")
+        self.assertLessEqual(combo.query.geometry().right(), combo.popup.contentsRect().right())
+        self.assertIn("QScrollBar::handle:vertical", combo.popup.styleSheet())
+        combo.hidePopup()

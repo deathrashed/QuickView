@@ -167,9 +167,15 @@ class Settings(QDialog):
         self.heading = QLabel()
         self.heading.setObjectName("heading")
         top.addWidget(self.heading, 1)
-        self.reset = action_button("Reset Section", "destructive")
+        self.reset = action_button("", "ghost")
         self.reset.setObjectName("reset")
-        self.reset.setToolTip("Restore the defaults for these fields. Choose Apply to save.")
+        self.reset.setAccessibleName("Reset Section")
+        self.reset.setToolTip("Reset Section — Restore the defaults for these fields. Choose Apply to save.")
+        self.reset.setAutoDefault(False)
+        self.reset.setDefault(False)
+        self.reset.setFixedSize(28, 28)
+        self.reset.setIconSize(QSize(15, 15))
+        self.reset.setCursor(Qt.PointingHandCursor)
         self.reset.clicked.connect(self.reset_section)
         top.addWidget(self.reset)
         body.addWidget(header)
@@ -359,7 +365,10 @@ class Settings(QDialog):
             self.preview_panel()
             self.preview_toolbar()
         self.setStyleSheet(style)
-        self.reset.setIcon(theme.icon("rotate-ccw", theme.readable(c["danger"], c)))
+        reset_icon = QIcon()
+        reset_icon.addPixmap(theme.icon("rotate-ccw", c["text_faint"]).pixmap(16, 16), QIcon.Normal)
+        reset_icon.addPixmap(theme.icon("rotate-ccw", theme.readable(c["danger"], c)).pixmap(16, 16), QIcon.Active)
+        self.reset.setIcon(reset_icon)
         if not self.setup:
             self.search_icon.setIcon(theme.icon("search", c["text_faint"]))
             self.search_icon.setToolTip("Search Settings (Ctrl+F)")
@@ -903,7 +912,8 @@ class Settings(QDialog):
         elif isinstance(widget, QComboBox):
             widget.setFixedWidth(242 if key in ("code_font", "icon_theme", "panel_theme", "shiki_theme") else 184)
         elif isinstance(widget, (QSpinBox, QKeySequenceEdit)):
-            widget.setFixedWidth(136 if key.startswith("worker_") else 118)
+            wide = key.startswith("worker_") or key in ("subtitle_cps", "storyboard_columns", "data_page_size")
+            widget.setFixedWidth(136 if wide else 118)
         if isinstance(form, QFormLayout):
             form.setAlignment(widget, Qt.AlignRight | Qt.AlignVCenter)
         self.fields[key] = widget

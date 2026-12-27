@@ -68,7 +68,7 @@ def matches_folder(view, folder):
         return False
 
 
-def find_view(atspi, folder, filename, origin=()):
+def find_view(atspi, folder, filename, origin=(), *, allow_moved=True):
     def lists(node, depth=0):
         if not node or depth > 14 or not node.get_state_set().contains(atspi.StateType.SHOWING):
             return
@@ -101,7 +101,7 @@ def find_view(atspi, folder, filename, origin=()):
                     if frame.get_state_set().contains(atspi.StateType.ACTIVE):
                         return frame, view
                     candidates.append((frame, view))
-    matches = candidates or moved
+    matches = candidates or (moved if allow_moved else [])
     if len(matches) == 1:
         return matches[0]
     if origin and matches:
@@ -428,6 +428,18 @@ def follow_local(origin, path, hidden):
             index += step
 
 
+def _child_by_name(view, filename):
+    try:
+        count = view.get_child_count()
+        for i in range(count):
+            child = view.get_child_at_index(i)
+            if child and child.get_name() == filename:
+                return child
+    except Exception:
+        pass
+    return None
+
+
 def main(path, mode="preview", show_hidden="off", *origin):
     folder, filename = os.path.split(path)
     source, enabled = None, False
@@ -435,11 +447,15 @@ def main(path, mode="preview", show_hidden="off", *origin):
         if enabled := desktop_accessibility():
             from gi.repository import Atspi as A
             A.set_timeout(350, 700)
-            # A busy Dolphin can miss the first look. shortcut: three tries, no rebinding later.
-            for attempt in range(3 if origin else 1):
+            # Prefer an exact match on filename so stale AT-SPI selection right after
+            # Space/reopen never yanks QuickView to child 0; only fall back to moved
+            # on the final attempt.
+            attempts = 4 if origin else 1
+            for attempt in range(attempts):
                 if attempt:
-                    time.sleep(0.25)
-                if source := find_view(A, folder, filename, origin):
+                    time.sleep(0.06 if attempt < attempts - 1 else 0.15)
+                allow_moved = bool(origin) and attempt == attempts - 1
+                if source := find_view(A, folder, filename, origin, allow_moved=allow_moved):
                     break
         else:
             print(json.dumps([False, None, "no-access"]), flush=True)
@@ -463,6 +479,11 @@ def main(path, mode="preview", show_hidden="off", *origin):
     transfer_focus = mode == "dolphin" and bool(os.environ.get("WAYLAND_DISPLAY"))
     if os.environ.get("WAYLAND_DISPLAY") and not transfer_focus:
         keep_above()
+    # Guard against stale AT-SPI selection on open/reopen (e.g. child 0):
+    # never yank QuickView off `filename` until Dolphin's selection actually changes.
+    init_item = selection(view)
+    init_name = init_item.get_name() if init_item else None
+    stale_startup = init_name if (init_name and init_name != filename) else None
     last = None
     while True:
         frame.clear_cache()
@@ -472,16 +493,25 @@ def main(path, mode="preview", show_hidden="off", *origin):
         active = frame.get_state_set().contains(A.StateType.ACTIVE) or _dbus_active(window_ref)
         item = selection(view)
         name = item.get_name() if item else None
-        if (active, name) != last:
-            print(json.dumps([active, name]), flush=True)
-            last = active, name
+        if stale_startup is not None:
+            if name == stale_startup or name is None:
+                emitted = filename
+            else:
+                stale_startup = None
+                emitted = name
+        else:
+            emitted = name
+        if (active, emitted) != last:
+            print(json.dumps([active, emitted]), flush=True)
+            last = active, emitted
         if select.select([sys.stdin], [], [], 0.04)[0]:
             # Buffered readline can strand repeated arrows until another key arrives.
             command = sys.stdin.buffer.raw.readline().decode("ascii")
             if not command:
                 return
             # Re-read the cursor for every queued key, even after a simultaneous click.
-            current = selection(view)
+            current = (_child_by_name(view, filename) if stale_startup is not None else None) or selection(view)
+            stale_startup = None
             if current and matches_folder(view, folder):
                 if command.startswith('"'):
                     if path := requested_file(command, folder):
